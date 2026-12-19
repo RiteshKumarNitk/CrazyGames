@@ -59,7 +59,7 @@ export class MiniMap {
     const [px, pz] = this.toPx(player.pos.x, player.pos.z);
     c.drawImage(this.img, -px * k, -pz * k, this.img.width * k, this.img.height * k);
     // zombies
-    const seen = night ? 40 : range * 1.5;
+    const seen = night ? (night === true ? 40 : night) : range * 1.5; // night: true or a range in metres (the watchtower)
     for (const zb of zombies) {
       if (!zb.alive) continue;
       const dx = zb.pos.x - player.pos.x, dz = zb.pos.z - player.pos.z, d = Math.hypot(dx, dz);

@@ -12,6 +12,9 @@ import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
 import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
 import { Pickups, Grenades, FUSE } from '../src/pickups.js';
 import { buildGun } from '../src/characters.js';
+import { rulesFor, dailyMods, nightAt, initDaily, finishDaily, DAILY_GOAL, DAILY_REWARD, DAILY_MODS } from '../src/modes.js';
+import { initMissions, track as trackMission, MISSIONS } from '../src/missions.js';
+import { Camp, initCamp, buyCamp, campCost } from '../src/camp.js';
 import { Effects } from '../src/effects.js';
 import { Houses } from '../src/houses.js';
 import { AVATAR, DEFAULT_AVATAR, cleanAvatar, randomAvatar, buildSurvivorRig, disposeRig } from '../src/survivorModel.js';
@@ -351,6 +354,50 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   for (let i = 0; i < 60 * 25; i++) { pin.update(dt, { mx: 0, mz: 0 }); houses.update(dt, pin.pos); bb.update(dt, pin, [bb], ground, () => {}, houses, (h, br) => { if (br) broke = true; }, ev); }
   check(broke && !H.inside(bb.pos.x, bb.pos.z), `the boss smashes the door but stays outside (${Math.hypot(bb.pos.x - H.doorCenter().x, bb.pos.z - H.doorCenter().z).toFixed(1)} m from the door)`);
   bb.dispose(); houses.reset(); }
+
+// ---------------------------------------------------------------- modes, daily, missions, camp (Milestone 4)
+{ const N = rulesFor('nights'), C = rulesFor('classic');
+  check(nightAt(N, 1) && nightAt(N, 2) && !nightAt(C, 1) && nightAt(C, 3), 'Endless Nights: every wave is a night');
+  const w1 = waveSpec(1, Math.random, N), c1 = waveSpec(1, Math.random, C);
+  check(w1.night && w1.queue.length > c1.queue.length && N.coinMul === 2, `Nights starts harder (${w1.queue.length} vs ${c1.queue.length} zombies) and pays double`);
+  const a = dailyMods('2026-12-19').map((m) => m.id).join(), b = dailyMods('2026-12-19').map((m) => m.id).join();
+  const seen = new Set(); let twoGuns = 0;
+  for (let d = 1; d <= 60; d++) { const k = `2027-01-${String(1 + (d % 28)).padStart(2, '0')}`; const ms = dailyMods(`${k}${d}`); ms.forEach((m) => seen.add(m.id)); if (ms.filter((m) => m.gun).length > 1) twoGuns++; }
+  check(a === b && a.split(',').length === 2 && seen.size >= DAILY_MODS.length - 1 && !twoGuns, `daily: same 2 modifiers all day (${a}), varied over days (${seen.size}), never two guns`);
+  const D = rulesFor('daily', '2026-12-19'); check(D.mods.length === 2, `daily rules apply its modifiers (${D.mods.join(', ')})`);
+  const g = rulesFor('daily'); g.bias = { bloater: 3 }; g.allTypes = true; const gq = waveSpec(1, Math.random, g).queue;
+  check(gq.some((t) => t !== 'walker'), 'Gas Leak style rules bring special zombies from wave 1');
+  const sv = { coins: 0 }; initDaily(sv, '2026-12-18');
+  check(finishDaily(sv, 3, '2026-12-18') === 0 && sv.daily.streak === 1, 'daily: below the goal pays nothing, streak starts');
+  check(finishDaily(sv, DAILY_GOAL, '2026-12-18') === DAILY_REWARD && finishDaily(sv, 9, '2026-12-18') === 0 && sv.daily.best === 9, 'daily: the goal pays once a day');
+  initDaily(sv, '2026-12-19'); finishDaily(sv, 2, '2026-12-19');
+  check(sv.daily.streak === 2 && !sv.daily.claimed && sv.daily.best === 2, `daily: next day resets the goal, streak grows (${sv.daily.streak})`);
+  initDaily(sv, '2026-12-22'); check(sv.daily.streak === 0, 'daily: a missed day ends the streak'); }
+{ const sv = { coins: 0 }; initCamp(sv); initMissions(sv);
+  check(sv.missions.length === 3 && new Set(sv.missions.map((m) => m.id)).size === 3 && !sv.missions.some((m) => m.id === 'turret'), 'three different missions (no turret mission before a turret)');
+  sv.missions = [{ id: 'kill', goal: 5, n: 0, reward: 120 }, { id: 'head', goal: 2, n: 0, reward: 120 }, { id: 'wave', goal: 5, n: 0, reward: 120 }];
+  trackMission(sv, 'kill', { type: 'walker', head: false });
+  check(sv.missions[0].n === 1 && sv.missions[1].n === 0, 'a body kill counts for "defeat" but not "headshots"');
+  let done = trackMission(sv, 'kill', { type: 'walker', head: true }); done = done.concat(trackMission(sv, 'kill', { type: 'walker', head: true }));
+  check(done.length === 1 && done[0].id === 'head' && sv.coins === 120 && sv.missions.length === 3 && !sv.missions.some((m) => m.id === 'head') && sv.mLevel.head === 1, 'a finished mission pays, levels up and is replaced');
+  trackMission(sv, 'wave', { value: 3 }); trackMission(sv, 'wave', { value: 2 });
+  check(sv.missions.find((m) => m.id === 'wave').n === 3, 'the wave mission keeps the best wave, not a sum');
+  const again = { coins: 0, mLevel: { kill: 1 }, missions: [] }; initCamp(again); initMissions(again);
+  let k = 0; while (!again.missions.some((m) => m.id === 'kill') && k++ < 200) { again.missions = []; initMissions(again); }
+  check(again.missions.find((m) => m.id === 'kill').goal === MISSIONS[0].goals[1], 'a mission comes back harder'); }
+{ const sv = { coins: 2000, camp: { turret: 9, med: -1 } }; initCamp(sv);
+  check(sv.camp.turret === 3 && sv.camp.med === 0, 'bad saved camp levels are clamped');
+  const s2 = { coins: 1000 }; initCamp(s2);
+  check(buyCamp(s2, 'turret').ok && s2.coins === 750 && campCost(s2, 'turret') === 500 && !buyCamp({ ...s2, coins: 10 }, 'turret').ok, 'camp upgrades cost coins and get dearer');
+  const H = houses.list[0], cp = new Camp(scene, ground, H); cp.refresh({ turret: 2, med: 1, tower: 1, bench: 1, radio: 1 });
+  check(cp.turret && cp.group.children.length === 5, `camp builds its pieces (${cp.group.children.length})`);
+  // the turret kills a walker nearby, ignores one far away
+  const near = new Zombie('walker', scene), far = new Zombie('walker', scene);
+  near.place(cp.turret.pos.x + 8, cp.turret.pos.z + 3, ground); far.place(cp.turret.pos.x + 60, cp.turret.pos.z, ground); near.rise = far.rise = 0;
+  let kills = 0; for (let i = 0; i < 60 * 8; i++) cp.update(dt, [near, far], houses, fx, sfx, (z, d, dir) => { if (z.damage(d, dir)) kills++; });
+  check(!near.alive && far.alive && kills === 1, 'the camp turret shoots zombies in range only');
+  cp.refresh({ turret: 0 }); check(!cp.turret && cp.group.children.length === 0, 'camp pieces go when their level is 0');
+  near.dispose(); far.dispose(); }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');
 process.exit(fails ? 1 : 0);

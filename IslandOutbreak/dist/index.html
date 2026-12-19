@@ -67,6 +67,7 @@ body.touch .touchNote{display:block}
 .iTxt{flex:1;display:flex;flex-direction:column;gap:.3vh}
 .iTxt b{font-size:clamp(14px,2.5vh,20px)}.iTxt span{font-size:clamp(11px,1.9vh,15px);opacity:.8;font-weight:700}
 .pips{display:flex;gap:.5vh;margin-top:.4vh}.pips i{width:2.2vh;height:.9vh;min-width:12px;min-height:5px;border-radius:.5vh;background:#ffffff26}.pips i.on{background:#a6f06a}
+.panel .intro{font-weight:700;font-size:clamp(11px,1.9vh,15px);opacity:.8;flex:none}
 .how{overflow-y:auto;font-weight:700;font-size:clamp(12px,2.1vh,17px);line-height:1.45}
 .how p{margin:0 0 1vh}.how b{color:#ffe36a}
 .keys{display:flex;flex-wrap:wrap;gap:.8vh;margin-bottom:1.2vh}
@@ -152,6 +153,28 @@ body.playing #hud{display:block}
 #picks small{font-size:.55em;font-weight:900;color:#ffe36a;margin-left:.2em}
 #hpFill.adr{background:linear-gradient(#ffd24a,#ff7a2a)}
 
+/* main page: modes, daily, missions */
+.modes{display:flex;flex-direction:column;gap:1vh}
+.mode{font:inherit;color:#fff;text-align:left;cursor:pointer;border-radius:1.8vh;padding:1vh 1.8vh;display:flex;flex-direction:column;gap:.2vh;border:2px solid #ffffff33;box-shadow:0 .5vh 1.2vh #0006}
+.mode b{font-size:clamp(14px,2.6vh,22px)}
+.mode span{font-weight:700;font-size:clamp(11px,1.8vh,14px);opacity:.88}
+.mode.night{background:linear-gradient(90deg,#1c2350,#2c1c48)}
+.mode.daily{background:linear-gradient(90deg,#5a3a10,#3a2a10);border-color:#ffd54a88}
+.mode .dg{color:#ffe36a;opacity:1}
+.mode:disabled{filter:grayscale(.9) brightness(.7);cursor:default}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:1vh}
+.grid3 .btn{font-size:clamp(13px,2.4vh,20px);padding:1vh 1.2vh;justify-content:center}
+.misBox{background:#0e1c14cc;border:2px solid #ffffff1a;border-radius:1.8vh;padding:1vh 1.4vh;display:flex;flex-direction:column;gap:.8vh}
+.misBox.dead{width:min(90vw,460px);text-align:left}
+.misHead{font-weight:900;font-size:clamp(12px,2vh,16px);text-transform:uppercase;letter-spacing:.08em;opacity:.85;display:flex;justify-content:space-between;align-items:center}
+.link{font:inherit;font-size:.9em;text-transform:none;letter-spacing:0;background:none;border:0;color:#a6f06a;cursor:pointer;text-decoration:underline}
+.mis{display:grid;grid-template-columns:1fr auto;gap:.3vh 1vh;align-items:center}
+.misT{font-weight:800;font-size:clamp(12px,2vh,16px);display:flex;justify-content:space-between;gap:1vh;grid-column:1/3}
+.misT>span{color:#ffe36a;white-space:nowrap}
+.misBar{height:.9vh;min-height:6px;background:#ffffff1f;border-radius:1vh;overflow:hidden}
+.misBar i{display:block;height:100%;background:linear-gradient(90deg,#a6f06a,#e8e23a)}
+.mis small{font-weight:800;font-size:clamp(10px,1.6vh,13px);opacity:.75}
+
 /* guns, grenades, supply drop pointer, boss bar */
 #slots{display:flex;gap:.8vh;justify-content:flex-end;margin-bottom:.4vh;font-weight:800;font-size:clamp(11px,1.9vh,15px)}
 #slots span{background:#0007;border-radius:.8vh;padding:.2vh 1vh;opacity:.7}
@@ -207,13 +230,21 @@ body.playing #hud{display:block}
     <div id="panelHome" class="menu">
       <div class="tag" id="bestT"></div>
       <button class="btn" id="btnPlay"><i>&#9654;</i>Play<small>Enter</small></button>
-      <button class="btn grey" id="btnAvatar"><i>&#9786;</i>My Avatar</button>
-      <button class="btn grey" id="btnShop"><i>&#9733;</i>Shop<small>upgrades &amp; outfits</small></button>
-      <button class="btn grey" id="btnHow"><i>?</i>How to play</button>
+      <div class="modes">
+        <button class="mode night" id="btnNights"><b>&#9790; Endless Nights</b><span id="nightsSub"></span></button>
+        <button class="mode daily" id="btnDaily"><b>&#9728; Daily: <span id="dailyMods"></span></b><span id="dailySub"></span><span class="dg"><span id="dailyGoal"></span> <span id="dailyStreak"></span></span></button>
+      </div>
+      <div class="grid3">
+        <button class="btn grey" id="btnAvatar"><i>&#9786;</i>Avatar</button>
+        <button class="btn grey" id="btnShop"><i>&#9733;</i>Shop</button>
+        <button class="btn grey" id="btnCamp"><i>&#8962;</i>Camp</button>
+      </div>
+      <div class="misBox"><div class="misHead">Missions <button class="link" id="btnHow">How to play</button></div><div id="missionList"></div></div>
       <div class="touchNote">Phone controls are coming in a later update. Play on a computer for now.</div>
     </div>
     <div id="panelAvatar" class="panel hidden"></div>
     <div id="panelShop" class="panel hidden"></div>
+    <div id="panelCamp" class="panel hidden"></div>
     <div id="panelHow" class="panel hidden">
       <h2>How to play</h2>
       <div class="how">
@@ -222,6 +253,7 @@ body.playing #hud{display:block}
         <p>Cabins around the island are <b>safehouses</b>. Walk in, press <b>E</b> to shut the door and <b>L</b> to lock it. Zombies push unlocked doors open, and they will bash a locked one until it breaks. Hold <b>E</b> at a broken door to repair it.</p>
         <p>After every wave a <b>supply drop</b> parachutes in: follow the beam for a free gun and grenades. Zombies drop ammo, medkits and grenades.</p>
         <p>Every 10th wave a <b>boss</b> rises. Aim for its head, jump or run when it raises its arms.</p>
+        <p><b>Missions</b> pay coins and come back harder. <b>Camp</b> upgrades build a turret, a med station and more at your first cabin. <b>Endless Nights</b> unlocks at wave 6; the <b>Daily Challenge</b> changes every day.</p>
         <p>The <b>map</b> (M) shows every zombie, safehouse and supply drop.</p>
         <p>Spend coins in the <b>Shop</b> on permanent upgrades and outfits, then dress up in <b>My Avatar</b>.</p>
       </div>
@@ -243,6 +275,7 @@ body.playing #hud{display:block}
   <div class="tag" id="deadStats"></div>
   <div class="tag" id="deadCoins"></div>
   <div class="tag" id="deadBest"></div>
+  <div class="misBox dead"><div class="misHead" id="deadMissionsT">Missions</div><div id="deadMissions"></div></div>
   <div class="row"><button class="btn" id="btnRetry">Try again</button><button class="btn grey" id="btnDeadShop">Shop</button><button class="btn grey" id="btnHome">Menu</button></div>
 </div>
 

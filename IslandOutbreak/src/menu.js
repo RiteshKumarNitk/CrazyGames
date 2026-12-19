@@ -1,5 +1,6 @@
 // Main page panels: the avatar editor and the shop. Plain DOM, rebuilt on every change (the lists are small).
 import { AVATAR, cleanAvatar, randomAvatar } from './survivorModel.js';
+import { CAMP, campCost, buyCamp } from './camp.js';
 import { UPGRADES, OUTFITS, GUN_UNLOCKS, upgradeCost, buyUpgrade, buyOutfit, buyGun, equipGun, outfitFor, owns } from './shop.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -100,6 +101,28 @@ export class ShopPanel {
     if (b.dataset.gun) { const r = buyGun(S, b.dataset.gun); if (r.ok) { sfx.buy(); this.ctx.toast('Unlocked and equipped'); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
     if (b.dataset.equip !== undefined) { equipGun(S, b.dataset.equip || null); sfx.repair(); this.ctx.onSave(); this.render(); return; }
     if (b.dataset.wear) { const o = OUTFITS.find((x) => x.id === b.dataset.wear); this.ctx.onWear(o.slot, o.value); sfx.repair(); this.ctx.onSave(); this.render(); return; }
+    if (b.dataset.act === 'back') this.ctx.onClose();
+  }
+}
+
+// ctx: { save, sfx, onBuy(), onClose(), toast(text) }
+export class CampPanel {
+  constructor(root, ctx) { this.root = root; this.ctx = ctx; root.addEventListener('click', (e) => this.click(e)); }
+  open() { this.render(); }
+  render() {
+    const S = this.ctx.save;
+    let h = '<h2>Camp</h2><div class="intro"><span>Your first cabin is your base. Upgrades here stay for good, and you can see them on the island.</span></div><div class="shopList">';
+    for (const u of CAMP) {
+      const lvl = S.camp[u.id] || 0, cost = campCost(S, u.id);
+      h += `<div class="item"><div class="iTxt"><b>${esc(u.name)}</b><span>${esc(u.desc(Math.max(1, cost === null ? lvl : lvl + 1)))}</span><div class="pips">${u.costs.map((_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div></div>
+        <button class="btn small" data-camp="${u.id}" ${cost === null || S.coins < cost ? 'disabled' : ''}>${cost === null ? 'Max' : `${lvl ? 'Upgrade' : 'Build'} <span class="coin"></span>${cost}`}</button></div>`;
+    }
+    h += '</div><div class="row"><button class="btn grey small" data-act="back">Back</button></div>';
+    this.root.innerHTML = h;
+  }
+  click(e) {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.camp) { const r = buyCamp(this.ctx.save, b.dataset.camp); if (r.ok) { this.ctx.sfx.buy(); this.ctx.toast('Built!'); this.ctx.onBuy(); } else this.ctx.sfx.deny(); this.render(); return; }
     if (b.dataset.act === 'back') this.ctx.onClose();
   }
 }

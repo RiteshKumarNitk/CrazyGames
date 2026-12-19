@@ -14,26 +14,30 @@ function weighted(mix, r) {
   return 'walker';
 }
 
-export function waveSpec(n, r = Math.random) {
-  const night = isNight(n), horde = isHorde(n), boss = isBoss(n);
-  const count = Math.round((6 + n * 3.2) * (horde ? 1.4 : boss ? 0.55 : 1));
+// R: mode rules from modes.js (night 'always', waveOffset, countMul, zombieHp, bias, allTypes); optional
+export function waveSpec(n, r = Math.random, R = null) {
+  const off = R ? R.waveOffset : 0, e = n + off; // e: how hard the wave plays
+  const night = R && R.night === 'always' ? true : isNight(n), horde = isHorde(n), boss = isBoss(n);
+  const count = Math.round((6 + e * 3.2) * (horde ? 1.4 : boss ? 0.55 : 1) * (R ? R.countMul : 1));
+  const all = R && R.allTypes, bias = (R && R.bias) || {};
   const mix = { walker: 1 };
-  if (n >= 2) mix.runner = Math.min(0.4, 0.12 + 0.03 * (n - 2)) * (night ? 1.5 : 1);
-  if (n >= 4) mix.spitter = Math.min(0.16, 0.07 + 0.015 * (n - 4));
-  if (n >= 6) mix.bloater = Math.min(0.14, 0.07 + 0.01 * (n - 6));
-  const brutes = n < 5 ? 0 : boss ? Math.floor((n - 10) / 10) : Math.floor((n - 3) / 4) + (horde ? 1 : 0);
+  if (e >= 2 || all) mix.runner = Math.min(0.4, 0.12 + 0.03 * Math.max(0, e - 2)) * (night ? 1.5 : 1);
+  if (e >= 4 || all) mix.spitter = Math.min(0.16, 0.07 + 0.015 * Math.max(0, e - 4));
+  if (e >= 6 || all) mix.bloater = Math.min(0.14, 0.07 + 0.01 * Math.max(0, e - 6));
+  for (const k in bias) if (mix[k]) mix[k] *= bias[k];
+  const brutes = e < 5 ? 0 : boss ? Math.floor((n - 10) / 10) : Math.floor((e - 3) / 4) + (horde ? 1 : 0);
   const queue = [];
   for (let i = 0; i < count - brutes; i++) queue.push(weighted(mix, r));
   // brutes come after the first third, spread out
   for (let b = 0; b < brutes; b++) queue.splice(Math.floor(queue.length * (0.35 + (0.55 * b) / Math.max(1, brutes))), 0, 'brute');
   // the newly introduced type shows up early, twice, so the player meets it
-  const intro = INTRO[n];
+  const intro = off || all ? null : INTRO[n];
   if (intro && intro !== 'brute') { queue[1] = intro; queue[4] = intro; }
   if (boss) queue.splice(2, 0, 'boss'); // the boss rises early; the rest keep coming
   return {
     n, night, horde, boss, intro, queue,
-    hpMul: 1 + Math.max(0, n - 6) * 0.06,
-    maxAlive: Math.min(10 + n * 2, 36),
-    spawnGap: Math.max(0.18, 0.7 - n * 0.03),
+    hpMul: (1 + Math.max(0, e - 6) * 0.06) * (R ? R.zombieHp : 1),
+    maxAlive: Math.min(10 + e * 2, 36),
+    spawnGap: Math.max(0.18, 0.7 - e * 0.03),
   };
 }

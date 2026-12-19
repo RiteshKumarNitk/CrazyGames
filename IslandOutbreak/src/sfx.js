@@ -86,5 +86,7 @@ export class Sfx {
   night() { [0, 0.3, 0.6].forEach((d, i) => this.tone('triangle', 220 - i * 30, 200 - i * 30, 0.5, 0.18, d)); }
   dawn() { [0, 0.15, 0.3].forEach((d, i) => this.tone('triangle', 440 + i * 110, 440 + i * 110, 0.25, 0.15, d)); }
   card(r = 0) { [0, 0.07, 0.14, 0.21].slice(0, 2 + r).forEach((d, i) => this.tone('triangle', 520 + i * 180, 520 + i * 180, 0.12, 0.2, d)); }
+  turret(vol = 0.2) { this.noise(0.07, 3600, 1, vol); this.tone('square', 300, 120, 0.05, vol * 0.5); }
+  mission() { [0, 0.1, 0.2, 0.32].forEach((d, i) => this.tone('triangle', [523, 659, 784, 1047][i], [523, 659, 784, 1047][i], 0.18, 0.2, d)); }
   wave() { [0, 0.18, 0.36].forEach((d, i) => this.tone('square', 330 + i * 110, 330 + i * 110, 0.16, 0.18, d)); }
 }

@@ -10,7 +10,10 @@ import { Ground, aimAt } from './ground.js';
 import { Player } from './player.js';
 import { Zombie, findSpawn, Acid, TYPES, ZOMBIE_MODS } from './zombies.js';
 import { buildZombieRig, KINDS } from './zombieModel.js';
-import { waveSpec, isNight } from './waves.js';
+import { waveSpec } from './waves.js';
+import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD } from './modes.js';
+import { initMissions, track as trackMission, missionText } from './missions.js';
+import { Camp, initCamp, MED_HPS, TOWER_RANGE } from './camp.js';
 import { Pickups, Grenades } from './pickups.js';
 import { newRunStats, drawCards, applyCard, RARITY, CARDS } from './cards.js';
 import { DayNight } from './daynight.js';
@@ -21,7 +24,7 @@ import { Sfx } from './sfx.js';
 import { Houses } from './houses.js';
 import { cleanAvatar } from './survivorModel.js';
 import { initShop, mods, owns, killCoins, waveBonus } from './shop.js';
-import { AvatarEditor, ShopPanel } from './menu.js';
+import { AvatarEditor, ShopPanel, CampPanel } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -31,11 +34,11 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 let renderer, scene, camera, sun, hemi, skyInfo, waterInfo, landmarks, track, ground, houses;
 let vegMeshes = [], groundTiles = [], cullT = 0;
-let player, arsenal, fx, map, sfx, avatarEd, shopPanel, acid, dayNight, pickups, nades;
+let player, arsenal, fx, map, sfx, avatarEd, shopPanel, campPanel, acid, dayNight, pickups, nades, camp;
 let stats = newRunStats(), offer = [];
 let state = 'loading', panel = 'home', time = 0, last = 0;
 let zombies = [];
-const run = { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 0, cardT: 0, kills: 0, shots: 0, hits: 0, coins: 0, speedBase: 1, burnT: 0, grenades: 1 };
+const run = { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 0, cardT: 0, kills: 0, shots: 0, hits: 0, coins: 0, speedBase: 1, burnT: 0, grenades: 1, rules: rulesFor('classic'), done: [] };
 let save = {};
 let shake = 0, groanCool = 0, hitmarkT = 0, aiming = false, fireHeld = false, fireQueued = false, toastT = 0;
 const keys = {};
@@ -52,7 +55,11 @@ async function boot() {
   Platform.loadingStart();
   save = Platform.load();
   save.best = save.best || 0; save.kills = save.kills || 0;
-  initShop(save);
+  initShop(save); initCamp(save); initMissions(save); initDaily(save);
+  save.bestNights = save.bestNights || 0;
+  if (DEBUG && params.has('coins')) save.coins = +params.get('coins');
+  if (DEBUG && params.has('campall')) for (const k in save.camp) save.camp[k] = +params.get('campall') || 3;
+  if (DEBUG && params.has('best')) save.best = +params.get('best');
   save.avatar = cleanAvatar(save.avatar);
   for (const k of Object.keys(save.avatar)) if (!owns(save, k, save.avatar[k])) save.avatar[k] = cleanAvatar({})[k]; // never wear what was not bought
   const low = Platform.device !== 'desktop' || params.has('lowq');
@@ -87,6 +94,7 @@ async function boot() {
   player = new Player(scene, ground, houses, save.avatar);
   arsenal = new Arsenal(mods(save));
   pickups = new Pickups(scene); nades = new Grenades(scene);
+  camp = new Camp(scene, ground, houses.list[0]); camp.refresh(save.camp);
   acid.onRock = (p) => { fx.burst(p, 10, 0x8a7a60, { speed: 3, life: 0.6, size: 0.2, grow: 1 }); const d = p.distanceTo(player.pos); if (d < 40) { sfx.rock(0.4 * (1 - d / 40)); shake = Math.max(shake, 0.4 * (1 - d / 15)); } };
   sfx = new Sfx();
   sfx.setPlatformMuted(Platform.muted());
@@ -94,18 +102,20 @@ async function boot() {
   const store = () => Platform.save(save);
   avatarEd = new AvatarEditor($('panelAvatar'), { save, sfx, onPreview: (a) => player.setAvatar(a), onSave: () => { store(); refreshCoins(); }, onClose: () => openPanel('home'), toast });
   shopPanel = new ShopPanel($('panelShop'), { save, sfx, onSave: () => { store(); refreshCoins(); }, onWear: (slot, value) => { save.avatar[slot] = value; player.setAvatar(save.avatar); }, onClose: () => openPanel('home'), toast });
+  campPanel = new CampPanel($('panelCamp'), { save, sfx, onBuy: () => { camp.refresh(save.camp); store(); refreshCoins(); }, onClose: () => openPanel('home'), toast });
   bindInput();
   window.addEventListener('resize', onResize); onResize();
   $('loading').classList.add('hidden');
   Platform.loadingStop();
   showTitle();
   if (DEBUG && params.has('panel')) openPanel(params.get('panel'));
+  if (DEBUG && params.has('spin')) menuCam.spin = +params.get('spin');
   if (DEBUG && params.has('tab') && shopPanel) { shopPanel.tab = params.get('tab'); shopPanel.render(); }
   if (DEBUG && params.has('lineup')) lineup();
   if (DEBUG && params.has('inside')) insideView();
-  if (DEBUG && params.has('cards')) { startRun(); run.wave = 4; run.W = waveSpec(4); player.hp = 40; showCards(); }
+  if (DEBUG && params.has('cards')) { startRun(); run.wave = 4; run.W = waveSpec(4, Math.random, run.rules); player.hp = 40; showCards(); }
   if (DEMO) {
-    startRun();
+    startRun(params.get('mode') || 'classic');
     // fast-forward the fight without drawing, so a headless screenshot shows the middle of a wave
     const pre = +params.get('prewarm') || 0;
     for (let i = 0; i < pre * 30 && (state === 'play' || state === 'cards'); i++) { if (state === 'cards') pickCard(Math.floor(Math.random() * offer.length)); update(1 / 30); }
@@ -146,6 +156,7 @@ function showTitle() {
   // the avatar waits by the first house's door, facing the camera
   player.pos.set(home.x, ground.height(home.x, home.z), home.z); player.yaw = home.yaw; player.rig.root.visible = true;
   $('bestT').textContent = save.best ? `Best: wave ${save.best} \u00B7 ${save.kills} zombies defeated` : 'Fight off waves of the dead. Lock yourself in a safehouse when it gets bad.';
+  renderHome();
   refreshCoins();
   closeMap();
   openPanel('home');
@@ -154,43 +165,71 @@ function showTitle() {
 function openPanel(id) {
   if (panel === 'avatar' && id !== 'avatar') avatarEd.cancel();
   panel = id;
-  for (const p of ['home', 'avatar', 'shop', 'how']) $(`panel${p[0].toUpperCase()}${p.slice(1)}`).classList.toggle('hidden', p !== id);
+  for (const p of ['home', 'avatar', 'shop', 'how', 'camp']) $(`panel${p[0].toUpperCase()}${p.slice(1)}`).classList.toggle('hidden', p !== id);
   $('title').classList.toggle('editing', id === 'avatar');
   if (id === 'avatar') avatarEd.open();
   if (id === 'shop') shopPanel.open();
+  if (id === 'camp') campPanel.open();
+  if (id === 'home') renderHome();
   refreshCoins();
 }
-function startRun() {
+// the main page: modes, today's challenge, missions
+function renderHome() {
+  initDaily(save);
+  const D = save.daily, nightsOpen = save.best >= NIGHTS_UNLOCK;
+  $('btnNights').disabled = !nightsOpen;
+  $('nightsSub').textContent = nightsOpen ? (save.bestNights ? `best wave ${save.bestNights} \u00B7 coins x2` : 'every wave a night \u00B7 coins x2') : `reach wave ${NIGHTS_UNLOCK} to unlock`;
+  $('dailyMods').textContent = dailyMods().map((m) => m.name).join(' + ');
+  $('dailySub').textContent = `${dailyMods().map((m) => m.desc).join(' \u00B7 ')}`;
+  $('dailyGoal').innerHTML = D.claimed ? `Done today \u2714 best wave ${D.best}` : `Reach wave ${DAILY_GOAL}: <span class="coin"></span>${DAILY_REWARD + 25 * Math.min(10, D.streak)}`;
+  $('dailyStreak').textContent = D.streak ? `\u{1F525} ${D.streak} day streak` : '';
+  renderMissions($('missionList'));
+}
+function renderMissions(el) {
+  el.innerHTML = save.missions.map((m) => `<div class="mis"><div class="misT">${missionText(m)}<span><span class="coin"></span>${m.reward}</span></div><div class="misBar"><i style="width:${Math.min(100, (100 * m.n) / m.goal)}%"></i></div><small>${Math.min(m.n, m.goal)} / ${m.goal}</small></div>`).join('');
+}
+// a mission done mid-run: coins are already added
+function missionsDone(list) {
+  for (const m of list) { run.done.push(m); sfx.mission(); toast(`Mission complete: ${missionText(m)} +${m.reward} coins`, 3); }
+  if (list.length) Platform.save(save);
+}
+const modeName = (R) => (R.mode === 'nights' ? 'Endless Nights' : R.mode === 'daily' ? 'Daily Challenge' : 'Classic');
+function startRun(mode = 'classic') {
+  if (mode === 'nights' && save.best < NIGHTS_UNLOCK && !DEBUG) mode = 'classic';
+  run.rules = rulesFor(mode);
   sfx.init();
   for (const z of zombies) z.dispose(); zombies = [];
   fx.clear(); acid.clear(); pickups.clear(); nades.clear();
   stats = newRunStats();
-  arsenal = new Arsenal(null, save.primary);
+  arsenal = new Arsenal(null, run.rules.startGun || save.primary);
   applyLoadout();
   for (const w of arsenal.slots) if (w) w.ammo = w.G.mag; // start loaded
   player.setGun(arsenal.w.id);
   houses.reset();
   player.spawn(home.x, home.z, home.yaw);
   player.rig.root.visible = true;
-  Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, shots: 0, hits: 0, coins: 0, burnT: 0, grenades: 1 });
+  Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [] });
+  run.grenades = run.rules.grenades ?? 1 + save.camp.bench;
   const from = DEBUG ? Math.max(1, +params.get('wave') || 1) : 1; // debug: start at a later wave
   run.wave = from - 1;
-  dayNight.set(isNight(from), true); ZOMBIE_MODS.speed = 1;
+  dayNight.set(nightAt(run.rules, from), true); ZOMBIE_MODS.speed = run.rules.zombieSpeed;
   renderPicks();
   camera.fov = BASE_FOV; camera.updateProjectionMatrix();
   state = 'play';
   show(null);
   lockPointer();
-  banner('Survive the outbreak!', 'The cabin behind you is a safehouse: E door \u00B7 L lock', 3);
+  const R = run.rules;
+  banner(R.mode === 'classic' ? 'Survive the outbreak!' : modeName(R), R.mode === 'daily' ? dailyMods().map((m) => m.name).join(' + ') : R.mode === 'nights' ? 'Every wave is a night. Coins x2.' : 'The cabin behind you is your camp: E door \u00B7 L lock', 3);
   Platform.gameplayStart();
 }
 // shop upgrades (permanent) and this run's cards, applied to the gun, health, speed and doors
 function applyLoadout() {
   const M = mods(save), S = stats;
-  arsenal.apply({ dmgMul: M.dmgMul * S.dmgMul, magAdd: M.magAdd + S.magAdd, reloadMul: M.reloadMul * S.reloadMul, rateMul: S.rateMul, headAdd: S.headAdd, pierce: S.pierce });
-  player.maxHp = 100 + M.hpAdd + S.hpAdd;
+  const R = run.rules;
+  arsenal.apply({ dmgMul: M.dmgMul * S.dmgMul * R.dmgMul, magAdd: M.magAdd + S.magAdd, reloadMul: M.reloadMul * S.reloadMul, rateMul: S.rateMul, headAdd: S.headAdd, pierce: S.pierce });
+  player.maxHp = Math.round((100 + M.hpAdd + S.hpAdd) * R.playerHp);
   player.hp = Math.min(player.hp, player.maxHp);
-  run.speedBase = M.speedMul * S.speedMul;
+  run.speedBase = M.speedMul * S.speedMul * R.playerSpeed;
   houses.setDoorStrength(M.doorMul * S.doorMul);
 }
 const adrenalineOn = () => stats.adrenaline && player.hp > 0 && player.hp < player.maxHp * 0.35;
@@ -214,13 +253,20 @@ function gameOver() {
   closeMap();
   Platform.gameplayStop();
   const reached = Math.max(1, run.wave);
-  const newBest = reached > save.best;
-  save.best = Math.max(save.best, reached); save.kills += run.kills;
+  const R = run.rules, key = R.mode === 'nights' ? 'bestNights' : 'best';
+  let newBest = false, dailyBonus = 0; const prevBest = save.best;
+  if (R.mode === 'daily') { const was = save.daily.best; dailyBonus = finishDaily(save, reached); newBest = reached > was; run.coins += dailyBonus; }
+  else { newBest = reached > save[key]; save[key] = Math.max(save[key], reached); }
+  save.kills += run.kills;
+  missionsDone(trackMission(save, 'wave', { value: reached }));
   Platform.save(save);
   $('deadWave').textContent = `Wave ${reached}`;
   $('deadStats').textContent = `${run.kills} zombies defeated \u00B7 accuracy ${run.shots ? Math.round((100 * run.hits) / run.shots) : 0}%`;
   $('deadCoins').innerHTML = `<span class="coin"></span> +${run.coins} coins \u00B7 spend them in the Shop`;
-  $('deadBest').textContent = newBest ? 'New best!' : `Best: wave ${save.best}`;
+  const bestNow = R.mode === 'daily' ? save.daily.best : save[key];
+  $('deadBest').textContent = `${modeName(R)} \u00B7 ${newBest ? 'new best!' : `best: wave ${bestNow}`}${dailyBonus ? ` \u00B7 daily goal reached +${dailyBonus} coins` : ''}${R.mode === 'classic' && prevBest < NIGHTS_UNLOCK && reached >= NIGHTS_UNLOCK ? ' \u00B7 Endless Nights unlocked!' : ''}`;
+  $('deadMissionsT').textContent = run.done.length ? `${run.done.length} mission${run.done.length > 1 ? 's' : ''} completed this run` : 'Missions';
+  renderMissions($('deadMissions'));
   const picked = Object.values(stats.picks).reduce((a, b) => a + b, 0);
   $('deadStats').textContent += ` · ${picked} upgrade card${picked === 1 ? '' : 's'}`;
   if (document.pointerLockElement) document.exitPointerLock();
@@ -237,11 +283,11 @@ function toast(text, dur = 1.8) { const el = $('toast'); el.textContent = text; 
 
 // ------------------------------------------------------------------ waves: fight -> cleared -> pick a card -> break -> next wave
 function startWave(n) {
-  const W = waveSpec(n);
+  const W = waveSpec(n, Math.random, run.rules);
   run.wave = n; run.W = W; run.queue = W.queue.slice(); run.toSpawn = run.queue.length; run.phase = 'fight';
   run.maxAlive = Math.min(W.maxAlive, Platform.device === 'desktop' ? 40 : 20);
   run.spawnT = 0.5;
-  ZOMBIE_MODS.speed = W.night ? 1.15 : 1;
+  ZOMBIE_MODS.speed = (W.night ? 1.15 : 1) * run.rules.zombieSpeed;
   dayNight.set(W.night);
   sfx.wave();
   const intro = W.intro && TYPES[W.intro];
@@ -274,8 +320,11 @@ function updateWaves(dt) {
     run.toSpawn = run.queue.length;
   } else if (alive === 0 && !zombies.length) {
     run.phase = 'cleared'; run.cardT = 1.5;
-    const b = Math.round(waveBonus(run.wave) * (run.W.night ? 1.5 : 1) * stats.coinMul);
-    save.coins += b; run.coins += b; Platform.save(save); sfx.coin();
+    const b = Math.round(waveBonus(run.wave) * (run.W.night ? 1.5 : 1) * stats.coinMul * run.rules.coinMul);
+    save.coins += b; run.coins += b; sfx.coin();
+    missionsDone(trackMission(save, 'wave', { value: run.wave }));
+    if (run.W.night) missionsDone(trackMission(save, 'night'));
+    Platform.save(save);
     banner(`Wave ${run.wave} cleared!`, `+${b} coins${run.W.night ? ' (night bonus)' : ''}`, 2);
   }
 }
@@ -312,9 +361,9 @@ function pickCard(i) {
 function afterCard() {
   run.phase = 'break'; run.breakT = 6;
   dropCrate();
-  const nextNight = isNight(run.wave + 1), nowNight = run.W && run.W.night;
-  if (nextNight && !nowNight) { dayNight.set(true); sfx.night(); banner('Night is falling', 'Zombies are faster in the dark, but pay 50% more. Find a safehouse?', 3); }
-  else if (!nextNight && nowNight) { dayNight.set(false); sfx.dawn(); banner('Dawn', 'You survived the night', 2.2); }
+  const nextNight = nightAt(run.rules, run.wave + 1), nowNight = run.W && run.W.night;
+  if (nextNight && !nowNight && run.rules.night !== 'always') { dayNight.set(true); sfx.night(); banner('Night is falling', 'Zombies are faster in the dark, but pay 50% more. Find a safehouse?', 3); }
+  else if (!nextNight && nowNight && run.rules.night !== 'always') { dayNight.set(false); sfx.dawn(); banner('Dawn', 'You survived the night', 2.2); }
 }
 function renderPicks() {
   $('picks').innerHTML = Object.entries(stats.picks).map(([id, n]) => { const c = cardById(id); return `<span title="${c.name}">${c.icon}${n > 1 ? `<small>${n}</small>` : ''}</span>`; }).join('');
@@ -342,13 +391,15 @@ function shoot() {
     const killed = h.z.damage(h.dmg, h.dir);
     fx.burst(h.point, h.head ? 12 : 7, 0x4a3d30, { speed: 3.5, life: 0.5, size: 0.1, dir: h.dir, jitter: 0.3 }); // dry dust, no blood
     damageNumber(h.point, Math.round(h.dmg), h.head, killed);
-    if (killed) { killReward(h.z, h.head); sfx.splat(); hitmark('kill'); if (stats.shock && h.head) shockwave(h.z); }
+    if (killed) { killReward(h.z, h.head, W.id); sfx.splat(); hitmark('kill'); if (stats.shock && h.head) shockwave(h.z); }
     else { sfx.hit(h.head); hitmark(h.head ? 'head' : 'body'); }
   }
 }
-function killReward(z, head) {
+function killReward(z, head, cause = '') {
   run.kills++;
-  const c = Math.round(killCoins(z.T, head) * stats.coinMul * (run.W && run.W.night ? 1.5 : 1));
+  const c = Math.round(killCoins(z.T, head) * stats.coinMul * run.rules.coinMul * (run.W && run.W.night ? 1.5 : 1) * (z.T.boss && run.W ? Math.max(1, run.W.n / 10) : 1));
+  missionsDone(trackMission(save, 'kill', { type: z.type, head, cause }));
+  if (z.T.boss) missionsDone(trackMission(save, 'boss'));
   save.coins += c; run.coins += c;
   if (stats.lifesteal && player.hp > 0) player.hp = Math.min(player.maxHp, player.hp + stats.lifesteal);
   // drops: a brute always leaves a medkit; the boss a pile of everything
@@ -366,10 +417,10 @@ function killReward(z, head) {
 // after every wave a supply crate parachutes in nearby: a gun (not the one you carry) and 2 grenades
 function dropCrate() {
   for (let k = 0; k < 40; k++) {
-    const a = Math.random() * Math.PI * 2, r = 20 + Math.random() * 18, x = player.pos.x + Math.sin(a) * r, z = player.pos.z + Math.cos(a) * r;
+    const radio = save.camp.radio, a = Math.random() * Math.PI * 2, r = radio > 1 ? 8 + Math.random() * 6 : radio ? 12 + Math.random() * 10 : 20 + Math.random() * 18, x = player.pos.x + Math.sin(a) * r, z = player.pos.z + Math.cos(a) * r;
     if (!ground.dry(x, z) || houses.near(x, z, 3)) continue;
     const choices = PRIMARIES.filter((g) => !arsenal.primary || arsenal.primary.id !== g);
-    pickups.spawn('crate', x, z, ground, { gun: choices[Math.floor(Math.random() * choices.length)], grenades: 2 });
+    pickups.spawn('crate', x, z, ground, { gun: choices[Math.floor(Math.random() * choices.length)], grenades: 2 + radio });
     sfx.flare(); toast('Supply drop incoming! Follow the beam', 2.5);
     return true;
   }
@@ -384,6 +435,7 @@ function takePickup(P) {
   if (P.kind === 'crate') {
     const got = arsenal.give(P.gun); player.setGun(arsenal.w.id);
     run.grenades = Math.min(MAX_NADES, run.grenades + P.grenades);
+    missionsDone(trackMission(save, 'crate'));
     sfx.buy(); fx.burst(new THREE.Vector3(P.x, P.y + 0.6, P.z), 16, 0xffe36a, { speed: 4, life: 0.5, size: 0.1 });
     toast(got === 'new' ? `${GUNS[P.gun].name}! (1/2 or Q to switch) +${P.grenades} grenades` : `${GUNS[P.gun].name} ammo refilled +${P.grenades} grenades`, 2.6);
     return true;
@@ -410,7 +462,7 @@ function shockwave(src) {
   for (const o of zombies) {
     if (o === src || !o.alive || o.rise > 0) continue;
     const dx = o.pos.x - src.pos.x, dz = o.pos.z - src.pos.z, d = Math.hypot(dx, dz);
-    if (d < 3.5 && d > 1e-3) { const dir = new THREE.Vector3(dx / d, 0, dz / d); o.knock.addScaledVector(dir, 7 * o.T.knock); if (o.damage(30, null)) killReward(o, false); }
+    if (d < 3.5 && d > 1e-3) { const dir = new THREE.Vector3(dx / d, 0, dz / d); o.knock.addScaledVector(dir, 7 * o.T.knock); if (o.damage(30, null)) killReward(o, false, 'shock'); }
   }
 }
 // a bloater bursts: hurts the player and other zombies nearby, and hits doors
@@ -431,7 +483,7 @@ function blast(p, E, src = null) {
     if (d >= E.radius || houses.segBlocked(z.pos, o.pos)) continue;
     const dir = new THREE.Vector3(dx / (d || 1), 0, dz / (d || 1));
     o.knock.addScaledVector(dir, 6 * (1 - d / E.radius) * o.T.knock);
-    if (o.damage(E.zdmg * (1 - 0.5 * d / E.radius), null)) killReward(o, false);
+    if (o.damage(E.zdmg * (1 - 0.5 * d / E.radius), null)) killReward(o, false, src ? 'bloater' : 'grenade');
   }
   for (const H of houses.list) { const c = H.doorCenter(); if (!H.open && !H.broken && Math.hypot(c.x - z.pos.x, c.z - z.pos.z) < E.radius) zombieDoor(H, H.hitDoor(E.door), 'hit'); }
 }
@@ -596,7 +648,7 @@ function titleCam(dt) {
   houses.update(dt, null);
   scene.fog.near = 40; scene.fog.far = 320;
   const edit = panel === 'avatar', wide = camera.aspect > 1.15;
-  if (!menuCam.drag) menuCam.spin *= Math.max(0, 1 - dt * 0.6);
+  if (!menuCam.drag && !(DEBUG && params.has('spin'))) menuCam.spin *= Math.max(0, 1 - dt * 0.6);
   const dist = edit ? 2.7 : 3.9, a = player.yaw + Math.sin(time * 0.18) * 0.3 + menuCam.spin;
   const P = player.pos, cx = P.x + Math.sin(a) * dist, cz = P.z + Math.cos(a) * dist;
   camera.position.set(cx, Math.max(P.y + (edit ? 1.35 : 1.55), ground.height(cx, cz) + 0.5), cz);
@@ -630,6 +682,8 @@ function update(dt) {
   groanCool -= dt;
   acid.update(dt, player, ground, houses, fx, acidHit);
   pickups.update(dt, player, ground, takePickup, crateLanded);
+  camp.update(dt, zombies, houses, fx, sfx, (z, dmg, dir) => { if (z.damage(dmg, dir)) killReward(z, false, 'turret'); }, state === 'play');
+  if (state === 'play' && save.camp.med && player.hp > 0 && player.hp < player.maxHp && houses.houseOf(player.pos.x, player.pos.z) === houses.list[0]) player.hp = Math.min(player.maxHp, player.hp + MED_HPS[save.camp.med] * dt);
   nades.update(dt, ground, houses, (v) => sfx.bounce(v), (p) => blast(p, NADE));
   for (let i = zombies.length - 1; i >= 0; i--) {
     const z = zombies[i];
@@ -651,7 +705,7 @@ function update(dt) {
   $('reload').style.width = arsenal.w.reloading ? `${(1 - arsenal.w.reloadT / arsenal.w.G.reload) * 100}%` : '0';
   const night = run.W ? run.W.night && run.phase === 'fight' : false;
   $('waveT').textContent = run.phase === 'fight' ? `Wave ${run.wave}${night ? ' ☾' : ''}` : run.wave ? `Wave ${run.wave + (run.phase === 'break' ? 1 : 0)}` : 'Get ready';
-  $('leftT').textContent = run.phase === 'fight' ? `${alive + run.toSpawn} zombies left` : run.phase === 'break' ? `starts in ${Math.ceil(run.breakT)}${isNight(run.wave + 1) ? ' · night ☾' : ''}` : '';
+  $('leftT').textContent = run.phase === 'fight' ? `${alive + run.toSpawn} zombies left` : run.phase === 'break' ? `starts in ${Math.ceil(run.breakT)}${nightAt(run.rules, run.wave + 1) ? ' · night ☾' : ''}` : '';
   $('hpFill').classList.toggle('adr', adrenalineOn());
   // guns, grenades, the way to the nearest supply drop, the boss's health
   $('gunName').textContent = arsenal.w.G.name;
@@ -670,7 +724,7 @@ function update(dt) {
   $('safeT').textContent = inH ? (inH.broken ? 'Safehouse: door broken!' : inH.locked ? 'Safehouse: locked \u2714' : 'Safehouse: door unlocked') : '';
   if (hitmarkT > 0) { hitmarkT -= dt; if (hitmarkT <= 0) $('hitmark').className = ''; }
   const marks = pickups.crates.map((c) => ({ x: c.x, z: c.z, color: '#ffe36a', label: 'Supply drop' }));
-  map.drawMini(player, zombies, dayNight.night, marks); // at night only nearby zombies show
+  map.drawMini(player, zombies, dayNight.night ? TOWER_RANGE[save.camp.tower] : 0, marks); // at night only nearby zombies show
   fx.setLight(1 - 0.6 * dayNight.k);
   if (map.open) map.drawFull(player, zombies, marks);
   if (DEMO) { update.logT = (update.logT || 0) + dt; if (update.logT > 3) { update.logT = 0; console.log(`[demo] wave ${run.wave} kills ${run.kills} alive ${alive} hp ${Math.ceil(player.hp)} shots ${run.shots} hits ${run.hits}`); } }
@@ -719,7 +773,7 @@ function bindInput() {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     } else if (state === 'pause' && (e.code === 'KeyP' || e.code === 'Enter')) resumeGame();
     else if (state === 'cards' && /^Digit[1-3]$/.test(e.code)) pickCard(+e.code.slice(5) - 1);
-    else if (state === 'title') { if (e.code === 'Enter' && panel === 'home') startRun(); if (e.code === 'Escape' && panel !== 'home') openPanel('home'); }
+    else if (state === 'title') { if (e.code === 'Enter' && panel === 'home') startRun('classic'); if (e.code === 'Escape' && panel !== 'home') openPanel('home'); }
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; fireHeld = false; aiming = false; if (state === 'play' && !DEMO) pauseGame(); });
@@ -746,14 +800,17 @@ function bindInput() {
   window.addEventListener('pointermove', (e) => { if (menuCam.drag) menuCam.spin = menuCam.drag.s + (e.clientX - menuCam.drag.x) * 0.008; });
   window.addEventListener('pointerup', () => { menuCam.drag = null; });
   const click = (id, fn) => $(id).addEventListener('click', (e) => { e.preventDefault(); sfx.init(); fn(); });
-  click('btnPlay', startRun);
+  click('btnPlay', () => startRun('classic'));
+  click('btnNights', () => startRun('nights'));
+  click('btnDaily', () => startRun('daily'));
+  click('btnCamp', () => openPanel('camp'));
   click('btnAvatar', () => openPanel('avatar'));
   click('btnShop', () => openPanel('shop'));
   click('btnHow', () => openPanel('how'));
   click('howBack', () => openPanel('home'));
   click('btnResume', resumeGame);
   click('btnQuit', goHome);
-  click('btnRetry', startRun);
+  click('btnRetry', () => startRun(run.rules.mode));
   click('btnHome', goHome);
   click('btnDeadShop', () => { goHome(); openPanel('shop'); });
   click('btnMute', () => { sfx.setMuted(!sfx.muted); $('btnMute').classList.toggle('off', sfx.muted); });

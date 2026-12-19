@@ -3,7 +3,7 @@
 A wave-based zombie survival shooter on the Island Rush island (three.js, bundled with esbuild).
 This is a separate game: it copies the island code and does not change Island Rush.
 
-## Status: Milestone 3 of 5
+## Status: Milestone 4 of 5
 Done:
 - The Island Rush island: terrain, sky, sea, lake, river, trees, landmarks.
 - The survivor: third-person over-the-shoulder camera, walk, sprint, jump, slower in shallow water,
@@ -51,8 +51,18 @@ Done:
   (coins earned, Shop shortcut) and retry screens. Best wave and total kills are saved.
 - CrazyGames SDK: loading events, gameplay start/stop, mute setting, Data module save.
 
-Next: endless Nights, the Camp with permanent upgrades, missions,
-daily challenge (4); phone controls, ads, build zip (5).
+- Modes (`src/modes.js`): Play (the normal waves), Endless Nights (unlocks at best wave 6: every wave
+  is a night, starts 2 waves harder, coins x2) and a Daily challenge (2 rules picked from today's date,
+  the same for everyone: e.g. Marathon, Glass Cannon, shotgun only, more grenades). Reaching wave 5 pays
+  200 coins once a day, plus 25 for each day of the streak (up to +250). Each mode keeps its own best.
+- Missions (`src/missions.js`): 3 at a time on the main page (kill types, headshots, a gun, waves,
+  nights, bosses, crates, turret kills). Finishing one pays coins and deals a harder one.
+- Camp (`src/camp.js`): the first cabin is your base, upgraded with coins for good, and each piece stands
+  on the island: Sentry Turret (shoots nearby zombies), Watchtower (wider night minimap),
+  Med Station (heals inside the cabin), Workbench (more starting grenades), Radio (closer supply drops,
+  more grenades in them).
+
+Next: phone controls, ads, build zip (5).
 
 ## Controls (desktop)
 WASD move, mouse aim (click the game to lock the mouse), left-click shoot, right-click zoom,
@@ -74,7 +84,8 @@ npm test                    # runs the real game modules without drawing: ground
                             # safehouse walls and doors, zombies opening and breaking doors, door repair,
                             # every avatar option, shop prices and upgrades, every zombie type's behaviour,
                             # acid, explosions, the wave table, cards and piercing, every gun, the arsenal,
-                            # gun unlocks, pickups, supply crates, grenades, the boss's phases
+                            # gun unlocks, pickups, supply crates, grenades, the boss's phases,
+                            # modes and daily rules, the daily streak, missions, camp prices and the turret
 ```
 Debug links: `?debug=1` shows fps, zombie count and draw calls. `?debug=1&demo=1` lets a bot play.
 Add `&prewarm=20` to fast-forward 20 seconds of play before the first frame, `&sim=4` to run 4 updates
@@ -85,6 +96,9 @@ add `&locked=1` or `&open=1`, `&z=3` for 3 zombies outside, `&t=5` to run 5 seco
 `&outside=4` to stand 4 m outside the door instead. `&wave=6` starts a run at wave 6 (with `demo` too).
 `?debug=1&cards=1` opens the card picker. `?debug=1&lineup=5&kind=all` lines up one of each zombie type
 (`&kind=brute` or `&kind=boss` for one type). `?debug=1&panel=shop&tab=guns` opens a shop tab.
+`&mode=nights` or `&mode=daily` starts that mode (with `demo`), `&coins=1500` sets coins, `&campall=3`
+builds every camp piece at level 3, `&best=8` sets the best wave (unlocks Nights), `&spin=1.9` turns
+the main page camera, and `&panel=camp` opens the Camp panel.
 
 ## Files
 - `src/main.js` game flow, waves, HUD, input. `src/player.js` survivor and camera.
@@ -94,7 +108,8 @@ add `&locked=1` or `&open=1`, `&z=3` for 3 zombies outside, `&t=5` to run 5 seco
 - `src/minimap.js` minimap and full map. `src/effects.js` particles, tracers, muzzle flash.
 - `src/houses.js` safehouses: placement, models, doors, collision, bullet and camera rays, zombie paths.
 - `src/survivorModel.js` avatar options and the survivor model. `src/shop.js` upgrades, outfits, coins.
-- `src/menu.js` the avatar editor and shop panels.
+- `src/menu.js` the avatar editor, shop and camp panels.
+- `src/modes.js` modes and daily challenge. `src/missions.js` missions. `src/camp.js` camp upgrades and models.
 - `src/ground.js` ground height and water depth (cabin floors included). `src/characters.js` pistol model.
   `src/zombieModel.js` zombie models. `src/sfx.js` sounds.
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
