@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Island Rush: Transform &amp; Race</title>
-<meta name="claude:search" content="Island Rush: a 3D animal racing game. Transform between runner, minecart, buggy, boat and glider to race rivals across a jungle island, or ride motorbikes on a jungle trail with ramps and stunts. Garage, missions, time trials with ghosts and a daily challenge. Browser game for CrazyGames.">
+<link rel="icon" href="data:,">
+<meta name="description" content="Island Rush: a 3D animal racing game. Transform between runner, minecart, buggy, boat and glider to race rivals across a jungle island, or ride motorbikes on a jungle trail with ramps and stunts. Play Island Knockout, a three-round battle royale with 12 racers. Garage, missions, time trials with ghosts and a daily challenge.">
 <script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -14,6 +15,7 @@ html,body{width:100%;height:100%;overflow:hidden;background:#1d3b22;color:#fff;
   -webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
 #game,#game canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 .hidden{display:none!important}
+#adWait{position:fixed;inset:0;z-index:60;background:#000b;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:clamp(16px,3vh,24px);text-align:center;padding:4vw}
 .overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.2vh;text-align:center;padding:4vh 4vw;z-index:20}
 h1{font-size:clamp(30px,7.4vh,72px);line-height:1;color:#ffcf3a;text-shadow:0 .35vh 0 #7a3a10,0 .8vh 1.6vh #0006;letter-spacing:.02em}
 .sub{font-size:clamp(15px,3vh,26px);font-weight:700;text-shadow:0 2px 6px #000a}
@@ -37,6 +39,10 @@ h1{font-size:clamp(30px,7.4vh,72px);line-height:1;color:#ffcf3a;text-shadow:0 .3
 .tTag{font-size:clamp(14px,2.7vh,22px);font-weight:800;margin-top:1vh;text-shadow:0 2px 6px #000c}
 .tTop{position:absolute;right:max(3vw,env(safe-area-inset-right));top:3vh;display:flex;gap:1.2vh;align-items:center}
 .tTop .pill:empty{display:none}
+.tUser{padding:.5vh 1.4vh .5vh .6vh;gap:.8vh}
+.tUser img{width:4.4vh;height:4.4vh;min-width:28px;min-height:28px;border-radius:50%;object-fit:cover;background:#fff}
+.tUser b{font-size:clamp(12px,2.2vh,18px);max-width:18ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:560px){.tUser{padding:.5vh}.tUser b{display:none}}
 .ico{width:6.4vh;height:6.4vh;min-width:40px;min-height:40px;border-radius:50%;border:0;background:#fff;cursor:pointer;box-shadow:0 .5vh 0 #0004;display:grid;place-items:center}
 .ico svg,.tb svg{width:60%;height:60%;fill:none;stroke:#3a2f22;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .tNote{position:absolute;left:50%;top:3vh;transform:translateX(-50%);background:#ffcf3a;color:#3a1a05;font-weight:800;border-radius:2vh;padding:.8vh 2vh;font-size:clamp(13px,2.4vh,20px)}
@@ -51,6 +57,21 @@ h1{font-size:clamp(30px,7.4vh,72px);line-height:1;color:#ffcf3a;text-shadow:0 .3
 .tMode b{color:#2e6fd0;margin-left:.6vh}
 .btn.play{font-size:clamp(22px,5.6vh,48px);padding:1.6vh 5vh;border-radius:2.6vh;animation:breathe 1.6s ease-in-out infinite}
 @keyframes breathe{50%{transform:scale(1.05)}}
+.tGames{position:absolute;left:max(3vw,env(safe-area-inset-left));top:23vh;width:min(58vw,820px)}
+.tGames h3{margin:0 0 1vh;text-align:left;font-size:clamp(14px,2.8vh,24px);font-weight:800;text-shadow:0 2px 6px #000c}
+.tGames h3 small{font-size:.7em;opacity:.85;margin-left:.6vh}
+.gRow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.2vh}
+.gTile{position:relative;font:inherit;border:0;cursor:pointer;border-radius:1.8vh;padding:1.1vh 1.3vh;min-height:max(9.5vh,52px);display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:.2vh;text-align:left;color:#fff;box-shadow:0 .5vh 0 rgba(0,0,0,.3);transition:transform .1s}
+.gTile:hover{transform:translateY(-.4vh)}.gTile:active{transform:translateY(.3vh)}
+.gTile b{font-size:clamp(12px,2.4vh,20px);line-height:1.1}
+.gTile span{font-size:clamp(10px,1.7vh,14px);opacity:.92;line-height:1.15}
+.gTile i{position:absolute;top:.8vh;right:.8vh;font-style:normal;font-weight:800;font-size:clamp(9px,1.5vh,12px);background:#fff;color:#3a1a05;border-radius:1vh;padding:.15vh .8vh}
+.gTile.locked{filter:grayscale(.7) brightness(.85)}
+.g-ko{background:linear-gradient(160deg,#ffb51f,#e8742e)}.g-friends{background:linear-gradient(160deg,#e63978,#a8215a)}
+.g-isle{background:linear-gradient(160deg,#2e86de,#1d5fa8)}.g-bike{background:linear-gradient(160deg,#e8742e,#b8501a)}
+.g-tt{background:linear-gradient(160deg,#7b5ea7,#553d80)}.g-daily{background:linear-gradient(160deg,#2f9a3f,#1f6e2b)}
+.g-boss{background:linear-gradient(160deg,#5a5a6e,#2f2f3e)}.g-coaster{background:linear-gradient(160deg,#1fa8a0,#137a74)}
+@media (max-aspect-ratio:1/1){.tGames{left:3vw;right:3vw;width:auto;top:25vh}.tGames h3{text-align:center}.gRow{gap:1.6vw}.gTile{padding:.9vh 1vh;min-height:8.5vh}.gTile span{display:none}}
 @media (max-aspect-ratio:1/1){.tLogo{left:0;right:0;top:9vh;text-align:center}.tLogo h1{font-size:clamp(34px,7vh,64px);transform:rotate(-3deg);transform-origin:center}.tTag{font-size:clamp(13px,2vh,18px);padding:0 4vw}.tTop{top:2vh}.tBar{bottom:22vh;left:3vw;right:3vw;justify-content:space-between;gap:1.2vw}.tb{width:auto;flex:1;min-width:0;max-width:11vh}.tPlay{left:0;right:0;align-items:center;bottom:4vh}.btn.play{font-size:clamp(22px,4.2vh,38px);white-space:nowrap;padding:1.4vh 4vh}.tMode{font-size:clamp(12px,1.8vh,16px)}}
 
 body.ko #hud > *:not(#btnPause):not(#btnMute){display:none!important}
@@ -71,21 +92,47 @@ body.ko #hud > *:not(#btnPause):not(#btnMute){display:none!important}
 #koStick::before{content:"";position:absolute;left:var(--bx,16vh);top:var(--by,calc(100% - 16vh));width:18vh;height:18vh;min-width:110px;min-height:110px;margin:-9vh 0 0 -9vh;border-radius:50%;background:#fff2;border:.4vh solid #fff6}
 #koKnob{position:absolute;left:var(--kx,16vh);top:var(--ky,calc(100% - 16vh));width:8vh;height:8vh;min-width:48px;min-height:48px;margin:-4vh 0 0 -4vh;border-radius:50%;background:#fffc;box-shadow:0 .5vh 0 #0005}
 .touch #koJump,.touch #koDive{display:grid;place-items:center;position:absolute;border:0;border-radius:50%;font:inherit;font-weight:900;color:#3a1a05;pointer-events:auto;touch-action:none;box-shadow:0 .7vh 0 #0005}
-.touch #koJump{right:max(3vw,env(safe-area-inset-right));bottom:5vh;width:17vh;height:17vh;min-width:84px;min-height:84px;background:#ffcf3a;font-size:clamp(15px,3vh,24px)}
-.touch #koDive{right:calc(max(3vw,env(safe-area-inset-right)) + 19vh);bottom:3vh;width:12vh;height:12vh;min-width:60px;min-height:60px;background:#7cc7ff;font-size:clamp(12px,2.4vh,18px)}
+.touch #koJump{right:max(3vw,env(safe-area-inset-right));bottom:5vh;width:max(17vh,84px);height:max(17vh,84px);background:#ffcf3a;font-size:clamp(15px,3vh,24px)}
+.touch #koDive{right:calc(max(3vw,env(safe-area-inset-right)) + max(17vh,84px) + 2vh);bottom:5vh;width:max(12vh,60px);height:max(12vh,60px);background:#7cc7ff;font-size:clamp(12px,2.4vh,18px)}
 #koJump.down,#koDive.down{transform:translateY(.5vh);box-shadow:0 .2vh 0 #0005}
 .touch .koKeys{display:none}
-@media (max-aspect-ratio:1/1){.koTop{top:calc(max(1.6vh,env(safe-area-inset-top)) + 7.5vh)}.touch #koDive{right:calc(max(3vw,env(safe-area-inset-right)) + 2vh);bottom:calc(5vh + max(17vh,84px) + 2vh)}.touch #koStick{width:60vw;height:50vh}}
-.koCard{background:#fff8e6;color:#3a1f0d;border-radius:3vh;padding:3vh 6vh;text-align:center;box-shadow:0 1.5vh 4vh #0007;animation:pop .45s}
+@media (max-aspect-ratio:1/1){#koCount{font-size:clamp(56px,15vh,120px)}.koTop{top:calc(max(1.6vh,env(safe-area-inset-top)) + 7.5vh)}.touch #koDive{right:calc(max(3vw,env(safe-area-inset-right)) + 2vh);bottom:calc(5vh + max(17vh,84px) + 2vh)}.touch #koStick{width:60vw;height:50vh}.koCard{padding:2.6vh 5vw}.row{flex-wrap:wrap;justify-content:center;gap:1.2vh}}
+.koCard{background:linear-gradient(#fffdf3,#fff3d9);color:#3a1f0d;border-radius:3vh;padding:3vh 6vh;text-align:center;border:.35vh solid #fff;box-shadow:0 1.5vh 4vh #0009,0 0 0 .8vh #00000022;animation:pop .45s}
 .koCard small{font-weight:800;color:#c4501f;font-size:clamp(13px,2.4vh,19px)}
 .koCard h2{font-size:clamp(28px,6.4vh,56px);color:#2e6fd0}
 .koCard p{font-weight:800;font-size:clamp(14px,2.8vh,22px)}
-#koIntro,#koQual,#koElim,#koWin{background:#0004}
-.koList{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6vh 2vh;font-weight:800;font-size:clamp(12px,2.2vh,17px);min-width:min(70vw,420px);text-align:left;counter-reset:k}
+#koIntro,#koQual,#koElim,#koWin{background:rgba(4,14,22,.5)}
+#koQual,#koElim,#koWin{backdrop-filter:blur(3px)}
+#koWin{background:radial-gradient(circle at 50% 40%,rgba(255,207,58,.2),rgba(4,14,22,.62) 72%)}
+#koIntro{justify-content:flex-end;padding-bottom:7vh;background:linear-gradient(#0000 35%,#0009)}
+.koList{list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6vh 2vh;font-weight:800;font-size:clamp(12px,2.2vh,17px);min-width:min(70vw,420px);max-height:36vh;overflow:auto;text-align:left;counter-reset:k}
 .koList li{counter-increment:k;display:flex;align-items:center;gap:.8vh;background:#fff;border-radius:1vh;padding:.4vh 1vh}
 .koList li::before{content:counter(k);color:#c4501f;min-width:1.4em}
 .koList li.me{outline:.35vh solid #ffb71a}.koList li.out{opacity:.45}
 .koList i{width:1.4vh;height:1.4vh;min-width:9px;min-height:9px;border-radius:50%;display:inline-block}
+@media (max-aspect-ratio:1/1){.koList{grid-template-columns:1fr;max-height:34vh}}
+body.koonline #btnPause{display:none!important}
+.koLeave{display:none}
+body.koonline #koLeave{display:block;position:absolute;left:max(1.6vh,env(safe-area-inset-left));top:max(1.6vh,env(safe-area-inset-top));pointer-events:auto;font:inherit;font-weight:800;font-size:clamp(12px,2.2vh,17px);border:0;border-radius:1.4vh;padding:.8vh 2vh;background:#fffdf5;color:#3a2f22;cursor:pointer;box-shadow:0 .5vh 0 #0004}
+#mpLobby{background:rgba(4,14,22,.62);backdrop-filter:blur(3px)}
+.mpCard{min-width:min(88vw,440px);max-width:92vw}
+#mpMenu,#mpRoom{display:flex;flex-direction:column;align-items:center;gap:1.4vh}
+.mpField{display:flex;flex-direction:column;gap:.6vh;font-weight:800;font-size:clamp(13px,2.4vh,18px);text-align:left}
+.mpField input,.mpJoin input{font:inherit;font-weight:800;font-size:clamp(15px,2.8vh,22px);padding:.8vh 1.4vh;border-radius:1.2vh;border:.25vh solid #d8b98a;background:#fff;color:#3a1f0d;min-width:0;user-select:text;-webkit-user-select:text}
+.mpField input{text-align:left;width:min(64vw,280px)}
+.mpJoin{display:flex;gap:1vh;align-items:center;justify-content:center;flex-wrap:wrap}
+.mpJoin input{width:min(30vw,120px);text-align:center;text-transform:uppercase;letter-spacing:.15em}
+.mpCodeWrap{font-weight:800;font-size:clamp(14px,2.6vh,20px)}
+.mpCodeWrap b{display:inline-block;margin-left:1vh;font-size:clamp(26px,6vh,46px);letter-spacing:.35em;color:#2e6fd0;background:#fff;border-radius:1.4vh;padding:.2vh 1vh .2vh 1.35vh;border:.3vh dashed #2e6fd0;user-select:text;-webkit-user-select:text}
+.mpList{list-style:none;display:flex;flex-direction:column;gap:.7vh;min-width:min(70vw,300px)}
+.mpList li{display:flex;align-items:center;gap:1vh;background:#fff;border-radius:1.2vh;padding:.6vh 1.4vh;font-weight:800;font-size:clamp(14px,2.6vh,20px)}
+.mpList li.open{opacity:.45;font-weight:700}
+.mpList li i{width:1.6vh;height:1.6vh;min-width:10px;min-height:10px;border-radius:50%;display:inline-block;background:#cbb}
+.mpList li b{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mpList li span{font-size:.82em;color:#a0662a}
+.mpList li span.ok{color:#2f9a45}
+.mpSmall{font-size:clamp(12px,2.2vh,16px);font-weight:700;color:#6a4a2a}
+.mpStatus{min-height:1.3em;font-weight:800;color:#c4501f;font-size:clamp(13px,2.4vh,18px)}
 .howto{display:flex;gap:2vh;flex-wrap:wrap;justify-content:center;font-size:clamp(13px,2.5vh,20px);font-weight:700}
 .howto span{background:#0007;border-radius:1.4vh;padding:.8vh 1.6vh}
 .touch .keys{display:none}.desk{display:inline}.touch .desk{display:none}
@@ -390,6 +437,7 @@ body.bikes #rForms{display:none}
   <div class="koTop"><span id="koRound">Round 1/3</span><b id="koTime">0:00</b><span id="koStatus">Qualified 0/8</span></div>
   <div id="koCount"></div>
   <div id="koPop"></div>
+  <button id="koLeave" class="koLeave">Leave</button>
   <div id="koSpec" class="hidden"><span>Spectating <b id="koSpecName"></b></span><button id="koSpecNext">Next racer</button></div>
   <div class="koKeys keys"><kbd>W A S D</kbd> move <kbd>Space</kbd> jump <kbd>Shift</kbd> dive <kbd>P</kbd> pause</div>
   <div id="koStick" aria-hidden="true"><i id="koKnob"></i></div>
@@ -438,14 +486,45 @@ body.bikes #rForms{display:none}
   </div>
 </div>
 
+<div class="overlay hidden" id="mpLobby">
+  <div class="card mpCard">
+    <h2 id="mpHead">Play with friends</h2>
+    <p id="mpNote">Private room for 2 to 4 friends. Bots fill the match.</p>
+    <div id="mpMenu">
+      <label class="mpField" for="mpName">Your name<input id="mpName" maxlength="16" autocomplete="off" spellcheck="false"></label>
+      <button class="btn green small" id="mpCreate">Create room</button>
+      <div class="mpJoin">
+        <input id="mpCode" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false" aria-label="Room code">
+        <button class="btn small blue" id="mpJoin">Join room</button>
+      </div>
+    </div>
+    <div id="mpRoom" class="hidden">
+      <div class="mpCodeWrap">Room code <b id="mpRoomCode"></b></div>
+      <ul class="mpList" id="mpPlayers"></ul>
+      <p class="mpSmall" id="mpBots"></p>
+      <div class="row">
+        <button class="btn small green" id="mpReady">Ready</button>
+        <button class="btn small grey" id="mpLeave">Leave room</button>
+      </div>
+    </div>
+    <p class="mpStatus" id="mpStatus"></p>
+    <button class="btn small grey" id="mpBack">Back</button>
+  </div>
+</div>
+
 <div class="overlay hidden" id="title">
   <div class="tLogo"><h1>Island <span>Rush</span></h1><div class="tTag">Island Knockout: 12 racers, 3 rounds, 1 winner</div></div>
   <div class="tTop">
     <div class="pill"><span class="coin"></span><b id="walletT">0</b></div>
     <div class="pill" id="titleBest"></div>
+    <div class="pill tUser hidden" id="userChip"><img id="userPic" alt=""><b id="userName"></b></div>
     <button class="ico" id="btnSettings" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg></button>
   </div>
   <div class="tNote" id="islandNote"></div>
+  <div class="tGames" role="group" aria-labelledby="gHead">
+    <h3 id="gHead">Our games <small id="gCount"></small></h3>
+    <div class="gRow" id="gRow"></div>
+  </div>
   <div class="tBar">
     <button class="tb" id="btnTrains"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="16" r="3.5"/><circle cx="18" cy="16" r="3.5"/><path d="M6 16l4-6h5l3 6M10 10l-1.5-3H6M15 10l1.5-3.5H19"/></svg><span>Garage</span></button>
     <button class="tb" id="btnMissions"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1"/></svg><span>Missions</span><i class="badge" id="misBadge"></i></button>
@@ -454,6 +533,7 @@ body.bikes #rForms{display:none}
     <button class="tb" id="btnLevels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2.5 6 2.5 6-2.5v14.5l-6 2.5-6-2.5-6 2.5zM9 3.5v14.5M15 6v14.5"/></svg><span>Map</span></button>
   </div>
   <div class="tPlay">
+    <button class="tMode hidden" id="btnFriends">Play with friends <b>&#9656; 2-4 players</b></button>
     <button class="tMode" id="btnModes"><span id="playInfo">Races, time trials and more</span> <b>&#9656; More Modes</b></button>
     <button class="btn play" id="btnRace">&#9654; Play Knockout</button>
   </div>
@@ -609,6 +689,7 @@ body.bikes #rForms{display:none}
   <div class="loadbar"><div id="loadFill"></div></div>
   <div class="sub" id="loadText">Growing the jungle...</div>
 </div>
+<div id="adWait" class="hidden" role="status">Loading ad...</div>
 
 <script src="models-data.js"></script>
 <script src="game.js"></script>

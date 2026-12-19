@@ -1,0 +1,17 @@
+{
+  "name": "island-outbreak",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Wave-based zombie survival shooter on the Island Rush island",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "serve": "node tools/serve.mjs",
+    "start": "node tools/build.mjs && node tools/serve.mjs",
+    "test": "node tools/sim-test.mjs"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "type": "module"
+}

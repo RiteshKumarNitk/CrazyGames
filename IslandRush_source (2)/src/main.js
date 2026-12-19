@@ -11,6 +11,7 @@ import { Vehicle, VEHICLES } from './vehicle.js';
 import { Race, AmbientBikes, GaragePreview, Rain } from './race.js';
 import { getTrail } from './course.js';
 import { Knockout, KOInput } from './knockout/ko.js';
+import { Lobby } from './mp.js';
 import { SEA_Y } from './track.js';
 import { LAT_WARN, LAT_DERAIL, JUMP_LEN, lateral, baseAccel, stationCap, splitLevels, speedProfile, autoTrims, planJumps, planCurves } from './features.js';
 
@@ -21,7 +22,7 @@ const DEBUG = params.has('debug');
 const FILM = DEBUG && params.has('film');
 
 let qLevel = 0;
-let ko = null, koInput = null;
+let ko = null, koInput = null, mp = null;
 let renderer, scene, camera, rig, track, zoo, sound, waterInfo, skyInfo, sun, hemi, landmarks, vegMeshes = [], groundTiles = [], cullT = 0;
 let race = null, raceIsle = null, raceBike = null, ambient = null, raceAutoT = 0, garage = null, rain = null, weather = 'day', weatherBase = null, raceOpts = {};
 let islandId = 1, ISL = null, world2 = null, env = null, modelsLoaded = false;
@@ -54,7 +55,7 @@ async function boot() {
   const bar = $('loadFill');
   const progress = (p) => { bar.style.width = `${Math.round(p * 100)}%`; };
   progress(0.02);
-  await Promise.race([Platform.init(), new Promise((r) => setTimeout(r, 4000))]);
+  await Platform.init();
   Platform.loadingStart();
   save = Platform.load();
   save.levels = save.levels || [];
@@ -100,6 +101,7 @@ async function boot() {
   $('loading').classList.add('hidden');
   Platform.loadingStop();
   showTitle();
+  showUserChip();
   if (DEBUG && params.has('cover')) document.body.classList.add('cover');
   if (DEBUG && params.has('ko')) { startKnockout(); }
   if (DEBUG && params.has('race')) { show(null); startRace(params.get('race') === 'bike' ? 'bike' : 'isle', +(params.get('stage') || 0), { solo: params.has('tt'), boss: params.has('boss'), weather: params.get('w') || 'day' }).then(() => { if (params.has('auto') && race && race.sim) { const p = race.sim.player; p.ai = { react: 0.3, lead: [0.3, 0.6], mistake: 0.05, laneSkill: 0.85, boost: 0.7, brake: 0.85, pace: 1 }; p.mind = { wrongT: 0, decided: -1, laneT: 0, err: 0 }; } if (params.has('rd') && race) race.debugSkip(+params.get('rd')); if (race) race.maxSteps = 16 * TS; }); }
@@ -238,7 +240,7 @@ async function loadIsland(id, progress = () => {}) {
       if (!rain) rain = new Rain(scene); else scene.add(rain.mesh);
       race = raceIsle;
       if (!koInput) koInput = new KOInput(() => state === 'ko' && ko && ko.active && ko.phase === 'run' && !paused);
-      ko = new Knockout({ scene, camera, sound, seaY: SEA_Y, input: koInput, getPlayer: koPlayer, onResult: koResult, onWinFx: confetti, debug: { timeout: DEBUG && params.has('kotimeout') ? +params.get('kotimeout') : 0 } });
+      ko = new Knockout({ scene, camera, sound, seaY: SEA_Y, input: koInput, getPlayer: koPlayer, onResult: koResult, onWinFx: confetti, onNetLost: onlineLost, debug: { timeout: DEBUG && params.has('kotimeout') ? +params.get('kotimeout') : 0 } });
     },
     () => {
       if (id !== 1) { buildLevels(); buildMarkers(); }
@@ -706,7 +708,7 @@ function nextLevel() {
 }
 
 function show(id) {
-  for (const o of ['title', 'levels', 'trains', 'settings', 'result', 'pause', 'missions', 'daily', 'fail', 'raceRes', 'modes', 'album']) $(o).classList.toggle('hidden', o !== id);
+  for (const o of ['title', 'levels', 'trains', 'settings', 'result', 'pause', 'missions', 'daily', 'fail', 'raceRes', 'modes', 'album', 'mpLobby']) $(o).classList.toggle('hidden', o !== id);
   document.body.classList.toggle('menu', id !== null && id !== 'pause');
 }
 
@@ -722,8 +724,53 @@ function showTitle() {
   $('walletT').textContent = save.wallet;
   show('title');
   updateBadges();
+  renderGames();
   const newPlayer = !(save.ko && save.ko.played) && !(save.race && save.race.played);
   if (!showTitle.dailyShown && !newPlayer && dailyReady() && !(DEBUG && (params.has('s') || params.has('cover') || params.has('race')))) { showTitle.dailyShown = true; openDaily(); }
+}
+
+// the "Our games" shelf on the home screen: every game we have, each one click away
+function renderGames() {
+  renderModes(); // fills the mode infos (stage, daily, boss lock) that the tiles reuse
+  const bo = bossOpen(), dailyDone = save.dch && save.dch.date === dayKey();
+  const koPlayed = save.ko && save.ko.played;
+  const games = [
+    { id: 'ko', name: 'Island Knockout', sub: '12 racers, 3 rounds', tag: koPlayed ? '' : 'START HERE' },
+    { id: 'friends', name: 'Play with Friends', sub: '2-4 players, private room', tag: 'ONLINE' },
+    { id: 'isle', name: 'Island Race', sub: $('modeIsleInfo').textContent },
+    { id: 'bike', name: 'Trail Bikes', sub: $('modeBikeInfo').textContent },
+    { id: 'tt', name: 'Time Trial', sub: 'Beat your own ghost' },
+    { id: 'daily', name: 'Daily Challenge', sub: dailyDone ? 'Done today' : '+150 gold', tag: dailyDone ? '\u2714' : 'NEW' },
+    { id: 'boss', name: 'Boss Race', sub: bo ? 'Beat King Croc' : 'Unlock in races', tag: bo ? '' : 'LOCKED', locked: !bo },
+    // the coaster rides live on Pirate Cove only, which opens after Trail Bikes stage 4
+    island2Open()
+      ? { id: 'coaster', name: 'Pirate Coaster', sub: `Pirate Cove \u00B7 \u2605 ${islandStars(2)} / 24` }
+      : { id: 'coaster', name: 'Pirate Coaster', sub: 'Unlock in Trail Bikes', tag: 'LOCKED', locked: true },
+  ];
+  $('gCount').textContent = `(${games.length})`;
+  $('gRow').innerHTML = games.map((g) => `<button class="gTile g-${g.id}${g.locked ? ' locked' : ''}" data-game="${g.id}">${g.tag ? `<i>${g.tag}</i>` : ''}<b>${g.name}</b><span>${g.sub}</span></button>`).join('');
+}
+function openGame(id) {
+  switch (id) {
+    case 'ko': startKnockout(); break;
+    case 'friends': openFriends(); break;
+    case 'isle': $('modeIsle').click(); break;
+    case 'bike': $('modeBike').click(); break;
+    case 'daily': $('modeDaily').click(); break;
+    case 'boss': if (bossOpen()) { $('modeBoss').click(); break; } renderModes(); show('modes'); break; // locked: the modes card says how to unlock it
+    case 'tt': renderModes(); show('modes'); break; // the player picks the track there
+    case 'coaster': renderLevels(); show('levels'); break;
+  }
+}
+
+// show the CrazyGames username and avatar on the home screen when the player is logged in
+function showUserChip() {
+  const u = Platform.user;
+  if (!u || !u.name) return;
+  $('userName').textContent = u.name;
+  const img = $('userPic');
+  if (u.pic) { img.onerror = () => { img.style.display = 'none'; }; img.src = u.pic; } else img.style.display = 'none';
+  $('userChip').classList.remove('hidden');
 }
 
 function startLevel(l) {
@@ -792,7 +839,7 @@ function finishRide() {
   const hasNext = lvl.i + 1 < LEVELS.length || toIsland2;
   $('btnNext').classList.toggle('hidden', !hasNext);
   $('btnNext').textContent = toIsland2 ? 'Sail to Pirate Cove!' : hasNext ? `Next: Level ${lvl.i + 2}` : '';
-  $('btnDouble').classList.toggle('hidden', !ADS || !Platform.ok || gold === 0);
+  $('btnDouble').classList.toggle('hidden', !Platform.rewardedOk() || gold === 0);
   $('btnDouble').disabled = false;
   $('btnDouble').textContent = `▶ Watch an ad: +${gold} gold`;
   $('resWallet').textContent = save.wallet;
@@ -802,35 +849,53 @@ function finishRide() {
   resultPending = true;
 }
 
-// a short ad at natural breaks between levels; the game is paused and silent while it plays
+// Video ads only run at natural breaks, never during play and never on menu buttons.
+// The game loop is frozen and a blocking layer covers the UI from request until the SDK answers.
+let adBusy = false;
+function adStarted() { inAd = true; sound && sound.setAdMuted(true); }
+function adEnded() { inAd = false; sound && sound.setAdMuted(false); }
+async function playAd(type) {
+  if (!Platform.ok || adBusy) return false;
+  if (type === 'rewarded' && !Platform.rewardedOk()) return false;
+  adBusy = true; inAd = true;
+  $('adWait').classList.remove('hidden');
+  try { return await Platform.ad(type, adStarted, adEnded); }
+  finally { adBusy = false; adEnded(); $('adWait').classList.add('hidden'); }
+}
+// a short ad before the next level or race: not after the first game, and the game continues on any ad error
 async function afterBreak(fn) {
-  if (ADS && Platform.ok && ridesSinceAd >= 1) {
+  if (ridesSinceAd >= 1) {
     ridesSinceAd = 0;
-    await Platform.ad('midgame', () => { inAd = true; sound && sound.setAdMuted(true); }, () => { inAd = false; sound && sound.setAdMuted(false); });
-    inAd = false; sound && sound.setAdMuted(false);
+    await playAd('midgame');
   }
   fn();
 }
 async function doubleGold() {
   const b = $('btnDouble'); b.disabled = true;
-  const ok = await Platform.ad('rewarded', () => { inAd = true; sound && sound.setAdMuted(true); }, () => { inAd = false; sound && sound.setAdMuted(false); });
-  inAd = false; sound && sound.setAdMuted(false);
+  const ok = await playAd('rewarded');
   if (ok) {
     save.wallet += earnedThisRide; Platform.save(save);
     $('resWallet').textContent = save.wallet;
     b.textContent = `+${earnedThisRide} gold added!`;
     sound && sound.coin(8);
-  } else { b.textContent = 'No ad right now'; }
+  } else if (!Platform.rewardedOk()) {
+    b.classList.add('hidden'); // ads off (Basic Launch) or blocked: never leave a dead button
+  } else {
+    b.disabled = false;
+    b.textContent = 'No ad right now. Try again later.';
+  }
 }
 
-function setPaused(p) {
+// keepPlatform: auto-pause on a focus change. The game pauses, but CrazyGames handles focus changes for gameplay events.
+function setPaused(p, keepPlatform = false) {
+  if (state === 'ko' && ko && ko.online) return; // the server keeps an online match running; no local pause
   if ((state !== 'ride' && state !== 'race' && state !== 'ko') || paused === p) return;
   if (state === 'ko' && ko && (ko.phase === 'over' || ko.phase === 'end')) return;
   if (state === 'ko' && koInput) koInput.clear();
   if (state === 'race' && race && race.state === 'done') return;
   paused = p;
   show(p ? 'pause' : null);
-  if (p) Platform.gameplayStop(); else Platform.gameplayStart();
+  if (!keepPlatform) { if (p) Platform.gameplayStop(); else Platform.gameplayStart(); }
 }
 
 // ------------------------------------------------------------------ menus
@@ -935,8 +1000,6 @@ function applySettings() {
 }
 
 // ------------------------------------------------------------------ physics
-// CrazyGames Basic Launch does not allow ads: switch this on for Full Launch
-const ADS = false;
 const STEP = 1 / 120;
 let slowZones = []; // [from, to, speed]: scenic slow-downs
 function physics(h) {
@@ -1262,7 +1325,6 @@ async function startKnockout() {
   if (DEBUG && params.has('koround')) { const n = +params.get('koround'); const keep = n === 1 ? 8 : n === 2 ? 4 : 12; ko.startRound(n, ko.match.roster.slice(0, keep)); }
   if (DEBUG && params.has('koauto') && ko.player) ko.player.bot = { skill: 0.7, patience: 3, shortcut: 0.5, reckless: 0.1, pace: 1, ni: 1, route: null, holdT: 0, stuckT: 0, lastBest: -1e9, think: 0, door: -1, jitter: 0, tgt: null };
   if (sound && sound.setStyle) sound.setStyle('race');
-  Platform.gameplayStart();
 }
 // out at sea the island is only scenery: hide its small things (animals, props, signs) while a match runs
 let koHidden = [];
@@ -1281,13 +1343,57 @@ function koWorld(on) {
   }
 }
 function leaveKnockout() {
+  const net = ko && ko.online ? ko.net : null;
   koWorld(false);
   if (ko) ko.stop();
+  if (net) { net.leave(); net.close(); }
   if (koInput) koInput.clear();
   if (sound && sound.setStyle) sound.setStyle('banjo');
   Platform.gameplayStop();
   paused = false;
   showTitle();
+}
+// ---------------------------------------------------------------- online with friends
+async function openFriends() {
+  if (sound) { sound.init(); sound.resume(); }
+  if (islandId !== 1) await switchIsland(1);
+  if (!mp) {
+    mp = new Lobby({
+      profile: () => ({ name: save.mpName || (Platform.user && Platform.user.name) || 'Player', animal: save.garage.animal, color: playerCfg().color }),
+      saveName: (n) => { save.mpName = n; Platform.save(save); },
+      onClose: () => { showTitle(); },
+      onStart: (net, msg) => startKnockoutOnline(net, msg),
+    });
+  }
+  show('mpLobby');
+  mp.open();
+}
+function startKnockoutOnline(net, msg) {
+  if (sound) { sound.init(); sound.resume(); }
+  if (!ko) { if (net) net.close(); return; }
+  if (sound) ko.sound = sound;
+  if (race) race.stop();
+  if (garage) garage.hide();
+  showroom = false; paused = false; camera.clearViewOffset();
+  applyWeather('day');
+  scene.fog.near = 160; scene.fog.far = 1100; cullT = 0;
+  $('levelTag').classList.remove('show'); $('hint').classList.remove('show');
+  show(null);
+  state = 'ko';
+  koWorld(false); koWorld(true);
+  ko.startOnline(net);
+  ko.startOnlineRound(msg);
+  if (sound && sound.setStyle) sound.setStyle('race');
+}
+// the room server went away during a match: clean up and tell the player on the title screen
+function onlineLost() {
+  koWorld(false);
+  if (koInput) koInput.clear();
+  if (sound && sound.setStyle) sound.setStyle('banjo');
+  Platform.gameplayStop();
+  paused = false;
+  showTitle();
+  $('islandNote').textContent = 'Connection lost.';
 }
 function playNow() { const np = nextPlay(); startRace(np.kind, np.stage, { weather: save.wxPick || 'day' }); }
 function raceSave(kind) {
@@ -1644,6 +1750,8 @@ function bindInput() {
     ArrowUp: 'kBoost', KeyW: 'kBoost', Space: 'kBoost', ArrowDown: 'kBrake', KeyS: 'kBrake',
   };
   window.addEventListener('keydown', (e) => {
+    const tg = e.target;
+    if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA')) return; // typing in the lobby fields
     if (state === 'race' && race) {
       const fm = { Digit1: 'runner', Numpad1: 'runner', Digit2: 'cart', Numpad2: 'cart', Digit3: 'buggy', Numpad3: 'buggy', Digit4: 'boat', Numpad4: 'boat', Digit5: 'glider', Numpad5: 'glider' }[e.code];
       if (fm && !paused) { race.pressForm(fm); e.preventDefault(); }
@@ -1656,7 +1764,7 @@ function bindInput() {
     if (e.code === 'KeyM') toggleMute();
     if (e.code === 'KeyQ') look.kL = true;
     if (e.code === 'KeyE') look.kR = true;
-    if ((e.code === 'Enter' || e.code === 'Space') && state === 'title' && !$('title').classList.contains('hidden')) { e.preventDefault(); startKnockout(); }
+    if ((e.code === 'Enter' || e.code === 'Space') && state === 'title' && !$('title').classList.contains('hidden') && $('mpLobby').classList.contains('hidden')) { e.preventDefault(); startKnockout(); }
     if (e.code === 'Enter' && state === 'fail' && !$('fail').classList.contains('hidden')) startLevel(lvl);
     if (e.code === 'Enter' && state === 'done') $('btnNext').classList.contains('hidden') ? $('btnAgain').click() : $('btnNext').click();
   });
@@ -1665,8 +1773,8 @@ function bindInput() {
     if (e.code === 'KeyQ') look.kL = false;
     if (e.code === 'KeyE') look.kR = false;
   });
-  window.addEventListener('blur', () => { for (const k of Object.keys(input)) input[k] = false; for (const b of document.querySelectorAll('.down')) b.classList.remove('down'); if (state === 'race' || state === 'ko') setPaused(true); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { for (const k of Object.keys(input)) input[k] = false; if (state === 'race' || state === 'ko') setPaused(true); } });
+  window.addEventListener('blur', () => { for (const k of Object.keys(input)) input[k] = false; for (const b of document.querySelectorAll('.down')) b.classList.remove('down'); if (state === 'race' || state === 'ko') setPaused(true, true); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { for (const k of Object.keys(input)) input[k] = false; if (state === 'race' || state === 'ko') setPaused(true, true); } });
 
   const hold = (id, key) => {
     const el = $(id);
@@ -1723,12 +1831,29 @@ function bindInput() {
   const click = (id, fn) => $(id).addEventListener('click', (e) => { e.preventDefault(); if (sound) { sound.init(); sound.resume(); sound.tap(); } fn(); });
   click('btnRide', startRide);
   click('btnRace', () => startKnockout());
+  click('btnFriends', () => { openFriends(); });
   click('btnModes', () => { renderModes(); show('modes'); });
-  click('koRetry', () => { if (ko) { Platform.gameplayStart(); ko.start(); if (DEBUG && params.has('koauto') && ko.player) ko.player.bot = { skill: 0.7, patience: 3, shortcut: 0.5, reckless: 0.1, pace: 1, ni: 1, route: null, holdT: 0, stuckT: 0, lastBest: -1e9, think: 0, door: -1, jitter: 0, tgt: null }; } });
-  click('koAgain', () => { if (ko) { Platform.gameplayStart(); ko.start(); } });
+  $('gRow').addEventListener('click', (e) => {
+    const t = e.target.closest('.gTile');
+    if (!t || adBusy) return;
+    e.preventDefault();
+    const id = t.dataset.game;
+    // tiles that forward to an existing button get its tap sound from that button
+    if (sound && !['isle', 'bike', 'daily', 'boss'].includes(id)) { sound.init(); sound.resume(); sound.tap(); }
+    openGame(id);
+  });
+  click('koRetry', () => { if (ko) { ko.start(); if (DEBUG && params.has('koauto') && ko.player) ko.player.bot = { skill: 0.7, patience: 3, shortcut: 0.5, reckless: 0.1, pace: 1, ni: 1, route: null, holdT: 0, stuckT: 0, lastBest: -1e9, think: 0, door: -1, jitter: 0, tgt: null }; } });
+  // after a match is over, Play Again is a natural break: try a midgame ad, then start the next match
+  // (online rooms have no ad here: the button votes for a rematch in the same room)
+  click('koAgain', async () => {
+    if (!ko || adBusy) return;
+    if (ko.online) { ko.voteRematch(); return; }
+    await playAd('midgame'); if (ko) ko.start();
+  });
   click('koHome', leaveKnockout); click('koWinHome', leaveKnockout);
+  click('koLeave', leaveKnockout);
   click('koSpectate', () => { if (ko) ko.spectateOn(); });
-  click('koNextRound', () => { if (ko) ko.goNext(); });
+  click('koNextRound', () => { if (ko) { if (ko.online) ko.voteNext(); else ko.goNext(); } });
   click('koSpecNext', () => { if (ko) ko.nextSpectate(); });
   const wx = () => save.wxPick || 'day';
   click('modeIsle', () => startRace('isle', 0, { weather: wx() }));
@@ -1741,16 +1866,26 @@ function bindInput() {
   click('modeDaily', () => { const D = dailyChallenge(); startRace(D.kind, D.stage, { daily: true, weather: D.weather }); });
   click('btnRaceAgain', () => afterBreak(() => startRace()));
   click('btnRaceNext', () => afterBreak(() => startRace('bike', raceStage + 1)));
-  click('btnRaceMenu', () => afterBreak(leaveRace));
+  click('btnRaceMenu', leaveRace);
   click('btnRaceShop', () => { leaveRace(); $('btnTrains').click(); });
   click('btnAgain', () => afterBreak(() => startLevel(lvl)));
   click('btnNext', () => afterBreak(async () => { if (lvl.i + 1 >= LEVELS.length) { await switchIsland(2); save.seenIsl2 = true; startLevel(LEVELS[0]); } else startLevel(LEVELS[lvl.i + 1]); }));
-  click('btnResLevels', () => afterBreak(() => { showTitle(); renderLevels(); show('levels'); }));
+  click('btnResLevels', () => { showTitle(); renderLevels(); show('levels'); });
   click('btnDouble', doubleGold);
   click('btnPause', () => setPaused(true));
   click('btnResume', () => setPaused(false));
-  click('btnRestart', () => { if (state === 'ko') { setPaused(false); ko.start(); return; } const inRace = state === 'race'; setPaused(false); Platform.gameplayStop(); if (inRace) startRace(); else startLevel(lvl); });
-  click('btnQuit', () => { if (state === 'ko') { setPaused(false); leaveKnockout(); return; } const inRace = state === 'race'; setPaused(false); Platform.gameplayStop(); if (inRace) leaveRace(); else { state = 'done'; showTitle(); } });
+  // Restart/quit from the pause card: never send a start/stop pair for a screen the player is leaving.
+  click('btnRestart', () => {
+    if (state === 'ko') { paused = false; show(null); ko.start(); return; }
+    const inRace = state === 'race';
+    Platform.gameplayStop(); // no-op while paused; the next round sends one gameplayStart
+    if (inRace) startRace(); else startLevel(lvl);
+  });
+  click('btnQuit', () => {
+    if (state === 'ko') { leaveKnockout(); return; }
+    if (state === 'race') { paused = false; leaveRace(); return; }
+    paused = false; Platform.gameplayStop(); state = 'done'; showTitle();
+  });
   click('btnMute', () => { toggleMute(); renderSettings(); });
   click('btnLevels', () => { renderLevels(); show('levels'); });
   click('btnTrains', () => { show('trains'); showroom = true; camera.fov = 50; camera.updateProjectionMatrix(); renderTrains(); });

@@ -5,6 +5,7 @@ import { KORound, KO, makeRoster } from './kosim.js';
 import { ROUNDS } from './courses.js';
 import { canvasTex, driverGeo } from '../race.js';
 import { part, merge, MAT } from '../util.js';
+import { Platform } from '../sdk.js';
 
 const $ = (id) => document.getElementById(id);
 const capture = (el, id) => { try { el.setPointerCapture(id); } catch (e) { /* synthetic or already released pointer */ } };
@@ -386,8 +387,8 @@ export class KOInput {
 
 // ---------------------------------------------------------------- the match
 export class Knockout {
-  constructor({ scene, camera, sound, seaY, getPlayer, onExit, onResult, onWinFx, debug, input }) {
-    this.scene = scene; this.camera = camera; this.sound = sound; this.getPlayer = getPlayer; this.onExit = onExit; this.onResult = onResult || (() => {}); this.onWinFx = onWinFx || null; this.debug = debug || {};
+  constructor({ scene, camera, sound, seaY, getPlayer, onExit, onResult, onWinFx, onNetLost, debug, input }) {
+    this.scene = scene; this.camera = camera; this.sound = sound; this.getPlayer = getPlayer; this.onExit = onExit; this.onResult = onResult || (() => {}); this.onWinFx = onWinFx || null; this.onNetLost = onNetLost || null; this.debug = debug || {};
     // the arena sits out at sea in front of the island, its forward (+z) pointing back at the island
     this.root = new THREE.Group(); this.root.position.set(130, seaY, 1012); this.root.rotation.y = Math.PI; scene.add(this.root);
     this.root.updateMatrixWorld(true);
@@ -396,6 +397,7 @@ export class Knockout {
     this.active = false; this.phase = 'idle'; this.acc = 0; this.t = 0;
     this.input = input; // one shared input handler for the whole session, so listeners never pile up
     this.camPos = new THREE.Vector3(); this.camLook = new THREE.Vector3(); this.camYaw = 0; this.timers = [];
+    this.online = false; this.net = null; this.netH = null; this.seat = -1; this.snapBuf = []; this.netHud = null; this.votes = null; this.tilePos = null;
   }
   // ---------------------------------------------------------------- home screen
   titleCam(camera, t, dt) {
@@ -444,6 +446,265 @@ export class Knockout {
     this.hud();
     $('koSpec').classList.toggle('hidden', !!this.player);
     if (this.spectate) $('koSpecName').textContent = this.spectate.name;
+    Platform.gameplayStart(); // intro, countdown and race count as gameplay
+  }
+  // ---------------------------------------------------------------- online match (the server runs the simulation)
+  startOnline(net) {
+    this.stopRound();
+    this.online = true; this.net = net; this.seat = net.seat;
+    this.match = { seed: 0, round: 0, spectating: false, playerOut: false, results: [] };
+    this.active = true; this.paused = false;
+    document.body.classList.add('ko', 'koonline');
+    $('koHud').classList.remove('hidden');
+    this.backdrop.group.visible = false;
+    const h = this.netH = {
+      round: (m) => this.startOnlineRound(m),
+      phase: (m) => this.onlinePhase(m),
+      snap: (m) => this.onlineSnap(m),
+      roundEnd: (m) => this.onlineRoundEnd(m),
+      votes: (m) => this.onlineVotes(m),
+      close: () => this.onlineClosed(),
+    };
+    for (const k in h) net.on(k, h[k]);
+  }
+  startOnlineRound(m) {
+    this.stopRound();
+    const i = m.round, M = this.match;
+    M.round = i; M.seed = m.seed || 1;
+    const course = ROUNDS[i]();
+    if (m.timeout) course.timeout = m.timeout;
+    this.course = course;
+    // my racer is the only "human" on this screen; every other racer gets a name tag and its own shirt colour
+    const list = m.ents.map(([id, name, animal, color]) => ({ id, name, animal, color, human: id === m.you, bot: null }));
+    this.sim = new KORound(course, list, { seed: M.seed });
+    this.tilePos = new Map();
+    this.sim.colliders.forEach((c, k) => { if (c.tile) this.tilePos.set(k, this.tilePos.size); });
+    this.cview = new CourseView(course, this.root);
+    this.views = this.sim.racers.map((r) => new RacerView(r, this.root));
+    this.puffs = new Puffs(this.root);
+    this.player = m.you >= 0 ? this.sim.racers.find((r) => r.id === m.you) || null : null;
+    this.spectate = this.player || this.sim.racers[0];
+    this.sim.update(STEP); this.sim.takeEvents(); // starting poses only: the server owns the clock
+    this.snapBuf = []; this.netHud = null; this.votes = null; this.pendingEv = [];
+    this.phase = 'intro'; this.phaseT = 0;
+    this.placeCam(true);
+    $('koIntroNum').textContent = `Round ${i + 1} of 3`;
+    $('koIntroName').textContent = course.name;
+    $('koIntroRule').textContent = course.rule;
+    this.overlay('koIntro');
+    this.hud();
+    $('koSpec').classList.toggle('hidden', !!this.player);
+    if (this.spectate) $('koSpecName').textContent = this.spectate.name;
+    $('koRetry').classList.add('hidden');
+    Platform.gameplayStart();
+  }
+  onlinePhase(m) {
+    if (!this.online || !this.sim) return;
+    if (m.p === 'count' && this.phase === 'intro') { this.overlay(null); this.phase = 'count'; this.phaseT = 0; this.count = 4; return; }
+    if (m.p !== 'run' || this.phase === 'run' || this.phase === 'end' || this.phase === 'over') return;
+    if (this.phase === 'intro') this.overlay(null);
+    if (this.phase === 'count') {
+      const el = $('koCount'); el.textContent = 'GO!'; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+      if (this.sound) this.sound.countdown(true);
+    }
+    this.phase = 'run';
+  }
+  onlineSnap(m) {
+    if (!this.online) return;
+    m.at = performance.now() / 1000;
+    this.snapBuf.push(m);
+    if (this.snapBuf.length > 48) this.snapBuf.shift();
+    if (m.ev && m.ev.length) this.onlineEvents(m.ev);
+  }
+  onlineEvents(ev) {
+    const sim = this.sim;
+    if (!sim || !this.views) return;
+    const out = [];
+    for (const e of ev) {
+      const o = { type: e.type };
+      if (e.r !== undefined) o.r = sim.racers[e.r];
+      if (e.c !== undefined) o.c = sim.colliders[e.c];
+      if (e.g !== undefined) o.g = sim.geysers[e.g];
+      if (e.place !== undefined) o.place = e.place;
+      if (e.late) o.late = true;
+      if (e.air !== undefined) o.air = e.air;
+      out.push(o);
+    }
+    this.events(out);
+  }
+  // draw the game a little in the past and blend between two server frames
+  applyInterpolated(now) {
+    const buf = this.snapBuf;
+    if (!buf.length || !this.sim) return;
+    const latest = buf[buf.length - 1];
+    const target = latest.tm + (now - latest.at) - 0.09;
+    if (target <= buf[0].tm) { this.applySnap(buf[0], buf[0], 0, buf[0].tm); return; }
+    if (target >= latest.tm) { this.applySnap(latest, latest, 0, latest.tm); return; }
+    let b = buf.length - 1;
+    while (b > 0 && buf[b - 1].tm > target) b--;
+    const s1 = buf[b - 1], s2 = buf[b];
+    const k = (target - s1.tm) / Math.max(1e-6, s2.tm - s1.tm);
+    this.applySnap(s1, s2, Math.max(0, Math.min(1, k)), target);
+  }
+  applySnap(a, b, k, tm) {
+    const sim = this.sim;
+    if (!sim) return;
+    sim.t = tm; sim.started = !!b.st; sim.over = !!b.ov;
+    if (b.tl) {
+      for (const [id, j] of this.tilePos) {
+        const c = sim.colliders[id], v = b.tl[j];
+        if (!c || !v) continue;
+        c.tile.state = v[0]; c.tile.t = v[1]; c.gone = !!v[2];
+      }
+    }
+    if (b.gs) {
+      for (let j = 0; j < sim.geysers.length && j < b.gs.length; j++) {
+        const g = sim.geysers[j], v = b.gs[j];
+        g.state = v[0] === 1 ? 'warn' : v[0] === 2 ? 'blow' : 'idle'; g.u = v[1];
+      }
+    }
+    for (const c of sim.colliders) sim.poseAt(c, tm, c.pose);
+    for (let i = 0; i < sim.racers.length; i++) {
+      const ra = a.rs[i], rb = b.rs[i], r = sim.racers[i];
+      if (!ra || !rb) continue;
+      r.x = ra[0] + (rb[0] - ra[0]) * k; r.y = ra[1] + (rb[1] - ra[1]) * k; r.z = ra[2] + (rb[2] - ra[2]) * k;
+      r.vx = ra[3] + (rb[3] - ra[3]) * k; r.vy = ra[4] + (rb[4] - ra[4]) * k; r.vz = ra[5] + (rb[5] - ra[5]) * k;
+      let df = rb[6] - ra[6]; df = Math.atan2(Math.sin(df), Math.cos(df));
+      r.facing = ra[6] + df * k;
+      const f = rb[7];
+      r.out = !!(f & 1); r.finished = !!(f & 2); r.diving = !!(f & 8); r.ghost = (f & 16) ? 1 : 0;
+      r.ground = null;
+      if (f & 4) { const g = sim.groundAt(r.x, r.z, r.y + 0.35, 0.15); if (g) r.ground = g.c; }
+      r.fallen = rb[8]; r.stun = rb[9]; r.recover = rb[10];
+    }
+    this.netHud = { t: b.tm, q: b.q, al: b.al, ov: b.ov };
+  }
+  updateOnline(dt) {
+    if (!this.sim) return;
+    const now = performance.now() / 1000;
+    if (this.phase === 'count') {
+      this.phaseT += dt;
+      const n = 3 - Math.floor(this.phaseT / 0.75);
+      if (n !== this.count) {
+        this.count = n;
+        const el = $('koCount'); el.textContent = n > 0 ? n : 'GO!'; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+        if (this.sound) this.sound.countdown(n <= 0);
+        if (n <= 0) this.phase = 'run';
+      }
+    }
+    if (this.net && this.player && !this.player.out) {
+      let inp = { x: 0, y: 0, jump: false, dive: false };
+      if (this.phase === 'run' && !this.paused) inp = this.input.read();
+      const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
+      this.net.input(fx * inp.y - fz * inp.x, fz * inp.y + fx * inp.x, inp.jump, inp.dive, false);
+    }
+    this.applyInterpolated(now);
+    if (!this.sim || !this.views || !this.puffs) return;
+    const camLocal = this.root.worldToLocal(this.camera.getWorldPosition(new THREE.Vector3()));
+    const tags = this.phase !== 'over' && this.phase !== 'end' ? this.layoutTags(this.sim, camLocal) : null;
+    for (const v of this.views) v.sync(this.sim, dt, this.t, camLocal, tags && tags.get(v.r.idx) || null);
+    this.cview.sync(this.sim, this.t);
+    this.puffs.update(dt);
+    this.placeCam(false, dt);
+    this.hud();
+    if (this.popT > 0) { this.popT -= dt; if (this.popT <= 0) $('koPop').classList.remove('show'); }
+  }
+  onlineRoundEnd(m) {
+    if (!this.online) return;
+    for (const t of this.timers) clearTimeout(t); this.timers = [];
+    this.phase = 'end';
+    Platform.gameplayStop(); // result cards and the wait for the next round are a break
+    this.votes = null;
+    if (m.final) {
+      this.later(1100, () => this.showOnlineWin(m));
+      return;
+    }
+    const mine = m.standings.find((r) => r.seat === this.seat);
+    if (mine && mine.q) {
+      const nextCourse = ROUNDS[m.round + 1]();
+      this.later(1000, () => {
+        if (this.phase !== 'end') return;
+        $('koQualHead').textContent = 'Qualified!';
+        $('koQualSub').textContent = `${nextCourse.name} is next: ${nextCourse.rule.toLowerCase()}.`;
+        this.onlineList($('koQualList'), m.standings, m.qualified || []);
+        const btn = $('koNextRound');
+        btn.classList.remove('hidden'); btn.disabled = false; btn.textContent = 'Next round';
+        this.overlay('koQual');
+      });
+    } else if (mine) {
+      this.match.playerOut = true;
+      this.later(1000, () => {
+        if (this.phase !== 'end') return;
+        this.showOnlineElim(m.why === 'timeout' ? 'Time ran out before you made the cut.' : `The top ${this.course.quota} were faster this time.`);
+      });
+    }
+  }
+  onlineVotes(m) {
+    this.votes = m;
+    if (!this.online) return;
+    const me = this.seat;
+    if (m.needNext && m.needNext.includes(me)) {
+      const voted = m.next.includes(me);
+      const n = m.next.filter((s) => m.needNext.includes(s)).length;
+      const b = $('koNextRound');
+      b.disabled = voted; b.textContent = voted ? `Waiting for others (${n}/${m.needNext.length})` : 'Next round';
+    }
+    if (m.needRematch && m.needRematch.includes(me)) {
+      const voted = m.rematch.includes(me);
+      const n = m.rematch.filter((s) => m.needRematch.includes(s)).length;
+      const b = $('koAgain');
+      b.disabled = voted; b.textContent = voted ? `Waiting for others (${n}/${m.needRematch.length})` : 'Play Again';
+    }
+  }
+  voteNext() {
+    const v = this.votes;
+    if (this.online && this.net && v && v.needNext && v.needNext.includes(this.seat) && !v.next.includes(this.seat)) this.net.voteNext();
+  }
+  voteRematch() {
+    const v = this.votes;
+    if (this.online && this.net && v && v.needRematch && v.needRematch.includes(this.seat) && !v.rematch.includes(this.seat)) this.net.voteRematch();
+  }
+  onlineList(el, standings, qualifiedIds) {
+    el.innerHTML = '';
+    for (const r of standings) {
+      const li = document.createElement('li');
+      const me = r.seat === this.seat;
+      if (me) li.className = 'me';
+      if (!qualifiedIds.includes(r.id)) li.classList.add('out');
+      const dot = document.createElement('i'); dot.style.background = hex(r.color);
+      li.append(dot, document.createTextNode(me ? 'You' : r.name));
+      el.appendChild(li);
+    }
+  }
+  showOnlineElim(msg) {
+    if (!this.active || !this.online || this.phase === 'over') return;
+    this.match.playerOut = true;
+    $('koElimSub').textContent = msg;
+    $('koSpectate').classList.remove('hidden');
+    $('koRetry').classList.add('hidden');
+    this.overlay('koElim');
+  }
+  showOnlineWin(m) {
+    if (!this.active || !this.online || this.phase !== 'end') return;
+    const w = m.winner;
+    const won = !!w && w.seat === this.seat;
+    $('koWinHead').textContent = won ? 'You win!' : `${w ? w.name : 'Nobody'} wins!`;
+    $('koWinSub').textContent = (won ? 'Last one standing on Tidepool Tower. Island champion!' : 'Better luck next match!') + (m.tie ? ' (Photo finish: the last racer on solid ground wins.)' : '');
+    this.onlineList($('koWinList'), m.standings, w ? [w.id] : []);
+    this.overlay('koWin');
+    $('koSpec').classList.add('hidden');
+    const b = $('koAgain');
+    b.disabled = false; b.textContent = 'Play Again';
+    if (won && this.sound) this.sound.fanfare();
+    if (won && this.onWinFx) this.onWinFx();
+    this.phase = 'over';
+    if (this.votes) this.onlineVotes(this.votes);
+  }
+  onlineClosed() {
+    if (!this.online) return;
+    const cb = this.onNetLost;
+    this.stop();
+    if (cb) cb();
   }
   stopRound() {
     for (const t of this.timers) clearTimeout(t); this.timers = [];
@@ -454,19 +715,27 @@ export class Knockout {
   }
   stop() {
     this.stopRound();
+    Platform.gameplayStop();
     this.active = false; this.phase = 'idle'; this.match = null;
     this.input.clear();
-    document.body.classList.remove('ko');
+    if (this.net && this.netH && this.net.off) { for (const k in this.netH) this.net.off(k, this.netH[k]); }
+    this.net = null; this.netH = null; this.online = false;
+    this.snapBuf = []; this.netHud = null; this.votes = null; this.tilePos = null;
+    document.body.classList.remove('ko', 'koonline');
     $('koHud').classList.add('hidden');
     for (const id of ['koIntro', 'koQual', 'koElim', 'koWin']) $(id).classList.add('hidden');
+    $('koRetry').classList.remove('hidden');
+    const again = $('koAgain'); again.disabled = false; again.textContent = 'Play Again';
     this.backdrop.group.visible = true;
   }
   overlay(id) { for (const o of ['koIntro', 'koQual', 'koElim', 'koWin']) $(o).classList.toggle('hidden', o !== id); if (id) { this.popT = 0; $('koPop').classList.remove('show'); } }
   later(ms, fn) { const h = setTimeout(fn, ms); this.timers.push(h); }
 
   update(dt) {
-    if (!this.active || !this.sim) return;
+    if (!this.active) return;
     this.t += dt;
+    if (this.online) { this.updateOnline(dt); return; }
+    if (!this.sim) return;
     const sim = this.sim;
     if (this.phase === 'intro') {
       this.phaseT += dt;
@@ -567,7 +836,10 @@ export class Knockout {
         this.pop('Eliminated!', 'bad', 1.5);
         // if the final round ends during the short wait (you fell as the last racer out), skip the
         // elimination card and go straight to the winner card instead of flashing one over the other
-        this.later(900, () => { if (this.sim && !this.sim.over) this.showElim('You fell into the tidepool.'); });
+        this.later(900, () => {
+          if (this.online) { if (this.phase === 'run' && !(this.netHud && this.netHud.ov)) this.showOnlineElim('You fell into the tidepool.'); }
+          else if (this.sim && !this.sim.over) this.showElim('You fell into the tidepool.');
+        });
       }
       else if (e.type === 'roundOver') this.roundOver();
     }
@@ -576,6 +848,7 @@ export class Knockout {
   roundOver() {
     const sim = this.sim, M = this.match, c = this.course;
     this.phase = 'end';
+    Platform.gameplayStop(); // result cards and the next-round wait are a break
     const playerIn = !!this.player;
     const qualifiedIds = sim.qualified.map((r) => r.id);
     M.results.push({ round: M.round, course: c.name, standings: sim.standings.map((r) => ({ id: r.id, name: r.name, color: r.color, human: !!r.human, q: qualifiedIds.includes(r.id) })) });
@@ -618,6 +891,7 @@ export class Knockout {
     if (!this.active) return;
     this.match.playerOut = true;
     this.nextEntrants = next || this.nextEntrants;
+    Platform.gameplayStop();
     $('koElimSub').textContent = msg;
     $('koSpectate').classList.toggle('hidden', false);
     this.overlay('koElim');
@@ -626,6 +900,12 @@ export class Knockout {
   spectateOn() {
     this.match.spectating = true;
     this.overlay(null);
+    if (this.online) {
+      // keep watching the server match; the next round starts when the room is ready
+      this.player = null; this.nextSpectate();
+      $('koSpec').classList.remove('hidden');
+      return;
+    }
     if (this.phase === 'end' && this.nextEntrants) { this.goNext(); return; }
     // still racing (the final): watch whoever is left
     this.player = null;
@@ -705,6 +985,13 @@ export class Knockout {
     const sim = this.sim, c = this.course;
     if (!sim) return;
     $('koRound').textContent = `Round ${this.match.round + 1}/3`;
+    if (this.online) {
+      const h = this.netHud || { t: 0, q: 0, al: sim.racers.length };
+      const t = c.kind === 'race' && c.timeout ? Math.max(0, c.timeout - h.t) : h.t;
+      $('koTime').textContent = fmt(t);
+      $('koStatus').textContent = c.kind === 'race' ? `Qualified ${h.q}/${c.quota}` : `Players Left ${h.al}`;
+      return;
+    }
     const t = c.kind === 'race' && c.timeout ? Math.max(0, c.timeout - sim.t) : sim.t;
     $('koTime').textContent = fmt(t);
     $('koStatus').textContent = c.kind === 'race' ? `Qualified ${sim.qualified.length}/${c.quota}` : `Players Left ${sim.racers.filter((r) => !r.out).length}`;

@@ -1,0 +1,356 @@
+// Runs the real game modules without a renderer: a bot survivor fights Walkers on the island.
+// Checks spawning on land, chasing, melee damage, hitscan hits, headshots, deaths and reloads.
+// Usage: node tools/sim-test.mjs
+import * as THREE from 'three';
+import { Track, ISLAND1, CAMP } from '../src/island/track.js';
+import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
+import { Player } from '../src/player.js';
+import { Zombie, findSpawn, TYPES, Acid, ZOMBIE_MODS } from '../src/zombies.js';
+import { buildZombieRig, KINDS, VARIANTS } from '../src/zombieModel.js';
+import { waveSpec, isNight, isBoss, INTRO } from '../src/waves.js';
+import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
+import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
+import { Pickups, Grenades, FUSE } from '../src/pickups.js';
+import { buildGun } from '../src/characters.js';
+import { Effects } from '../src/effects.js';
+import { Houses } from '../src/houses.js';
+import { AVATAR, DEFAULT_AVATAR, cleanAvatar, randomAvatar, buildSurvivorRig, disposeRig } from '../src/survivorModel.js';
+import { initShop, buyUpgrade, buyOutfit, buyGun, equipGun, mods, owns, UPGRADES, OUTFITS, upgradeCost, GUN_UNLOCKS } from '../src/shop.js';
+
+let fails = 0;
+const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };
+
+const t0 = Date.now();
+const track = new Track(ISLAND1);
+const ground = new Ground(track);
+console.log(`island ground ready in ${Date.now() - t0} ms (${ground.nx}x${ground.nz})`);
+const scene = new THREE.Scene();
+const fx = new Effects(scene);
+const sfx = new Proxy({}, { get: () => () => {} });
+const cam = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 2600);
+
+// ground sanity
+check(ground.walkable(CAMP.x, CAMP.z), 'camp is walkable');
+check(!ground.walkable(0, 760), 'open sea is not walkable');
+check(Math.abs(ground.height(CAMP.x, CAMP.z) - track.groundAt(CAMP.x, CAMP.z)) < 0.6, 'grid height matches the island');
+
+// player movement
+const player = new Player(scene, ground);
+player.spawn(CAMP.x, CAMP.z, 0);
+const start = player.pos.clone();
+for (let i = 0; i < 60; i++) player.update(1 / 60, { mx: 0, mz: 1, sprint: false, jump: false });
+const moved = player.pos.distanceTo(start);
+check(moved > 3 && moved < 7, `walks forward about 5 m in 1 s (${moved.toFixed(2)} m)`);
+check(Math.abs(player.pos.y - ground.height(player.pos.x, player.pos.z)) < 0.05, 'feet on the ground');
+player.update(1 / 60, { mx: 0, mz: 0, jump: true });
+let peak = 0; for (let i = 0; i < 60; i++) { player.update(1 / 60, { mx: 0, mz: 0 }); peak = Math.max(peak, player.pos.y - ground.height(player.pos.x, player.pos.z)); }
+check(peak > 0.8 && player.onGround, `jumps (${peak.toFixed(2)} m) and lands`);
+// walking into the sea stops at the water
+player.spawn(0, 600, 0);
+for (let i = 0; i < 1200; i++) player.update(1 / 60, { mx: 0, mz: 1 });
+check(ground.depth(player.pos.x, player.pos.z) < DEEP_DEPTH && player.pos.z > 630, `walks to the beach and stops at deep water (z=${player.pos.z.toFixed(0)})`);
+
+// spawning
+player.spawn(CAMP.x, CAMP.z, Math.PI * 0.25);
+player.placeCamera(cam); cam.updateMatrixWorld();
+const camDir = cam.getWorldDirection(new THREE.Vector3());
+let okSpawns = 0, behind = 0;
+for (let i = 0; i < 50; i++) {
+  const s = findSpawn(ground, player, camDir);
+  if (s && ground.dry(s.x, s.z)) okSpawns++;
+  if (s) { const dx = s.x - player.pos.x, dz = s.z - player.pos.z, l = Math.hypot(dx, dz); if ((dx * camDir.x + dz * camDir.z) / l <= 0.35) behind++; }
+}
+check(okSpawns === 50, `50/50 spawns on dry land (${okSpawns})`);
+check(behind >= 45, `spawns are out of view (${behind}/50)`);
+
+// a fight: the bot aims at the nearest zombie and fires; zombies chase and bite
+const weapon = new Weapon('pistol');
+weapon.G = { ...weapon.G, spread: 0 }; // test aim and hit volumes, not luck
+const zombies = [];
+for (let i = 0; i < 8; i++) { const s = findSpawn(ground, player, camDir); const z = new Zombie('walker', scene); z.place(s.x, s.z, ground); zombies.push(z); }
+let bites = 0, kills = 0, shots = 0, hits = 0, heads = 0, reloads = 0, minDist = 1e9;
+const mz = new THREE.Vector3(), c = new THREE.Vector3();
+const dt = 1 / 60;
+let firstContact = -1;
+for (let step = 0; step < 60 * 90 && zombies.some((z) => !z.dead); step++) {
+  // bot: stand still, aim at the nearest risen zombie
+  let best = null, bd = 1e9;
+  for (const z of zombies) { if (!z.alive || z.rise > 0) continue; const d = z.pos.distanceTo(player.pos); if (d < bd) { bd = d; best = z; } }
+  if (best) {
+    best.center(c);
+    if (step % 18 === 0) best.headPoint(c); // every third shot aims for the head
+    aimAt(player, cam, c);
+    minDist = Math.min(minDist, bd);
+  }
+  player.update(dt, { mx: 0, mz: 0 });
+  player.placeCamera(cam); cam.updateMatrixWorld(); player.rig.root.updateMatrixWorld(true);
+  weapon.update(dt);
+  const wasReload = weapon.reloading;
+  // fire only with a clear line of sight (hills block bullets, which is correct)
+  const clear = best && (() => { const d = cam.getWorldDirection(new THREE.Vector3()), h = best.hitTest(cam.position, d, 200); return h && ground.ray(cam.position, d, 3.2, h.t) < 0; })();
+  if (clear && bd < 40 && step % 6 === 0) {
+    player.muzzleWorld(mz);
+    const r = weapon.fire({ cam, ground, zombies, muzzle: mz, fx, sfx });
+    if (r) { shots++; for (const h of r) { hits++; if (h.head) heads++; if (h.z.damage(h.dmg, h.dir)) kills++; } }
+  }
+  if (!wasReload && weapon.reloading) reloads++;
+  for (const z of zombies) z.update(dt, player, zombies, ground, (zz, d) => { bites++; player.damage(d); if (firstContact < 0) firstContact = step * dt; });
+  fx.update(dt);
+  if (player.hp <= 0) player.hp = player.maxHp; // keep the test going
+}
+check(zombies.every((z) => z.dead), `all 8 walkers killed (${kills} kills)`);
+check(hits / Math.max(1, shots) > 0.95, `clear aimed shots hit (${hits}/${shots})`);
+check(heads > 0, `headshots register (${heads})`);
+check(reloads > 0, `pistol reloads when empty (${reloads})`);
+check(minDist < 30, `zombies chase the player (closest ${minDist.toFixed(1)} m)`);
+
+// melee: a zombie next to an idle player bites
+player.spawn(CAMP.x, CAMP.z, 0);
+const zb = new Zombie('walker', scene); zb.place(CAMP.x + 4, CAMP.z, ground);
+let bit = 0;
+for (let i = 0; i < 60 * 8; i++) { player.update(dt, { mx: 0, mz: 0 }); zb.update(dt, player, [zb], ground, (z, d) => { bit++; player.damage(d); }); }
+check(bit >= 3 && player.hp < player.maxHp, `walker reaches and bites (${bit} bites, hp ${player.hp})`);
+
+
+// ---------------------------------------------------------------- safehouses
+const houses = new Houses();
+houses.plan(ground, track);
+ground.setHouses(houses);
+houses.build(scene, ground);
+check(houses.list.length >= 3, `safehouses placed (${houses.list.length}: ${houses.list.map((h) => `${h.cx.toFixed(0)},${h.cz.toFixed(0)}`).join(' ')})`);
+const H = houses.list[0];
+const hp2 = new Player(scene, ground, houses);
+const walkTo = (pl, tx, tz, secs) => { for (let i = 0; i < secs * 60; i++) { pl.yaw = Math.atan2(tx - pl.pos.x, tz - pl.pos.z); pl.update(1 / 60, { mx: 0, mz: 1 }); } };
+// inside: floor height, roof check
+const inP = H.doorPoint('in', 2);
+hp2.spawn(inP.x, inP.z, 0);
+for (let i = 0; i < 30; i++) hp2.update(1 / 60, { mx: 0, mz: 0 });
+check(Math.abs(hp2.pos.y - H.floorY) < 0.05 && houses.houseOf(hp2.pos.x, hp2.pos.z) === H, `stands on the cabin floor inside (y ${hp2.pos.y.toFixed(2)} vs ${H.floorY.toFixed(2)})`);
+// walls block: walk from inside toward the back wall and through it
+const back = H.toWorld(0, -6);
+walkTo(hp2, back[0], back[1], 4);
+check(houses.houseOf(hp2.pos.x, hp2.pos.z) === H, 'back wall stops the player');
+// closed door blocks, open door lets through
+const outP = H.doorPoint('out', 3);
+hp2.spawn(inP.x, inP.z, 0); H.open = false;
+walkTo(hp2, outP.x, outP.z, 4);
+check(houses.houseOf(hp2.pos.x, hp2.pos.z) === H, 'closed door keeps the player in');
+H.open = true;
+for (let i = 0; i < 60; i++) houses.update(1 / 60, hp2.pos);
+walkTo(hp2, outP.x, outP.z, 4);
+check(!houses.houseOf(hp2.pos.x, hp2.pos.z) && Math.hypot(hp2.pos.x - outP.x, hp2.pos.z - outP.z) < 1.2, 'open door lets the player walk out');
+walkTo(hp2, inP.x, inP.z, 5);
+check(houses.houseOf(hp2.pos.x, hp2.pos.z) === H, 'and walk back in');
+// doorNear + doorwayClear
+check(houses.doorNear(H.doorPoint('in', 0.6)) === H || houses.doorNear({ ...H.doorPoint('in', 0.6), y: H.floorY }) === H, 'door is in reach from just inside');
+const dc = H.doorCenter();
+check(!houses.doorwayClear(H, [{ x: dc.x, z: dc.z }]) && houses.doorwayClear(H, [hp2.pos]), 'door cannot close on someone in the doorway');
+// bullets: wall blocks a ray from outside to inside
+const side = H.toWorld(-8, 0), inC = H.toWorld(0, 0);
+const o = new THREE.Vector3(side[0], H.floorY + 1.2, side[1]), d = new THREE.Vector3(inC[0] - side[0], 0, inC[1] - side[1]).normalize();
+check(houses.rayHit(o, d, 0, 30) > 0, `walls stop bullets (hit at ${houses.rayHit(o, d, 0, 30).toFixed(2)} m)`);
+check(houses.segBlocked({ x: side[0], z: side[1] }, { x: inC[0], z: inC[1] }), 'zombies cannot bite through walls');
+// zombies: an unlocked closed door gets pushed open; a locked one gets bashed until it breaks
+houses.reset();
+const pin = new Player(scene, ground, houses); pin.spawn(inC[0], inC[1], 0);
+const zs = [new Zombie('walker', scene)]; zs[0].place(outP.x, outP.z, ground); zs[0].rise = 0;
+let opened = 0, bitesIn = 0;
+for (let i = 0; i < 60 * 20 && !opened; i++) { pin.update(1 / 60, { mx: 0, mz: 0 }); houses.update(1 / 60, pin.pos); zs[0].update(1 / 60, pin, zs, ground, () => bitesIn++, houses, (h, br, k) => { if (k === 'open') opened++; }); }
+check(opened > 0 && H.open, `a zombie pushes an unlocked door open (${opened})`);
+for (let i = 0; i < 60 * 15; i++) { pin.update(1 / 60, { mx: 0, mz: 0 }); houses.update(1 / 60, pin.pos); zs[0].update(1 / 60, pin, zs, ground, () => bitesIn++, houses, () => {}); }
+check(bitesIn > 0, `then walks in and bites (${bitesIn})`);
+zs[0].dispose();
+houses.reset(); H.locked = true;
+const zl = []; for (let i = 0; i < 3; i++) { const z = new Zombie('walker', scene); z.place(outP.x + (i - 1) * 1.1, outP.z, ground); z.rise = 0; zl.push(z); }
+let hits2 = 0, broke = 0, early = -1, bitesL = 0;
+for (let i = 0; i < 60 * 90 && !broke; i++) {
+  pin.update(1 / 60, { mx: 0, mz: 0 }); houses.update(1 / 60, pin.pos);
+  for (const z of zl) z.update(1 / 60, pin, zl, ground, () => bitesL++, houses, (h, br, k) => { if (k === 'hit') hits2++; if (br) broke = i / 60; });
+  if (i === 60 * 5) early = zl.filter((z) => H.inside(z.pos.x, z.pos.z)).length;
+}
+check(early === 0 && bitesL === 0 && hits2 > 0, `locked door holds them outside for a while (${hits2} hits, 0 inside at 5 s)`);
+check(broke > 0 && H.broken, `they break the locked door eventually (${broke.toFixed(1)} s)`);
+let rep = false; for (let i = 0; i < 60 * 3 && !rep; i++) rep = H.repairStep(1 / 60);
+check(rep && !H.broken && H.hp === H.maxHp, 'holding E repairs a broken door');
+for (const z of zl) z.dispose();
+houses.reset();
+// spawns avoid houses
+let inHouse = 0; for (let i = 0; i < 200; i++) { const s = findSpawn(ground, pin, camDir, 5, 60, houses); if (s && houses.blocks(s.x, s.z, 0)) inHouse++; }
+check(inHouse === 0, 'zombies never spawn inside a cabin');
+
+// ---------------------------------------------------------------- avatar + shop
+let built = 0, bad = 0;
+for (const k of Object.keys(AVATAR)) {
+  const spec = AVATAR[k], vals = spec.colors ? spec.colors.map((_, i) => i) : spec.options.map((o) => o.id);
+  for (const v of vals) { try { const r = buildSurvivorRig({ ...DEFAULT_AVATAR, [k]: v }); if (!r.root || !r.hand) bad++; disposeRig(r); built++; } catch (e) { bad++; console.log(`  ${k}=${v}: ${e.message}`); } }
+}
+for (let i = 0; i < 40; i++) { try { disposeRig(buildSurvivorRig(cleanAvatar(randomAvatar()))); built++; } catch (e) { bad++; console.log(`  random: ${e.message}`); } }
+check(bad === 0, `every avatar option and 40 random avatars build (${built})`);
+check(JSON.stringify(cleanAvatar({ skin: 99, hat: 'crown' })) === JSON.stringify(cleanAvatar({})), 'bad saved avatar values fall back to defaults');
+const sv = {}; initShop(sv);
+check(sv.coins === 0 && !owns(sv, 'hat', OUTFITS.find((o) => o.slot === 'hat').value), 'new save: no coins, outfits locked');
+check(!buyUpgrade(sv, 'dmg').ok && !(sv.upg.dmg > 0), 'cannot buy without coins');
+sv.coins = 100000;
+for (const u of UPGRADES) while (buyUpgrade(sv, u.id).ok);
+const m = mods(sv);
+check(UPGRADES.every((u) => sv.upg[u.id] === u.max) && m.dmgMul > 1 && m.magAdd > 0 && m.reloadMul < 1 && m.hpAdd > 0 && m.speedMul > 1 && m.doorMul > 1, `upgrades max out and change stats (${JSON.stringify(m)})`);
+const spent = 100000 - sv.coins, expect = UPGRADES.reduce((a, u) => { let c = 0; for (let l = 0; l < u.max; l++) c += upgradeCost(u, l); return a + c; }, 0);
+check(spent === expect, `coins spent match the price list (${spent})`);
+const o1 = OUTFITS[0]; check(buyOutfit(sv, o1.id).ok && owns(sv, o1.slot, o1.value) && !buyOutfit(sv, o1.id).ok, 'outfit bought once, then owned');
+const w = new Weapon('pistol', m); check(w.G.mag > 12 && w.G.dmg > 34 && w.G.reload < 1.1 && w.ammo === w.G.mag, `upgraded pistol (${w.G.mag} rounds, ${w.G.dmg.toFixed(0)} dmg, ${w.G.reload.toFixed(2)} s reload)`);
+
+// ---------------------------------------------------------------- zombie types (Milestone 2)
+let rigs = 0, rigBad = 0;
+for (const k of KINDS) for (let v = 0; v < VARIANTS; v++) { try { const r = buildZombieRig(v, TYPES[k].scale, k); if (!r.root || !r.head) rigBad++; rigs++; } catch (e) { rigBad++; console.log(`  ${k} ${v}: ${e.message}`); } }
+check(rigBad === 0 && KINDS.every((k) => TYPES[k]), `all ${KINDS.length} zombie types x ${VARIANTS} variants build (${rigs})`);
+// an open field near camp, no houses
+const field = (fn) => { const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0); return fn(p); };
+const approach = (type, secs = 4, start = 30) => field((p) => {
+  const z = new Zombie(type, scene); z.place(CAMP.x + start, CAMP.z, ground); z.rise = 0; z.speedMul = 1;
+  const d0 = z.pos.distanceTo(p.pos); const ev = { n: {} }; const e = new Proxy({}, { get: (_, k) => (...a) => { ev.n[k] = (ev.n[k] || 0) + 1; ev.last = a; } });
+  let bites = 0, vmax = 0;
+  for (let i = 0; i < secs * 60; i++) { p.update(dt, { mx: 0, mz: 0 }); z.update(dt, p, [z], ground, () => bites++, null, null, e); vmax = Math.max(vmax, Math.hypot(z.vel.x, z.vel.z)); if (z.dead) break; }
+  const out = { moved: d0 - z.pos.distanceTo(p.pos), dist: z.pos.distanceTo(p.pos), ev: ev.n, bites, z, p, vmax };
+  z.dispose(); return out;
+});
+const wk = approach('walker', 3), rn = approach('runner', 3);
+check(rn.moved > wk.moved * 1.8, `runners close in much faster than walkers (${rn.moved.toFixed(1)} m vs ${wk.moved.toFixed(1)} m in 3 s)`);
+const br = approach('brute', 6, 15), bw = approach('walker', 6, 15);
+check((br.ev.roar || 0) >= 1 && br.vmax > 2.5 * TYPES.brute.speed * 0.85 && br.vmax > bw.vmax * 1.8, `brutes roar and charge (${br.ev.roar || 0} roar, top speed ${br.vmax.toFixed(1)} m/s vs a walker's ${bw.vmax.toFixed(1)})`);
+const bz = new Zombie('brute', scene); let shotsToKill = 0; while (bz.alive && shotsToKill < 50) { bz.damage(34, new THREE.Vector3(1, 0, 0)); shotsToKill++; } bz.dispose();
+check(shotsToKill >= 12, `a brute takes many body shots (${shotsToKill})`);
+const sp = approach('spitter', 18);
+check(sp.dist > 6 && sp.dist < 18 && (sp.ev.spit || 0) >= 2, `spitters hold at range and spit (${sp.dist.toFixed(1)} m, ${sp.ev.spit || 0} spits)`);
+const bl = approach('bloater', 30);
+check((bl.ev.explode || 0) === 1 && bl.z.exploded && bl.dist < 3, `bloaters walk up, swell and explode (${bl.ev.explode || 0}, at ${bl.dist.toFixed(1)} m)`);
+{ // a shot bloater still bursts
+  const z = new Zombie('bloater', scene); z.place(CAMP.x + 20, CAMP.z, ground); z.rise = 0; let booms = 0;
+  z.damage(1000, new THREE.Vector3(1, 0, 0)); for (let i = 0; i < 30; i++) z.update(dt, player, [z], ground, () => {}, null, null, { explode: () => booms++ });
+  check(booms === 1 && z.dead, 'a bloater shot dead bursts too'); z.dispose();
+}
+{ // acid: a glob lobbed at a standing player hits; the puddle burns
+  const acid = new Acid(scene); const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0);
+  let direct = 0, burn = 0; const from = new THREE.Vector3(CAMP.x + 12, ground.height(CAMP.x + 12, CAMP.z) + 1.6, CAMP.z);
+  for (let k = 0; k < 10; k++) { acid.launch(from.clone(), p, 12); for (let i = 0; i < 120; i++) acid.update(dt, p, ground, null, fx, (d, b) => { if (b) burn += d; else direct++; }); }
+  check(direct >= 6, `spitter acid hits a standing player (${direct}/10)`);
+  // aim at the ground where the player stands, step away while it flies, then step into the puddle
+  const spot = { pos: p.pos.clone().add(new THREE.Vector3(0, -1, 0)), vel: new THREE.Vector3() }, home2 = p.pos.clone();
+  acid.launch(from.clone(), spot, 12); p.pos.x += 10;
+  for (let i = 0; i < 120; i++) acid.update(dt, p, ground, null, fx, () => {});
+  const pud = acid.puddles[0];
+  if (pud) { p.pos.set(pud.m.position.x, pud.m.position.y, pud.m.position.z); for (let i = 0; i < 120; i++) acid.update(dt, p, ground, null, fx, (d, b) => { if (b) burn += d; }); }
+  p.pos.copy(home2);
+  check(burn > 3, `acid puddles burn (${burn.toFixed(1)} damage)`);
+  acid.clear();
+}
+ZOMBIE_MODS.speed = 1.15; const wn = approach('walker', 3); ZOMBIE_MODS.speed = 1;
+check(wn.moved > wk.moved * 1.08, `zombies are faster at night (${wn.moved.toFixed(1)} vs ${wk.moved.toFixed(1)} m)`);
+
+// ---------------------------------------------------------------- wave table
+const W = []; for (let n = 1; n <= 30; n++) W.push(waveSpec(n));
+check(W[0].queue.every((t) => t === 'walker'), 'wave 1 is all walkers');
+check(Object.entries(INTRO).every(([n, t]) => W[n - 1].queue.includes(t) && W.slice(0, n - 1).every((w) => !w.queue.includes(t))), 'each type first appears in its intro wave');
+check(W.filter((w) => w.night).map((w) => w.n).slice(0, 4).join() === '3,6,9,12', 'every 3rd wave is a night');
+check(W[14].horde && W[14].queue.length > W[13].queue.length * 1.2, `wave 15 is a horde (${W[14].queue.length} vs ${W[13].queue.length})`);
+check(W[9].boss && W[9].queue.filter((t) => t === 'boss').length === 1 && W[19].boss && !W[10].queue.includes('boss'), 'waves 10, 20, ... have one boss each');
+check(W.every((w, i) => i === 0 || w.boss || W[i - 1].boss || w.queue.length >= W[i - 1].queue.length * 0.7) && W[28].queue.length > 90 && W[28].hpMul > 2, `waves keep growing (wave 29: ${W[28].queue.length} zombies, hp x${W[28].hpMul.toFixed(2)})`);
+check(W[4].queue.filter((t) => t === 'brute').length === 1 && W[14].queue.filter((t) => t === 'brute').length >= 3, 'brutes from wave 5, more later');
+
+// ---------------------------------------------------------------- upgrade cards
+const st = newRunStats();
+const d3 = drawCards(st, { hurt: 0 });
+check(d3.length === 3 && new Set(d3.map((c) => c.id)).size === 3 && !d3.some((c) => c.id === 'heal'), 'three different cards; no First Aid at full health');
+let saw = { epic: 0, heal: 0 }; for (let i = 0; i < 400; i++) for (const c of drawCards(newRunStats(), { hurt: 0.6 })) { if (c.rarity === 'epic') saw.epic++; if (c.id === 'heal') saw.heal++; }
+check(saw.epic > 20 && saw.epic < 300 && saw.heal > 20, `rarity weights work (${saw.epic} epic, ${saw.heal} First Aid in 400 draws)`);
+const ctx2 = { healed: 0, heal(n) { this.healed += n; }, healFull() { this.healed = 1e9; }, doors() {} };
+for (let i = 0; i < 40; i++) { const d = drawCards(st, { hurt: 0 }); if (d.length) applyCard(st, d[0], ctx2); }
+check(CARDS.every((c) => (st.picks[c.id] || 0) <= c.max), 'cards never go past their max');
+const pm = newRunStats(); applyCard(pm, CARDS.find((c) => c.id === 'pierce'), ctx2);
+const gun = new Weapon('pistol', { pierce: pm.pierce }); gun.G = { ...gun.G, spread: 0 };
+{ // two zombies in a line: a piercing round hits both
+  const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0); p.placeCamera(cam); cam.updateMatrixWorld();
+  const f = cam.getWorldDirection(new THREE.Vector3()); const zs = [];
+  for (const d of [10, 13]) { const z = new Zombie('walker', scene); z.place(cam.position.x + f.x * d, cam.position.z + f.z * d, ground); z.rise = 0; zs.push(z); }
+  aimAt(p, cam, zs[0].center(new THREE.Vector3())); p.placeCamera(cam); cam.updateMatrixWorld();
+  const r = gun.fire({ cam, ground, zombies: zs, muzzle: new THREE.Vector3(), fx, sfx });
+  check(r && r.length === 2 && r[1].dmg < r[0].dmg, `piercing rounds hit two zombies in a line (${r ? r.length : 0})`);
+  for (const z of zs) z.dispose();
+}
+const rs = newRunStats(); applyCard(rs, CARDS.find((c) => c.id === 'rate'), ctx2); applyCard(rs, CARDS.find((c) => c.id === 'head'), ctx2);
+const g2 = new Weapon('pistol', { rateMul: rs.rateMul, headAdd: rs.headAdd });
+check(g2.G.rate < 0.2 && g2.G.head === 2.5, `cards change the gun (rate ${g2.G.rate.toFixed(3)} s, headshot x${g2.G.head})`);
+
+// ---------------------------------------------------------------- guns (Milestone 3)
+check(Object.keys(GUNS).every((id) => { const g = buildGun(id); return g.userData.muzzle; }), 'every gun has a model with a muzzle');
+const lineUp = (dists) => { const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0); p.placeCamera(cam); cam.updateMatrixWorld();
+  const f = cam.getWorldDirection(new THREE.Vector3()); const zs = dists.map((d) => { const z = new Zombie('walker', scene); z.place(cam.position.x + f.x * d, cam.position.z + f.z * d, ground); z.rise = 0; return z; });
+  aimAt(p, cam, zs[0].center(new THREE.Vector3())); p.placeCamera(cam); cam.updateMatrixWorld(); return { p, zs, done: () => zs.forEach((z) => z.dispose()) }; };
+const fireAt = (id, dists, mods = null) => { const L = lineUp(dists); const g = new Weapon(id, mods); const r = g.fire({ cam, ground, zombies: L.zs, muzzle: new THREE.Vector3(), fx, sfx }) || []; L.done(); return r; };
+const sgNear = fireAt('shotgun', [7]), sgFar = fireAt('shotgun', [35]);
+const sum = (r) => r.reduce((a, h) => a + h.dmg, 0);
+check(sgNear.length >= 6 && sum(sgNear) > 100, `shotgun: most pellets hit up close (${sgNear.length}/9, ${sum(sgNear).toFixed(0)} dmg)`);
+check(sum(sgFar) < sum(sgNear) * 0.5, `shotgun is weak far away (${sum(sgFar).toFixed(0)} dmg at 35 m)`);
+const rf = fireAt('rifle', [12, 15, 18, 21]);
+check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.length}), ${rf[0] ? rf[0].dmg.toFixed(0) : 0} dmg`);
+{ const g = new Weapon('smg'); let n = 0; const L = lineUp([15]); for (let i = 0; i < 60; i++) { g.update(1 / 60); if (g.fire({ cam, ground, zombies: L.zs, muzzle: new THREE.Vector3(), fx, sfx })) n++; } L.done();
+  check(GUNS.smg.auto && n >= 12, `SMG fires fast (${n} shots in 1 s)`); }
+{ const A = new Arsenal(null, null);
+  check(A.w.id === 'pistol' && !A.primary, 'a run without a primary starts with the pistol');
+  check(A.give('shotgun') === 'new' && A.w.id === 'shotgun', 'a supply drop gun goes in slot 2 and is drawn');
+  A.w.reserve = 3; check(A.give('shotgun') === 'ammo' && A.w.reserve > 3, 'the same gun again refills its ammo');
+  A.give('rifle'); check(A.primary.id === 'rifle', 'a different gun replaces the primary');
+  A.swap(); check(A.w.id === 'pistol', 'Q swaps to the pistol'); A.select(1);
+  A.w.ammo = 2; A.apply({ dmgMul: 2, magAdd: 4 }); check(A.w.ammo === 2 && A.w.G.dmg === 260 && A.w.G.mag === 6, `a card mid-run keeps the loaded rounds (${A.w.ammo}, mag ${A.w.G.mag})`); }
+{ const sv = {}; initShop(sv); sv.coins = 2000;
+  check(buyGun(sv, 'smg').ok && sv.primary === 'smg' && sv.coins === 1400, 'buying a gun unlocks and equips it');
+  check(!equipGun(sv, 'rifle') && equipGun(sv, null) && sv.primary === null, 'cannot equip a locked gun; pistol only is allowed');
+  const s2 = { guns: ['smg', 'laser'], primary: 'laser' }; initShop(s2); check(s2.guns.join() === 'smg' && s2.primary === null, 'bad saved guns are dropped'); }
+
+// ---------------------------------------------------------------- pickups and grenades
+{ const P = new Pickups(scene), p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0); p.hp = 50;
+  P.spawn('med', CAMP.x + 3, CAMP.z, ground); let took = []; const take = (x) => { took.push(x.kind); return true; };
+  for (let i = 0; i < 60; i++) { p.yaw = Math.PI / 2; p.update(dt, { mx: 0, mz: 1 }); P.update(dt, p, ground, take); }
+  check(took.includes('med') && !P.list.length, 'walking over a medkit takes it');
+  P.spawn('ammo', CAMP.x + 20, CAMP.z, ground); for (let i = 0; i < 60 * 26; i++) P.update(dt, p, ground, take);
+  check(!P.list.length && !took.includes('ammo'), 'drops vanish after 25 s');
+  let landed = 0; const c = P.spawn('crate', p.pos.x, p.pos.z + 2, ground, { gun: 'rifle', grenades: 2 }); took = [];
+  for (let i = 0; i < 60 * 3; i++) P.update(dt, p, ground, take, () => landed++);
+  check(!landed && P.list.length === 1, 'a crate takes a while to float down');
+  for (let i = 0; i < 60 * 6; i++) P.update(dt, p, ground, take, () => landed++);
+  p.spawn(c.x, c.z - 0.5, 0); P.update(dt, p, ground, take);
+  check(landed === 1 && took.includes('crate'), 'the crate lands and can be opened');
+  P.clear(); }
+{ const G = new Grenades(scene); let burst = null, bounces = 0;
+  G.throw(new THREE.Vector3(CAMP.x, ground.height(CAMP.x, CAMP.z) + 1.6, CAMP.z), new THREE.Vector3(1, 0, 0));
+  let t = 0; while (!burst && t < 4) { G.update(dt, ground, null, () => bounces++, (q) => { burst = q; }); t += dt; }
+  const far = burst ? Math.hypot(burst.x - CAMP.x, burst.z - CAMP.z) : 0;
+  check(burst && Math.abs(t - FUSE) < 0.05 && far > 5 && far < 30 && bounces > 0, `a grenade flies ${far.toFixed(1)} m, bounces (${bounces}) and bursts after ${t.toFixed(2)} s`);
+  // thrown at a cabin wall from close: it comes back
+  const Hs = houses.list[0], side = Hs.toWorld(-6.5, 0), inC2 = Hs.toWorld(0, 0), dir = new THREE.Vector3(inC2[0] - side[0], 0, inC2[1] - side[1]).normalize(); burst = null;
+  G.throw(new THREE.Vector3(side[0], ground.height(side[0], side[1]) + 1.5, side[1]), dir, 14);
+  while (!burst) G.update(dt, ground, houses, () => {}, (q) => { burst = q; });
+  check(!houses.houseOf(burst.x, burst.z) && !houses.blocks(burst.x, burst.z, -0.5), 'a grenade bounces off a cabin wall instead of going through'); }
+
+// ---------------------------------------------------------------- boss
+{ const evs = {}; const ev = new Proxy({}, { get: (_, k) => (...a) => { evs[k] = (evs[k] || 0) + 1; } });
+  const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0); p.maxHp = p.hp = 1e9;
+  const b = new Zombie('boss', scene); b.place(CAMP.x + 4, CAMP.z, ground); b.rise = 0;
+  const run2 = (secs) => { for (let i = 0; i < secs * 60; i++) { p.update(dt, { mx: 0, mz: 0 }); b.update(dt, p, [b], ground, () => { evs.hit = (evs.hit || 0) + 1; }, null, null, ev); } };
+  run2(8);
+  check((evs.windup || 0) >= 1 && (evs.slam || 0) >= 1 && !evs.rock, `boss phase 1 slams the ground when close (${evs.slam || 0} slams, no rocks yet)`);
+  b.damage(b.maxHp * 0.45, null); b.place(CAMP.x + 20, CAMP.z, ground); b.rise = 0; run2(8);
+  check(b.phase === 2 && (evs.phase || 0) >= 1 && (evs.rock || 0) >= 1 && (evs.summon || 0) >= 1, `boss phase 2 throws rocks and calls the dead (${evs.rock || 0} rocks, ${evs.summon || 0} calls)`);
+  b.damage(b.maxHp * 0.3, null); b.place(CAMP.x + 16, CAMP.z, ground); b.rise = 0; let vmax = 0;
+  for (let i = 0; i < 6 * 60; i++) { p.update(dt, { mx: 0, mz: 0 }); b.update(dt, p, [b], ground, () => {}, null, null, ev); vmax = Math.max(vmax, Math.hypot(b.vel.x, b.vel.z)); }
+  check(b.phase === 3 && vmax > TYPES.boss.speed * 2, `boss phase 3 is enraged and charges (top speed ${vmax.toFixed(1)} m/s)`);
+  b.dispose();
+  // the boss does not squeeze into a cabin: it breaks the door and waits outside
+  const H = houses.list[0]; houses.reset(); H.locked = true;
+  const pin = new Player(scene, ground, houses); const ic = H.toWorld(0, 0); pin.spawn(ic[0], ic[1], 0); pin.maxHp = pin.hp = 1e9;
+  const bb = new Zombie('boss', scene); const o = H.doorPoint('out', 8); bb.place(o.x, o.z, ground); bb.rise = 0; let broke = false;
+  for (let i = 0; i < 60 * 25; i++) { pin.update(dt, { mx: 0, mz: 0 }); houses.update(dt, pin.pos); bb.update(dt, pin, [bb], ground, () => {}, houses, (h, br) => { if (br) broke = true; }, ev); }
+  check(broke && !H.inside(bb.pos.x, bb.pos.z), `the boss smashes the door but stays outside (${Math.hypot(bb.pos.x - H.doorCenter().x, bb.pos.z - H.doorCenter().z).toFixed(1)} m from the door)`);
+  bb.dispose(); houses.reset(); }
+
+console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');
+process.exit(fails ? 1 : 0);

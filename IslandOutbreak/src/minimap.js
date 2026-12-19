@@ -1,0 +1,131 @@
+// Minimap (corner, turns with the player) and the full island map (M key).
+// The island picture is painted once from the ground heights.
+import { CAMP, RUINS, VOLCANO, CAVE, LAGOON, PLAINS, LAKE, VALLEY, HILL } from './island/track.js';
+
+export const ZONES = [
+  { name: 'Camp', ...CAMP }, { name: 'Ruins', ...RUINS }, { name: 'Volcano', ...VOLCANO }, { name: 'Cave', ...CAVE },
+  { name: 'Lagoon', ...LAGOON }, { name: 'Plains', ...PLAINS }, { name: 'Lake', ...LAKE }, { name: 'Dino Valley', ...VALLEY }, { name: 'Hill', ...HILL },
+];
+
+const PX = 2; // metres per pixel of the island picture
+
+export class MiniMap {
+  constructor(ground, mini, full, houses = null) {
+    this.G = ground; this.mini = mini; this.full = full; this.houses = houses;
+    const B = ground.B;
+    this.B = B;
+    const w = Math.ceil((B.x1 - B.x0) / PX), h = Math.ceil((B.z1 - B.z0) / PX);
+    const img = document.createElement('canvas'); img.width = w; img.height = h;
+    const c = img.getContext('2d'), id = c.createImageData(w, h), d = id.data;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const x = B.x0 + i * PX, z = B.z0 + j * PX, y = ground.height(x, z);
+      const sx = ground.height(x + PX, z) - y, shade = Math.max(-1, Math.min(1, -sx * 0.6));
+      let r, g, b;
+      const dep = ground.depth(x, z);
+      if (dep > 1.1) { r = 38; g = 120; b = 170; }
+      else if (dep > 0.05) { r = 70; g = 165; b = 200; }
+      else if (y < 0.9) { r = 222; g = 205; b = 150; }
+      else if (y < 14) { const t = y / 14; r = 80 - t * 20; g = 150 - t * 30; b = 60 - t * 10; }
+      else if (y < 40) { r = 120; g = 110; b = 95; }
+      else { r = 90; g = 70; b = 62; }
+      const k = (j * w + i) * 4, f = 1 + shade * 0.25;
+      d[k] = r * f; d[k + 1] = g * f; d[k + 2] = b * f; d[k + 3] = 255;
+    }
+    c.putImageData(id, 0, 0);
+    // houses: roof rectangles with the door side marked
+    if (houses) for (const h of houses.list) {
+      const o = h.outer, [x0, z0] = this.toPx(o.x0, o.z0), [x1, z1] = this.toPx(o.x1, o.z1);
+      c.fillStyle = '#6e3226'; c.fillRect(x0, z0, x1 - x0, z1 - z0);
+      c.strokeStyle = '#f2e6c8'; c.lineWidth = 1; c.strokeRect(x0, z0, x1 - x0, z1 - z0);
+      const dc = h.doorCenter(), [dx, dz] = this.toPx(dc.x, dc.z); c.fillStyle = '#ffd24a'; c.fillRect(dx - 1.2, dz - 1.2, 2.4, 2.4);
+    }
+    this.img = img;
+    this.open = false;
+  }
+  toPx(x, z) { return [(x - this.B.x0) / PX, (z - this.B.z0) / PX]; }
+  // marks: [{ x, z, color }] such as supply crates, always shown (pinned to the rim when far)
+  drawMini(player, zombies, night = false, marks = []) {
+    const cv = this.mini, c = cv.getContext('2d'), S = cv.width, R = S / 2;
+    const range = 80; // metres from the centre to the edge
+    const k = R / range * PX; // canvas px per picture px
+    c.clearRect(0, 0, S, S);
+    c.save();
+    c.beginPath(); c.arc(R, R, R - 2, 0, Math.PI * 2); c.clip();
+    c.fillStyle = '#26789f'; c.fillRect(0, 0, S, S);
+    c.translate(R, R);
+    const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+    const rot = -Math.PI / 2 - Math.atan2(fz, fx);
+    c.rotate(rot);
+    const [px, pz] = this.toPx(player.pos.x, player.pos.z);
+    c.drawImage(this.img, -px * k, -pz * k, this.img.width * k, this.img.height * k);
+    // zombies
+    const seen = night ? 40 : range * 1.5;
+    for (const zb of zombies) {
+      if (!zb.alive) continue;
+      const dx = zb.pos.x - player.pos.x, dz = zb.pos.z - player.pos.z, d = Math.hypot(dx, dz);
+      if (d > seen) continue;
+      let mx = (dx / PX) * k, mz = (dz / PX) * k;
+      const md = Math.hypot(mx, mz), edge = R - 7;
+      if (md > edge) { mx *= edge / md; mz *= edge / md; } // pin far ones to the rim
+      c.fillStyle = zb.T.color || '#ff2a2a'; c.globalAlpha = zb.rise > 0 ? 0.5 : 1;
+      c.beginPath(); c.arc(mx, mz, (zb.T.scale > 1.2 ? 5 : 3.4), 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
+    }
+    for (const m of marks) {
+      let mx = ((m.x - player.pos.x) / PX) * k, mz = ((m.z - player.pos.z) / PX) * k;
+      const md = Math.hypot(mx, mz), edge = R - 8;
+      if (md > edge) { mx *= edge / md; mz *= edge / md; }
+      c.save(); c.translate(mx, mz); c.rotate(-rot); c.fillStyle = m.color; c.strokeStyle = '#000'; c.lineWidth = 1.5;
+      c.fillRect(-5, -5, 10, 10); c.strokeRect(-5, -5, 10, 10); c.restore();
+    }
+    c.restore();
+    // player arrow (always points up)
+    c.fillStyle = '#fff'; c.strokeStyle = '#000a'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(R, R - 8); c.lineTo(R + 6, R + 6); c.lineTo(R, R + 3); c.lineTo(R - 6, R + 6); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = '#fff'; c.lineWidth = 3; c.beginPath(); c.arc(R, R, R - 2, 0, Math.PI * 2); c.stroke();
+  }
+  drawFull(player, zombies, marks = []) {
+    const cv = this.full, c = cv.getContext('2d');
+    const W = cv.width = cv.clientWidth * (window.devicePixelRatio > 1 ? 1.5 : 1), H = cv.height = cv.clientHeight * (window.devicePixelRatio > 1 ? 1.5 : 1);
+    const sc = Math.min(W / this.img.width, H / this.img.height), ox = (W - this.img.width * sc) / 2, oy = (H - this.img.height * sc) / 2;
+    c.clearRect(0, 0, W, H);
+    c.fillStyle = '#1f6688'; c.fillRect(0, 0, W, H);
+    c.drawImage(this.img, ox, oy, this.img.width * sc, this.img.height * sc);
+    const at = (x, z) => { const [a, b] = this.toPx(x, z); return [ox + a * sc, oy + b * sc]; };
+    // zones with live zombie counts
+    const counts = new Map();
+    for (const zb of zombies) if (zb.alive) { const zn = nearestZone(zb.pos.x, zb.pos.z); counts.set(zn, (counts.get(zn) || 0) + 1); }
+    c.textAlign = 'center'; c.font = `bold ${Math.round(12 * sc + 6)}px system-ui, sans-serif`;
+    for (const Z of ZONES) {
+      const [x, y] = at(Z.x, Z.z), n = counts.get(Z.name) || 0;
+      c.fillStyle = '#000a'; c.fillText(Z.name, x + 1, y + 1); c.fillStyle = '#fff'; c.fillText(Z.name, x, y);
+      if (n) { c.fillStyle = '#ff4040'; c.fillText(`${n} zombie${n > 1 ? 's' : ''}`, x, y + 14 * sc + 6); }
+    }
+    if (this.houses) for (const h of this.houses.list) {
+      const [x, y] = at(h.cx, h.cz);
+      c.font = `bold ${Math.round(9 * sc + 6)}px system-ui, sans-serif`; c.fillStyle = '#000a'; c.fillText(`\u2302 House ${h.id + 1}${h.locked ? ' \uD83D\uDD12' : ''}`, x + 1, y - 7);
+      c.fillStyle = '#ffe9b0'; c.fillText(`\u2302 House ${h.id + 1}${h.locked ? ' \uD83D\uDD12' : ''}`, x, y - 8);
+    }
+    for (const zb of zombies) {
+      if (!zb.alive) continue;
+      const [x, y] = at(zb.pos.x, zb.pos.z);
+      c.fillStyle = zb.T.color || '#ff2a2a'; c.strokeStyle = '#400'; c.lineWidth = 1;
+      c.beginPath(); c.arc(x, y, Math.max(2.5, 2 * sc) * (zb.T.scale > 1.2 ? 1.6 : 1), 0, Math.PI * 2); c.fill(); c.stroke();
+    }
+    for (const m of marks) {
+      const [x, y] = at(m.x, m.z);
+      c.fillStyle = m.color; c.strokeStyle = '#000'; c.lineWidth = 2; c.fillRect(x - 6, y - 6, 12, 12); c.strokeRect(x - 6, y - 6, 12, 12);
+      if (m.label) { c.font = `bold ${Math.round(9 * sc + 6)}px system-ui, sans-serif`; c.fillStyle = '#000a'; c.fillText(m.label, x + 1, y - 9); c.fillStyle = m.color; c.fillText(m.label, x, y - 10); }
+    }
+    const [px, py] = at(player.pos.x, player.pos.z);
+    c.save(); c.translate(px, py); c.rotate(Math.PI - player.yaw); // turns the up-pointing arrow to the player's facing (sin yaw, cos yaw)
+    c.fillStyle = '#fff'; c.strokeStyle = '#000'; c.lineWidth = 2;
+    c.beginPath(); c.moveTo(0, -10); c.lineTo(7, 7); c.lineTo(0, 3); c.lineTo(-7, 7); c.closePath(); c.fill(); c.stroke();
+    c.restore();
+  }
+}
+
+export function nearestZone(x, z) {
+  let best = ZONES[0], bd = 1e18;
+  for (const Z of ZONES) { const d = (Z.x - x) ** 2 + (Z.z - z) ** 2; if (d < bd) { bd = d; best = Z; } }
+  return best.name;
+}
