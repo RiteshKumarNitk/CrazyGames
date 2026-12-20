@@ -47,6 +47,8 @@ import { setGunSkin, gunMaterials } from '../src/gunModels.js';
 import { EMOTES } from '../src/player.js';
 import { baseRules } from '../src/modes.js';
 import { ROLL } from '../src/player.js';
+import { REVIVE, reviveCost, reviveOffer } from '../src/gameplay.js';
+import { Tips, TIPS, initTips, TIP_GAP } from '../src/tips.js';
 
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };
@@ -972,6 +974,35 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   const p = new Player(scene, ground); p.setEmote('wave'); for (let i = 0; i < 30; i++) p.idle(1 / 30, true); const mid = !!p.emote;
   for (let i = 0; i < 90; i++) p.idle(1 / 30, true);
   check(EMOTES.length === 3 && mid && p.emote === null, 'main-page emotes (wave, salute, cheer) play once and end');
+}
+
+// ---------------------------------------------------------------- second chance, one-time tips
+{
+  const base = { wave: 5, mode: 'classic', revived: false, coins: 0, adReady: true };
+  const o = reviveOffer(base);
+  check(o && o.ad && !o.coins && o.cost === reviveCost(5), 'second chance: offered with an ad; the coin price shows even when you cannot pay yet');
+  check(!reviveOffer({ ...base, revived: true }) && !reviveOffer({ ...base, mode: 'daily' }) && !reviveOffer({ ...base, wave: REVIVE.from - 1 }), 'no second chance twice in a run, in the daily challenge, or before wave 3');
+  check(!reviveOffer({ ...base, adReady: false }) && reviveOffer({ ...base, adReady: false, coins: 9999 }).coins, 'no ad and too few coins: no offer; enough coins: the coins alone');
+  check(reviveCost(10) > reviveCost(3), 'a revive costs more later in a run');
+  const p = new Player(scene, ground); p.maxHp = 100; p.hp = 0; p.deathT = 1.2;
+  p.revive(REVIVE.hp, REVIVE.shield);
+  check(p.hp === 50 && p.deathT === 0 && p.safe, 'revived: half health, standing, and nothing hurts for a moment');
+  for (let i = 0; i < Math.round(REVIVE.shield * 60) + 2; i++) p.update(1 / 60, { mx: 0, mz: 0 });
+  check(!p.safe, 'the cover after a revive wears off');
+}
+{
+  const sv = { tips: ['junk'], tipsOn: undefined }; initTips(sv);
+  check(sv.tipsOn === true && Object.keys(sv.tips).length === 0, 'old saves get tips on and none seen');
+  const T = new Tips(sv), said = [];
+  const say = (t) => said.push(t);
+  check(!T.show('knife', false, say), 'no tip in the first seconds of a run');
+  T.update(5); check(T.show('knife', false, say) && said[0].includes('V'), 'the knife tip shows with the key on a computer');
+  check(!T.show('roll', false, say), 'tips keep a gap between them');
+  T.update(TIP_GAP + 0.1); check(!T.show('knife', false, say), 'a tip never shows twice');
+  check(!T.show('roll', true, say, true), 'no tip over another message');
+  check(T.show('roll', true, say) && said[1].includes('Tap Roll'), 'on a phone the tip names the button');
+  sv.tipsOn = false; T.update(99); check(!T.show('grenade', false, say), 'Settings > Tips off: no tips');
+  check(Object.keys(TIPS).every((k) => TIPS[k](true) && TIPS[k](false)), 'every tip has words for phones and computers');
 }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

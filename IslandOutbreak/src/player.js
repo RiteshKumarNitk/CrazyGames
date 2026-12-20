@@ -90,7 +90,7 @@ export class Player {
     // animation state: smoothed weights, springs, timers
     this.k = { aim: 0, sprint: 0, air: 0, reload: 0, relax: 0, move: 0 };
     this.kick = new Spring(); this.land = new Spring(); this.lastRecoil = 0;
-    this.swT = 1; this.oldGun = null; this.deathT = 0; this.hurtSide = 1; this.t = 0; this.dt = 1 / 60;
+    this.swT = 1; this.oldGun = null; this.deathT = 0; this.shieldT = 0; this.hurtSide = 1; this.t = 0; this.dt = 1 / 60;
     this.camY = null; this.camBackS = CAM_BACK;
     this.rollT = 0; this.rollCool = 0; this.rollCoolMul = 1; this.rollX = 0; this.rollZ = 1; this.meleeT = 0; this.emote = null; this.inj = 0; this.grime = 0;
     this.makeGun('pistol');
@@ -132,7 +132,7 @@ export class Player {
   spawn(x, z, yaw) {
     this.pos.set(x, this.ground.height(x, z), z); this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = -0.08; this.hp = this.maxHp; this.onGround = true; this.hurtT = 0;
-    this.deathT = 0; this.camY = null; this.rollT = 0; this.rollCool = 0; this.meleeT = 0; this.emote = null; this.grime = 0;
+    this.deathT = 0; this.shieldT = 0; this.camY = null; this.rollT = 0; this.rollCool = 0; this.meleeT = 0; this.emote = null; this.grime = 0;
     if (this.oldGun) { this.oldGun.removeFromParent(); this.oldGun = null; } this.gun.visible = true; this.swT = 1; this.camBackS = CAM_BACK; this.kick.x = this.kick.v = this.land.x = this.land.v = 0;
   }
   forward(out) { return out.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); }
@@ -147,7 +147,9 @@ export class Player {
   }
   get rolling() { return this.rollT > 0; }
   // the first part of a roll: hits do not land
-  get safe() { return this.rollT > ROLL.time - ROLL.safe; }
+  get safe() { return this.rollT > ROLL.time - ROLL.safe || this.shieldT > 0; } // mid-roll, or just back up after a revive
+  // a second chance: back on its feet with part of its health and a moment where nothing hurts it
+  revive(hpK, shield) { this.hp = Math.max(1, Math.round(this.maxHp * hpK)); this.deathT = 0; this.hurtT = 0; this.shieldT = shield; this.vel.set(0, 0, 0); }
   melee() { this.meleeT = 1e-4; }
   setEmote(name) { this.emote = EMOTES.includes(name) ? { name, t: 0 } : null; }
   // input: { mx, mz } in -1..1 (mz forward), sprint, jump
@@ -158,7 +160,7 @@ export class Player {
     const wading = G.wading(this.pos.x, this.pos.z);
     const speed = (inp.sprint && mz > 0.2 && !wading ? SPRINT : WALK) * (wading ? 0.55 : 1) * this.speedMul;
     let wx = (fx * mz + rx * mx) * speed, wz = (fz * mz + rz * mx) * speed;
-    this.rollCool = Math.max(0, this.rollCool - dt);
+    this.rollCool = Math.max(0, this.rollCool - dt); this.shieldT = Math.max(0, this.shieldT - dt);
     if (this.rollT > 0) { this.rollT = Math.max(0, this.rollT - dt); const v = ROLL.speed * (0.45 + 0.55 * (this.rollT / ROLL.time)) * this.speedMul; wx = this.rollX * v; wz = this.rollZ * v; }
     const k = this.rollT > 0 ? 30 : this.onGround ? 14 : 3; // quick on the ground, little air control
     this.vel.x += (wx - this.vel.x) * Math.min(1, k * dt);

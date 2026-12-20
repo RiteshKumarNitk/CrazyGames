@@ -36,7 +36,7 @@ export function missionRows(save) {
 const onButton = (root, fn) => root.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && root.contains(b) && !b.disabled) fn(b, b.dataset); });
 
 // ------------------------------------------------------------------ home
-// ctx: { save, sfx, onPlay(mode), onPanel(id) }
+// ctx: { save, sfx, onPlay(mode), onPanel(id), onSetting(key) }
 export class HomeMenu {
   constructor(ctx) {
     this.ctx = ctx; this.mode = 'classic';
@@ -46,6 +46,21 @@ export class HomeMenu {
     $('btnPlay').addEventListener('click', () => ctx.onPlay(this.mode));
     $('btnContinue').addEventListener('click', () => ctx.onPlay(ctx.save.lastMode));
     onButton($('tiles'), (b, d) => ctx.onPanel(d.panel));
+    // class and difficulty for the next run (the same save keys as Settings)
+    onButton($('runSel'), (b, d) => {
+      const key = d.cls ? 'cls' : d.dif ? 'difficulty' : null; if (!key) return;
+      ctx.save[key] = d.cls || d.dif; ctx.sfx.repair(); ctx.onSetting && ctx.onSetting(key); this.render();
+    });
+  }
+  renderRun() {
+    const S = this.ctx.save, daily = this.mode === 'daily';
+    const row = (label, list, key, cur, off) => `<span>${label}</span>` + list.map(([id, name, tip]) => `<button data-${key}="${id}" class="${id === cur ? 'on' : ''}" ${off ? 'disabled' : ''} title="${esc(tip || '')}" aria-pressed="${id === cur}">${esc(name)}</button>`).join('');
+    const cls = $('clsSel'), dif = $('difSel');
+    cls.style.setProperty('--n', Object.keys(CLASSES).length); dif.style.setProperty('--n', Object.keys(DIFFICULTY).length);
+    cls.innerHTML = row('Class', Object.entries(CLASSES).map(([k, c]) => [k, c.name, c.desc]), 'cls', CLASSES[S.cls] ? S.cls : 'none', false);
+    dif.innerHTML = row('Difficulty', Object.entries(DIFFICULTY).map(([k, v]) => [k, v.name]), 'dif', daily ? 'normal' : DIFFICULTY[S.difficulty] ? S.difficulty : 'normal', daily);
+    const c = CLASSES[S.cls];
+    $('rsNote').textContent = [c && S.cls !== 'none' ? `${c.name}: ${c.desc}` : '', daily ? 'The daily challenge is the same for everyone, so it always runs at Normal.' : ''].filter(Boolean).join(' ');
   }
   render() {
     const S = this.ctx.save, D = initDaily(S), nightsOpen = S.best >= NIGHTS_UNLOCK;
@@ -66,6 +81,7 @@ export class HomeMenu {
       daily: `${today.map((m) => m.name).join(' + ')}. ${D.claimed ? 'Today\u2019s reward is claimed.' : `Reach wave ${DAILY_GOAL} for ${reward} coins.`}`,
     }[this.mode];
     $('playSub').textContent = sub;
+    this.renderRun();
     const play = $('btnPlay'); play.classList.toggle('night', this.mode === 'nights'); play.classList.toggle('daily', this.mode === 'daily');
     // continue: the mode played last time
     const last = S.lastMode && MODE_NAMES[S.lastMode] && (S.lastMode !== 'nights' || nightsOpen) ? S.lastMode : null;
@@ -353,6 +369,7 @@ export class SettingsPanel {
     }
     h += `<div class="set"><b>Camera shake</b>${seg('shake', [[true, 'On'], [false, 'Off']])}</div>`;
     h += `<div class="set"><b>Blood</b>${seg('blood', [[true, 'On'], [false, 'Off']])}</div>`;
+    h += `<div class="set"><b>Tips</b>${seg('tipsOn', [[true, 'On'], [false, 'Off']])}<span>Short hints during play (knife, roll, grenade), each shown once.</span></div>`;
     h += `<div class="set"><b>Frame rate</b>${seg('perf', [[false, 'Hidden'], [true, 'Shown']])}<span>Shows frames per second, draw calls, zombies and resolution while you play, to check how a device copes.</span></div>`;
     h += `<div class="set"><b>Weather</b>${seg('weather', [[true, 'On'], [false, 'Off']])}</div>`;
     if (!this.ctx.compact) h += `<div class="set"><b>Graphics</b>${seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}<span>Low runs best on older devices. High adds denser rain, softer shadows and more lamplight. Applies on the next load.</span></div></div>`;

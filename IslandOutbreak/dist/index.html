@@ -111,6 +111,18 @@ kbd{font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:
 .modeSel button.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--orange)}
 .modeSel button:disabled{opacity:.45;cursor:default}
 .modeSel button:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
+/* class and difficulty for the next run, under the modes: no extra screen before Play */
+.runSel{display:grid;gap:1px;margin-top:calc(-1.3vh + 1px)}
+.rsRow{display:grid;grid-template-columns:6.2em repeat(var(--n,3),1fr);gap:1px;background:#ffffff12}
+.rsRow>span{display:flex;align-items:center;padding:0 .7em;background:#101314e6;color:var(--dim);font-size:.8em;font-weight:600}
+.rsRow button{border:0;cursor:pointer;background:#15181ae0;color:var(--dim);font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:.86em;letter-spacing:.03em;padding:.5em .3em;position:relative;transition:color .15s,background .15s}
+.rsRow button:hover{color:var(--bone);background:#22272ae6}
+.rsRow button.on{color:var(--bone);background:#262b2e}
+.rsRow button.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--olive-hi)}
+.rsRow button:disabled{opacity:.45;cursor:default}
+.rsRow button:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
+.rsNote{margin:0;padding:.45em .8em;background:#101314d0;color:var(--dim);font-size:.8em;line-height:1.35}
+.rsNote:empty{display:none}
 
 .play{--c:18px;position:relative;border:0;cursor:pointer;text-align:left;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:0 1.1em;padding:1.5vh 1.6em 1.6vh;color:#1d1206;overflow:hidden;
   background:linear-gradient(100deg,#ffa443,#f07b06 70%,#d96a00);clip-path:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c));transition:transform .1s var(--ease),filter .15s}
@@ -309,6 +321,14 @@ body.touch .touchNote{display:block}
 .box .set{text-align:left}
 #dead{background:radial-gradient(ellipse at 50% 40%,#3a0a0dcc,#060707f2 70%)}
 #dead .box{width:min(94vw,680px);text-align:center;box-shadow:inset 0 0 0 1px #d42a2a55}
+/* second chance: the ad, the coins and Give up are the same size and style (CrazyGames rewarded-ad rules) */
+#revive{background:radial-gradient(ellipse at 50% 40%,#2a0a0dcc,#060707ee 70%)}
+#revive .box{width:min(94vw,640px);text-align:center;box-shadow:inset 0 0 0 1px #d42a2a55}
+.revBtns{display:grid;grid-template-columns:repeat(auto-fit,minmax(11.5em,1fr));gap:.6em;margin-top:1.2em}
+.revBtns .btn{min-height:3.2em}
+.revBtns .btn.hidden{display:none}
+.revBtns .vid{display:inline-block;width:0;height:0;border-style:solid;border-width:.45em 0 .45em .75em;border-color:transparent transparent transparent currentColor}
+.revMsg{min-height:1.3em;margin:.9em 0 0;color:var(--dim);font-size:.9em}
 #dead .box::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:repeating-linear-gradient(-55deg,var(--red) 0 12px,#1b1d1e 12px 24px)}
 .elim{font-size:clamp(38px,8.4vh,86px);letter-spacing:.04em;line-height:.9;color:#f3ebe0;text-shadow:0 0 3vh #d42a2a88;animation:elim .9s var(--ease)}
 .elim span{display:block;color:var(--red);text-shadow:0 0 3vh #d42a2a66}
@@ -510,6 +530,7 @@ body.touch #fps{bottom:auto;top:calc(max(env(safe-area-inset-top),6px) + 56px)}
   .profile{align-self:stretch}.profile>div{flex:1;padding:.6em .8em;gap:.5em}
   .profile .rank{flex:1.5}.profile svg{display:none}.xpTo{display:none}
   .modeSel button{font-size:.92em}.modeSel button svg{display:none}
+  .rsRow{grid-template-columns:5.2em repeat(var(--n,3),1fr)}.rsNote{display:none}
   .rank .xp{width:100%}
   .dock{grid-column:1;justify-content:flex-end}
   .dragHint{display:none}
@@ -670,6 +691,7 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
         <button data-mode="nights" id="modeNights">Endless Nights</button>
         <button data-mode="daily">Daily</button>
       </div>
+      <div class="runSel" id="runSel"><div class="rsRow" id="clsSel"></div><div class="rsRow" id="difSel"></div><p class="rsNote" id="rsNote"></p></div>
       <button class="play" id="btnPlay"><span id="playIco"></span><span class="pl">PLAY</span><small id="playSub"></small><kbd>Enter</kbd></button>
       <button class="cont hidden" id="btnContinue"><span id="contIco"></span><span><b>Continue survival</b><small id="contSub"></small></span></button>
       <div class="tiles" id="tiles"></div>
@@ -724,6 +746,19 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
     <div class="bestRow" id="deadBest"></div>
     <div class="misBox"><p class="secT" id="deadMissionsT">Missions</p><div id="deadMissions" class="list"></div></div>
     <div class="btnRow"><button class="btn primary" id="btnRetry">Retry</button><button class="btn" id="btnDeadShop">Armory</button><button class="btn ghost" id="btnHome">Main menu</button></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="revive">
+  <div class="box">
+    <h2 class="elim">SECOND<span>CHANCE</span></h2>
+    <p>Revive with half your health while the zombies around you are thrown back. Once per run: watch an ad or pay coins.</p>
+    <div class="revBtns">
+      <button class="btn" id="btnRevAd"><span class="vid" aria-hidden="true"></span>Watch an ad</button>
+      <button class="btn" id="btnRevCoins">Pay <span class="coin"></span><b id="revCost">0</b></button>
+      <button class="btn" id="btnRevNo">Give up</button>
+    </div>
+    <p class="revMsg" id="revMsg" aria-live="polite"></p>
   </div>
 </div>
 

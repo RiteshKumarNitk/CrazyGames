@@ -38,8 +38,9 @@ import { syncUnlocks, GUN_SKINS, skinUnlocked } from './shop.js';
 import { resolveGfx, GFX } from './env/quality.js';
 import { Environment } from './env/index.js';
 import { WEATHER } from './env/weather.js';
-import { DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, batteryStep, torchLevel, BARRICADE, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind } from './gameplay.js';
+import { DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, batteryStep, torchLevel, BARRICADE, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer } from './gameplay.js';
 import { Haptics } from './haptics.js';
+import { Tips, initTips } from './tips.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -54,6 +55,7 @@ let zwarm = null; // builds every zombie look before play (src/zombieModel.js)
 // gameplay extras (src/gameplay.js): barricades, flares, the bonus objective, phone haptics, melee and torch state
 let barricades = null, flares = null, objective = null, meleeCool = 0, torchOn = true, autoShot = false, lastInp = { mx: 0, mz: 0 };
 const haptics = new Haptics();
+let tips = null, reviveBusy = false; // one-time tips (src/tips.js); a revive ad is loading or playing
 const lureTarget = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), hp: 1 }; // what a zombie drawn to a flare walks at
 let navT = 0, navIn = false, arena = null; const _camDir = new THREE.Vector3(); // zombie flow field timer; the play area (src/arena.js)
 let env, gfx, STATION_S = 0; // the island environment (props, lights, weather), the graphics preset, the old ride station
@@ -175,7 +177,8 @@ async function boot() {
   const onPlay = (mode) => startRun(mode);
   const onPanel = (id) => openPanel(id);
   const onWear = (slot, value) => { save.avatar[slot] = value; player.setAvatar(save.avatar); };
-  home$ = new HomeMenu({ save, sfx, onPlay, onPanel });
+  home$ = new HomeMenu({ save, sfx, onPlay, onPanel, onSetting: (k) => settingChanged(k) });
+  tips = new Tips(save);
   panels = {
     avatar: new AvatarEditor($('panelAvatar'), { save, sfx, onPreview: (a) => player.setAvatar(a), onSave, onClose, toast }),
     armory: new ArmoryPanel($('panelArmory'), { save, sfx, onSave, onClose, toast }),
@@ -196,7 +199,7 @@ async function boot() {
   if (DEBUG && params.has('panel')) openPanel(params.get('panel'));
   if (DEBUG && params.has('spin')) menuCam.spin = +params.get('spin');
   if (DEBUG && params.has('tab') && panels[panel] && 'tab' in panels[panel]) { panels[panel].tab = params.get('tab'); panels[panel].render(); }
-  if (DEBUG && params.has('dead')) { startRun(); run.wave = +params.get('dead') || 7; run.phase = 'fight'; run.kills = 84; run.heads = 21; run.shots = 300; run.hits = 190; run.coins = 540; gameOver(); }
+  if (DEBUG && params.has('dead')) { startRun(); run.wave = +params.get('dead') || 7; run.phase = 'fight'; run.kills = 84; run.heads = 21; run.shots = 300; run.hits = 190; run.coins = 540; run.revived = true; gameOver(); }
   if (DEBUG && params.has('pause')) { startRun(); state = 'play'; pauseGame(); }
   if (DEBUG && params.has('lineup')) lineup();
   if (DEBUG && params.has('inside')) insideView();
@@ -217,7 +220,7 @@ async function boot() {
     get zombies() { return zombies; }, get ground() { return ground; }, get run() { return run; }, get renderer() { return renderer; }, pool: poolStats, res: RES, get arena() { return arena; }, wave: (n) => startWave(n),
     // collision shapes within r metres drawn as orange outlines at knee height (and again at head height)
     solidsView: (cx, cz, r = 40) => { const S = ground.solids, v = []; for (const o of S.S) { if (Math.hypot(o.x - cx, o.z - cz) > r) continue; const y = ground.height(o.x, o.z); const pts = []; if (o.k === 0) for (let i = 0; i <= 16; i++) { const a = (i / 16) * 6.283; pts.push([o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r]); } else for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) { const lu = u * o.hx, lw = w * o.hz; pts.push([o.x + lu * o.c + lw * o.s, o.z - lu * o.s + lw * o.c]); } for (const h of [0.5, 1.6]) for (let i = 1; i < pts.length; i++) v.push(pts[i - 1][0], y + h, pts[i - 1][1], pts[i][0], y + h, pts[i][1]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xff7a00, depthTest: false })); m.renderOrder = 999; scene.add(m); return m; },
-    spots: () => env && env.props && env.props.spots, blobs: () => blobs, gp: () => ({ barricades, flares, objective, haptics, meleeCool, autoShot, torchOn }), melee: () => doMelee(), roll: () => doRoll(), build: () => buildBarricade(), flare: () => throwFlare(), torch: () => toggleTorch(), objDone: () => objectiveDone(), get save() { return save; }, get camera() { return camera; }, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
+    spots: () => env && env.props && env.props.spots, blobs: () => blobs, gp: () => ({ barricades, flares, objective, haptics, meleeCool, autoShot, torchOn }), tips: () => tips, get state() { return state; }, kill: () => { player.hp = 0; gameOver(); }, revive: { ad: () => reviveAd(), coins: () => reviveCoins(), no: () => reviveDecline() }, melee: () => doMelee(), roll: () => doRoll(), build: () => buildBarricade(), flare: () => throwFlare(), torch: () => toggleTorch(), objDone: () => objectiveDone(), get save() { return save; }, get camera() { return camera; }, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
     hit: (z, dmg, head = false) => { const d = new THREE.Vector3().subVectors(z.pos, player.pos).setY(0).normalize(); const p = head ? z.headPoint(new THREE.Vector3()) : z.center(new THREE.Vector3()); const k = z.damage(dmg, d, head); fx.hit(p, d, { head, kill: k, kind: z.type }); return k; },
     step: (n = 1) => { for (let i = 0; i < n; i++) { update(1 / 30); fx.update(1 / 30); } },
     // environment checks: weather by name, time of day (0 day .. 0.5 sunset .. 1 night), a fixed camera, the env itself
@@ -245,7 +248,7 @@ function makeScene() {
 
 // ------------------------------------------------------------------ screens
 function show(id) {
-  for (const o of ['title', 'pause', 'dead', 'cards']) $(o).classList.toggle('hidden', o !== id);
+  for (const o of ['title', 'pause', 'dead', 'cards', 'revive']) $(o).classList.toggle('hidden', o !== id);
   document.body.classList.toggle('playing', id === null);
   if (touch) { touch.setEnabled(id === null && state === 'play'); if (id !== null) { fireHeld = false; aiming = false; touch.setAim(false); } }
 }
@@ -263,6 +266,7 @@ function initSettings(S) {
   // gameplay options: every default keeps the game as it was (Normal, no class, no cover, no battery); phones get aim help and haptics
   S.gunSkin = GUN_SKINS.some((k) => k.id === S.gunSkin) && skinUnlocked(S, S.gunSkin) ? S.gunSkin : 'standard';
   S.difficulty = DIFFICULTY[S.difficulty] ? S.difficulty : 'normal'; S.cls = CLASSES[S.cls] ? S.cls : 'none';
+  initTips(S); // tips shown once each (and Settings > Tips)
   S.aimAssist = S.aimAssist !== false; S.autoFire = S.autoFire === true; S.haptics = S.haptics !== false; S.cover = S.cover === true; S.battery = S.battery === true;
   if (DEBUG && ['first', 'third'].includes(params.get('view'))) S.view = params.get('view');
 }
@@ -354,7 +358,8 @@ function startRun(mode = 'classic') {
   { const f = ground.solids ? ground.solids.free(home.x, home.z, 0.45, (x, z) => ground.walkable(x, z)) : null; player.spawn(f ? f.x : home.x, f ? f.z : home.z, home.yaw); } // never inside something solid
   Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [], spawnTier: {}, relocated: 0 });
   run.grenades = run.rules.grenades ?? 1 + save.camp.bench;
-  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false });
+  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, revived: false });
+  tips.reset();
   const from = DEBUG ? Math.max(1, +params.get('wave') || 1) : 1; // debug: start at a later wave
   run.wave = from - 1;
   dayNight.set(nightAt(run.rules, from), true); ZOMBIE_MODS.speed = run.rules.zombieSpeed;
@@ -410,6 +415,15 @@ function gameOver() {
   state = 'dead'; fireHeld = false;
   closeMap();
   Platform.gameplayStop();
+  if (document.pointerLockElement) document.exitPointerLock();
+  // a second chance first (once per run, from wave 3, not in the daily), then the results
+  const offer = DEMO ? null : reviveOffer({ wave: Math.max(1, run.wave), mode: run.rules.mode, revived: run.revived, coins: save.coins, adReady: Platform.rewardedOk() });
+  if (offer) { setTimeout(() => { if (state === 'dead') showRevive(offer); }, 900); return; }
+  finishRun(900);
+}
+// the game-over screen: best waves, missions, coins (after the second chance was turned down, or with none)
+function finishRun(delay = 900) {
+  state = 'dead';
   const reached = Math.max(1, run.wave), cleared = Math.max(0, run.phase === 'fight' ? reached - 1 : reached);
   const R = run.rules, key = R.mode === 'nights' ? 'bestNights' : 'best';
   let newBest = false, dailyBonus = 0; const prevBest = save.best;
@@ -425,6 +439,7 @@ function gameOver() {
   const notes = [];
   if (dailyBonus) notes.push(`<span>Daily goal reached <b>+${dailyBonus}</b> coins</span>`);
   if (R.mode === 'classic' && prevBest < NIGHTS_UNLOCK && reached >= NIGHTS_UNLOCK) notes.push('<span><b>Endless Nights unlocked</b></span>');
+  if (save.tipsOn && save.cls === 'none' && !save.tips.classes && R.mode !== 'daily' && reached >= 2) { save.tips.classes = true; Platform.save(save); notes.push('<span>Tip: pick a class (Medic, Engineer or Scout) under the modes, next to Play</span>'); }
   $('deadBest').innerHTML = `${newBest ? '<span class="record">New record</span>' : ''}<span>Best wave <b>${bestNow}</b></span><span>Accuracy <b>${acc}%</b></span><span>Upgrade cards <b>${picked}</b></span>${notes.join('')}`;
   $('deadMissionsT').innerHTML = run.done.length ? `<span>Missions</span><span>${run.done.length} completed this run</span>` : '<span>Missions</span>';
   $('deadMissions').innerHTML = missionRows(save);
@@ -433,7 +448,52 @@ function gameOver() {
     if (state !== 'dead') return;
     show('dead');
     countUp($('dWaves'), cleared, 350); countUp($('dKills'), run.kills, 450); countUp($('dHeads'), run.heads, 550); countUp($('dCoins'), run.coins, 650, '+');
-  }, 900);
+  }, delay);
+}
+// ------------------------------------------------------------------ second chance
+// the offer: a rewarded ad (only when one can play) or coins, and Give up, all the same size; the game waits
+function showRevive(o) {
+  state = 'revive'; reviveBusy = false; toastT = 0; $('toast').classList.remove('show'); // nothing over the card
+  $('revCost').textContent = o.cost;
+  $('btnRevAd').classList.toggle('hidden', !o.ad);
+  $('btnRevCoins').disabled = !o.coins;
+  $('revMsg').textContent = o.coins ? '' : `You need ${o.cost} coins to revive without an ad.`;
+  reviveButtons(true);
+  show('revive');
+}
+function reviveButtons(on) { for (const id of ['btnRevAd', 'btnRevNo']) $(id).disabled = !on; $('btnRevCoins').disabled = !on || save.coins < +$('revCost').textContent; }
+async function reviveAd() {
+  if (reviveBusy || state !== 'revive') return;
+  reviveBusy = true; reviveButtons(false); $('revMsg').textContent = 'Loading the ad...';
+  // the game is already still behind the card; the sound goes quiet only while the ad plays
+  const ok = await Platform.ad('rewarded', () => sfx.suspend(true), () => sfx.suspend(false));
+  reviveBusy = false;
+  if (state !== 'revive') return;
+  if (ok) { doRevive(); return; } // no reward unless the ad played to the end
+  $('btnRevAd').classList.add('hidden'); reviveButtons(true);
+  $('revMsg').textContent = save.coins >= +$('revCost').textContent ? 'No ad is available right now. You can still revive with coins.' : 'No ad is available right now. Try again in a later run.';
+}
+function reviveCoins() {
+  if (reviveBusy || state !== 'revive') return;
+  const cost = +$('revCost').textContent; if (save.coins < cost) { sfx.deny(); return; }
+  save.coins -= cost; refreshCoins(); Platform.save(save); doRevive();
+}
+function reviveDecline() { if (reviveBusy || state !== 'revive') return; finishRun(0); }
+// back up: half health, a few seconds where nothing hurts, and everything close is thrown back
+function doRevive() {
+  run.revived = true;
+  player.revive(REVIVE.hp, REVIVE.shield);
+  const p = player.pos;
+  fx.burst(new THREE.Vector3(p.x, p.y + 1, p.z), 30, 0x9ad8ff, { speed: 8, life: 0.5, size: 0.14, up: 0.6 });
+  for (const z of zombies) {
+    if (!z.alive || z.rise > 0) continue;
+    const dx = z.pos.x - p.x, dz = z.pos.z - p.z, d = Math.hypot(dx, dz);
+    if (d < REVIVE.push && d > 1e-3) { z.knock.x += (dx / d) * REVIVE.knock * z.T.knock; z.knock.z += (dz / d) * REVIVE.knock * z.T.knock; z.stagT = Math.max(z.stagT, 0.8); z.swing = 0; }
+  }
+  sfx.heal(); haptics.fire('blast');
+  state = 'play'; show(null); lockPointer(); last = performance.now();
+  Platform.gameplayStart();
+  toast('Back on your feet. That was your second chance', 2.4);
 }
 function goHome() { Platform.gameplayStop(); Platform.save(save); showTitle(); } // coins from kills are already in the save: keep them
 
@@ -831,6 +891,18 @@ function extras(dt) {
   } else dayNight.torchK = torchOn ? 1 : 0;
   if (objective.cur && !objective.cur.done && objective.update(dt, player, !!keys.KeyE, time) === 'done') objectiveDone();
 }
+// one-time tips, each when it is useful (src/tips.js)
+function tipsFrame(dt) {
+  tips.update(dt);
+  if (DEMO || !save.tipsOn || tips.cool > 0 || player.hp <= 0) return;
+  const t = !!touch, busy = toastT > 0.2, say = (text, d) => toast(text, d);
+  if (run.phase === 'fight' && save.kills === 0 && run.kills === 0 && tips.show('shoot', t, say, busy)) return;
+  let near = Infinity, crowd = 0;
+  for (const z of zombies) { if (!z.alive || z.rise > 0) continue; const d = Math.hypot(z.pos.x - player.pos.x, z.pos.z - player.pos.z); if (d < near) near = d; if (d < 10) crowd++; }
+  if (near < 2.4 && meleeCool <= 0 && tips.show('knife', t, say, busy)) return;
+  if (player.hp < player.maxHp * 0.6 && tips.show('roll', t, say, busy)) return;
+  if (crowd >= 5 && run.grenades > 0) tips.show('grenade', t, say, busy);
+}
 function objectiveDone() {
   const O = objective.cur, c = Math.round(O.reward * stats.coinMul * run.rules.coinMul);
   save.coins += c; run.coins += c;
@@ -997,7 +1069,7 @@ function loop(now) {
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
   time += dt;
   adaptRes(Math.min(0.5, raw)); // the real frame time (dt is capped for the game)
-  if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead') vm.render(renderer); return; } // debug: hold this moment
+  if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive') vm.render(renderer); return; } // debug: hold this moment
   if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1; for (let i = 0; i < n; i++) update(dt); }
   else if (state === 'title') titleCam(dt);
   if (zwarm && !zwarm.compiled && (state !== 'play' || (run.phase === 'break' && (loop.wf = (loop.wf || 0) + 1) % 3 === 0))) { if (zwarm.step() === 0) { zwarm.compiled = true; zwarm.compile(renderer, scene, camera); } } // zombie looks built ahead, one per frame (also between waves, every 3rd frame, if Play came first)
@@ -1015,7 +1087,7 @@ function loop(now) {
   if (fx) fx.update(dt);
   cullVeg(dt, camera.position);
   renderer.render(scene, camera);
-  if (player && player.view === 'first' && state !== 'title' && state !== 'dead') vm.render(renderer); // hands and gun on top (not once killed: the view falls to the ground)
+  if (player && player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive') vm.render(renderer); // hands and gun on top (not once killed: the view falls to the ground)
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').classList.remove('show'); }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
   if (!DEBUG && !save.perf && $('fps').textContent) $('fps').textContent = '';
@@ -1029,7 +1101,7 @@ function audioFrame(dt, indoor) {
   const E = _ear, inRun = state !== 'title' && state !== 'loading';
   E.m = camera.matrixWorld.elements;
   if (inRun) { E.x = player.pos.x; E.y = player.pos.y + 1.6; E.z = player.pos.z; } else { E.x = camera.position.x; E.y = camera.position.y; E.z = camera.position.z; }
-  E.mood = !inRun ? 'title' : state === 'dead' ? 'dead' : zombies.some((z) => z.T.boss && z.alive) ? 'boss' : run.phase === 'fight' ? 'wave' : 'calm';
+  E.mood = !inRun ? 'title' : state === 'dead' || state === 'revive' ? 'dead' : zombies.some((z) => z.T.boss && z.alive) ? 'boss' : run.phase === 'fight' ? 'wave' : 'calm';
   E.near = nearZ; E.night = dayNight ? dayNight.k : 0; E.indoor = indoor;
   E.lowHp = state === 'play' && player.hp > 0 && player.hp < 0.3 * Math.round(100 * run.rules.playerHp);
   sfx.update(dt, E);
@@ -1099,7 +1171,7 @@ function update(dt) {
   const inp = { mx: (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), mz: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), sprint: !!(keys.ShiftLeft || keys.ShiftRight), jump: !!keys.Space };
   if (touch && touch.enabled && state === 'play') touchInput(inp);
   lastInp = inp;
-  if (state === 'play') extras(dt);
+  if (state === 'play') { extras(dt); tipsFrame(dt); }
   player.aiming = aiming && state === 'play'; // the avatar shoulders the gun (looks only)
   if (state === 'play') {
     if (DEMO) demoBot(inp);
@@ -1298,6 +1370,7 @@ function bindInput() {
   click('btnResume', resumeGame);
   click('btnQuit', goHome);
   click('btnRetry', () => startRun(run.rules.mode));
+  click('btnRevAd', reviveAd); click('btnRevCoins', reviveCoins); click('btnRevNo', reviveDecline);
   click('btnHome', goHome);
   click('btnDeadShop', () => { goHome(); openPanel('armory'); });
   $('mapWrap').addEventListener('click', closeMap);

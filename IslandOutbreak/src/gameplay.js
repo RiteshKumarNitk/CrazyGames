@@ -243,3 +243,16 @@ export class Objective {
   get progress() { return this.cur ? Math.min(1, this.cur.t / OBJECTIVE[this.cur.kind].hold) : 0; }
   clear() { if (this.cur) { this.scene.remove(this.cur.mesh); this.cur.mesh.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.cur = null; } }
 }
+
+// ------------------------------------------------------------------ second chance (revive)
+// Once per run, from wave 3 on, never in the daily challenge (the same run for everyone): get back up with half
+// health and a moment of cover, by watching a rewarded ad or for coins (the ad is never the only way).
+export const REVIVE = { from: 3, hp: 0.5, shield: 3, push: 6, knock: 9 };
+export const reviveCost = (wave) => 60 + 15 * Math.max(1, wave);
+// what the offer can show: { ad, coins, cost }, or null when there is no offer at all
+export function reviveOffer({ wave, mode, revived, coins, adReady }) {
+  if (revived || mode === 'daily' || wave < REVIVE.from) return null;
+  const cost = reviveCost(wave), canPay = coins >= cost;
+  if (!adReady && !canPay) return null;
+  return { ad: !!adReady, coins: canPay, cost };
+}

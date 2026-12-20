@@ -110,7 +110,8 @@ npm test                    # runs the real game modules without drawing: ground
                             # the zombie rig pool and warm-up, far-tree stand-ins, the trail grid; difficulty,
                             # classes, flashlight battery, knife reach, the roll, cover rays, barricades (solid,
                             # nav detour, breaking), flare lure, the objective schedule, haptics; crawlers,
-                            # lost arms, the 12 zombie looks, mission outfits, gun skins and the emotes
+                            # lost arms, the 12 zombie looks, mission outfits, gun skins and the emotes;
+                            # the second-chance rules and revive, and the one-time tips
 ```
 Debug links: `?debug=1` shows fps, zombie count and draw calls. `?debug=1&demo=1` lets a bot play.
 Add `&prewarm=20` to fast-forward 20 seconds of play before the first frame, `&sim=4` to run 4 updates
@@ -129,7 +130,8 @@ picks the camera (first person is the default; Settings > Camera changes it). Se
 blood into dust. With `?debug=1`, `window.__dbg` can place zombies (`spawn('brute', 6)`), hit them (`hit(z, 50, true)`),
 stop the waves (`calm()`), step time by hand (`step(10)`) and hold a frame (`frozen = true`). For the
 gameplay extras: `melee()`, `roll()`, `build()`, `flare()`, `torch()`, `objDone()`, `gp()` (barricades,
-flares, objective, haptics), `blobs()` and `sfx()`. `&cls=medic` (or `engineer`, `scout`) starts a run as that class.
+flares, objective, haptics), `blobs()`, `sfx()`, `tips()`, `state`, `kill()` (dies now) and
+`revive.ad()`, `revive.coins()`, `revive.no()` (the second-chance card). `&cls=medic` (or `engineer`, `scout`) starts a run as that class.
 For the environment: `&weather=storm` (or `clear`, `mist`, `fog`, `rain`, `dust`) holds one weather for a
 run, `&gfx=high` (or `low`, `medium`) overrides the graphics setting, and `window.__dbg` has
 `weather('fog')`, `tod(0.5)` (time of day: 0 day, 0.5 sunset, 1 night), `cam([x, y, z], [x, y, z])` for a
@@ -323,6 +325,19 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
 ## Gameplay and character extras (`src/gameplay.js`, `src/haptics.js`)
 Everything that changes the balance is a setting, and the defaults keep the game as it was: Difficulty
 Normal, Class None, Cover off, Flashlight battery off. Old saves load with these defaults.
+- **Class and difficulty on the main page**: two rows under the modes (Class: None, Medic, Engineer, Scout;
+  Difficulty: Easy, Normal, Hard) set the next run without an extra screen; Play and Enter work as before. They
+  are the same saved choices as in Settings. In Daily, Difficulty is locked to Normal.
+- **Tips** (`src/tips.js`): short hints during play, each shown once per save and never two within 12 s or over
+  another message: shooting (first run), the knife (a zombie at arm's length), the roll (below 60% health) and
+  grenades (5 zombies within 10 m). After a run without a class, the results suggest one (once).
+  Settings > Tips turns them off.
+- **Second chance** (`REVIVE` in `src/gameplay.js`): once per run, from wave 3, not in the daily challenge.
+  On death a card offers: watch a rewarded ad (only shown when the CrazyGames SDK can play one), pay coins
+  (60 + 15 x wave), or give up. All three buttons are the same size and style. The game waits behind the card,
+  the sound is suspended while the ad plays, and nothing is given unless the ad finishes (`adFinished`); if no ad
+  comes, the ad button goes and the coin choice stays. Revived: half health, 3 s where nothing hurts, and the
+  zombies within 6 m are thrown back. Inside the iOS and Android apps there is no SDK, so only coins are offered.
 - **Difficulty** (Settings): Easy (zombie health x0.75, damage x0.7, speed x0.92, coins x0.8), Normal, Hard
   (x1.3, x1.3, x1.08, coins x1.35). The daily challenge always runs at Normal.
 - **Classes** (Settings): Medic (medkits heal 50 more, slow healing after 4 s without a hit), Engineer
@@ -377,6 +392,6 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the CrazyGames SDK wrapper copied from Island Rush (own save key).
 - `src/gameplay.js` difficulty, classes, aim help, knife, flashlight battery, barricades, flares and wave
-  objectives. `src/haptics.js` vibration.
+  objectives, second chance. `src/haptics.js` vibration. `src/tips.js` one-time tips.
 - `src/touch.js` phone controls. `src/collision.js` solid shapes. `src/nav.js` zombie flow field. `src/arena.js` the play area checks.
 - `ios/` the Capacitor iOS project, `android/` the Android one. `tools/app-art.html` draws the app icon and launch screen.
