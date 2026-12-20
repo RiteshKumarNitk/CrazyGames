@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { Track, ISLAND1, CAMP } from '../src/island/track.js';
 import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
-import { Zombie, findSpawn, TYPES, Acid, ZOMBIE_MODS } from '../src/zombies.js';
+import { Zombie, findSpawn, spawnOk, SPAWN_GAP, TYPES, Acid, ZOMBIE_MODS } from '../src/zombies.js';
 import { buildZombieRig, KINDS, VARIANTS } from '../src/zombieModel.js';
 import { waveSpec, isNight, isBoss, INTRO } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
@@ -31,6 +31,12 @@ import * as KIT from '../src/env/kit.js';
 import { buildProps } from '../src/env/props.js';
 import { DayNight } from '../src/daynight.js';
 import { rng } from '../src/island/util.js';
+import { Colliders, TREE_R, BAND } from '../src/collision.js';
+import { NavField } from '../src/nav.js';
+import { buildArena, ARENA_RULES } from '../src/arena.js';
+import { buildVegetation } from '../src/island/world.js';
+import { makeMaterials } from '../src/island/util.js';
+import { stickVector, lookScale, TouchControls, LAYOUT_DEFAULTS } from '../src/touch.js';
 
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };
@@ -488,7 +494,7 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   trackMission(sv, 'kill', { type: 'walker', head: false });
   check(sv.missions[0].n === 1 && sv.missions[1].n === 0, 'a body kill counts for "defeat" but not "headshots"');
   let done = trackMission(sv, 'kill', { type: 'walker', head: true }); done = done.concat(trackMission(sv, 'kill', { type: 'walker', head: true }));
-  check(done.length === 1 && done[0].id === 'head' && sv.coins === 120 && sv.missions.length === 3 && !sv.missions.some((m) => m.id === 'head') && sv.mLevel.head === 1, 'a finished mission pays, levels up and is replaced');
+  check(done.length === 1 && done[0].id === 'head' && sv.coins === 120 && sv.missions.length === 3 && sv.missions[2].n === 0 && sv.missions[2] !== done[0] && sv.mLevel.head === 1, 'a finished mission pays, levels up and is replaced (by a fresh one, which may be the same kind one level up)');
   trackMission(sv, 'wave', { value: 3 }); trackMission(sv, 'wave', { value: 2 });
   check(sv.missions.find((m) => m.id === 'wave').n === 3, 'the wave mission keeps the best wave, not a sum');
   const again = { coins: 0, mLevel: { kill: 1 }, missions: [] }; initCamp(again); initMissions(again);
@@ -654,6 +660,146 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
     const flying = E.tracers.filter((m) => m.visible).length; for (let i = 0; i < 30; i++) E.update(1 / 60);
     check(scene.children.length === n0 && flying > 0 && E.tracers.every((m) => !m.visible) && E.holes.count <= 32 && hits.length === 40, `tracers fly and vanish, holes and impacts come from fixed pools (${flying} tracers in flight, ${hits.length} impact sounds for 120 bullets)`);
     E.clear(); }
+}
+
+// ---------------------------------------------------------------- collision: trunks, props, water (src/collision.js)
+{
+  const C = new Colliders({ x0: -100, x1: 100, z0: -100, z1: 100 });
+  C.addCircle(0, 0, 0.5, 'tree'); const bid = C.addBox(10, 0, 2, 0.5, Math.PI / 4, 'prop');
+  const p = { x: 0.3, z: 0.1 }; C.resolve(p, 0.35);
+  check(Math.abs(Math.hypot(p.x, p.z) - 0.85) < 1e-3, 'a body walking into a trunk stops at its bark and keeps its side');
+  // a turned box: points along its long axis are inside, across it only within its thickness
+  const along = { x: 10 + Math.cos(Math.PI / 4) * 1.8, z: -Math.sin(Math.PI / 4) * 1.8 }, across = { x: 10 + Math.sin(Math.PI / 4) * 1.2, z: Math.cos(Math.PI / 4) * 1.2 };
+  check(C.blocked(along.x, along.z, 0.1) && !C.blocked(across.x, across.z, 0.3) && bid >= 0, 'turned boxes block along their length and not beyond their thickness');
+  const q = { ...along }; C.resolve(q, 0.35); check(!C.blocked(q.x, q.z, 0.34), 'a body inside a box is pushed out of it in one step');
+  // two trunks with a gap a body cannot fit through: it settles in the notch without shaking
+  const T2 = new Colliders({ x0: -20, x1: 20, z0: -20, z1: 20 }); T2.addCircle(-0.8, 0, 0.5); T2.addCircle(0.8, 0, 0.5);
+  const b = { x: 0, z: -2 }, path = [];
+  for (let i = 0; i < 120; i++) { b.z += 0.05; T2.resolve(b, 0.35); path.push(b.z); }
+  const shake = path.slice(60).reduce((m, z, i, a) => Math.max(m, i ? Math.abs(z - a[i - 1]) : 0), 0);
+  check(b.z < 0 && shake < 1e-6 && !T2.blocked(b.x, b.z, 0.3), `a gap too narrow stops the body in front of it without jitter (${(0.6).toFixed(1)} m gap, 0.7 m body)`);
+  const W2 = new Colliders({ x0: -20, x1: 20, z0: -20, z1: 20 }); W2.addCircle(-1, 0, 0.3); W2.addCircle(1, 0, 0.3);
+  const w = { x: 0, z: -2 }; for (let i = 0; i < 120; i++) { w.z += 0.05; W2.resolve(w, 0.35); }
+  check(w.z > 3.5, 'a 1.4 m gap between two trees is wide enough to walk through');
+  check(T2.segBlocked({ x: 0, z: -3 }, { x: 0, z: 3 }, 0.35) && !T2.segBlocked({ x: 3, z: -3 }, { x: 3, z: 3 }, 0.35), 'segBlocked sees the trunks across a path and nothing beside them');
+  const fr = T2.free(0.8, 0, 0.4); check(fr && !T2.blocked(fr.x, fr.z, 0.4) && Math.hypot(fr.x - 0.8, fr.z) < 1.6, 'free() finds the nearest open spot next to a solid');
+  // shapes from a built piece: walls and posts are solid; a roof, a lamp head and litter are not; a barrel is round
+  const A = new Colliders({ x0: -50, x1: 50, z0: -50, z1: 50 }), bx = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  const n = A.addPiece([bx(4, 2.4, 0.15, 0, 1.2, 0), bx(4.4, 0.2, 3, 0, 2.6, 0), bx(0.1, 0.1, 0.1, 1, 0.05, 1), new THREE.CylinderGeometry(0.3, 0.3, 0.9, 8).translate(0, 0.45, 2), bx(0.12, 3.5, 0.12, -3, 1.75, 0), bx(0.6, 0.3, 0.6, -3, 3.6, 0)], 20, 20, Math.PI / 2);
+  check(n === 3 && A.count.box === 2 && A.count.circle === 1, `a piece gives a wall, a lamp post and a round barrel; the roof, the lamp head and litter are not solid (${A.count.box} boxes, ${A.count.circle} circles)`);
+  check(A.blocked(20, 18.2, 0.2) && !A.blocked(21.5, 20, 0.2) && A.blocked(22, 20, 0.1), 'the piece\'s shapes turn with it (a wall along x becomes a wall along z)');
+  check(BAND[0] > 0.2 && BAND[1] < 1.9 && TREE_R.kapok > TREE_R.palm && Object.keys(TREE_R).length === 10, 'only the body band (knees to head) is solid; every tree type has a trunk size');
+  // the real island: a forest walk, a vehicle and the shore
+  const gS = new Ground(track); gS.solids = new Colliders(gS.B);
+  const ox = CAMP.x + 6, oz = CAMP.z + 6; gS.solids.addCircle(ox + 0.3, oz + 3, 0.6, 'tree'); gS.solids.addBox(ox + 6, oz + 3, 2.2, 1, 0, 'car');
+  const P = new Player(scene, gS); P.spawn(ox, oz, 0);
+  for (let i = 0; i < 120; i++) P.update(dt, { mx: 0, mz: 1 });
+  check(!gS.solids.blocked(P.pos.x, P.pos.z, 0.34) && P.pos.z > oz + 5, `the player walking into a trunk slides round it and carries on (${(P.pos.z - oz).toFixed(1)} m forward)`);
+  P.spawn(ox + 6, oz - 2, 0); let inCar = 0; for (let i = 0; i < 120; i++) { P.update(dt, { mx: 0, mz: 1, sprint: true }); if (gS.solids.blocked(P.pos.x, P.pos.z, 0.34)) inCar++; }
+  check(inCar === 0 && P.pos.z < oz + 3, 'sprinting at a car stops at its side');
+  // the shore: whatever way you walk you stop in shallow water, never under it and never off the island
+  let worst = 0, off = 0; const B = gS.B;
+  for (let k = 0; k < 16; k++) { P.spawn(CAMP.x, CAMP.z, (k / 16) * Math.PI * 2); for (let i = 0; i < 60 * 40; i++) { P.update(1 / 30, { mx: 0, mz: 1, sprint: true }); worst = Math.max(worst, gS.depth(P.pos.x, P.pos.z)); if (!gS.inside(P.pos.x, P.pos.z, 0)) off++; } }
+  check(worst < DEEP_DEPTH && off === 0, `walking out to sea in 16 directions stops in the shallows (deepest ${worst.toFixed(2)} m, chest height is about 1.3 m) and never leaves the island`);
+  // zombies: one chasing the player round a truck reaches him, never inside the truck
+  const zp = new Player(scene, gS); zp.spawn(ox + 6, oz + 8, 0); const zz = new Zombie('walker', scene); zz.place(ox + 6, oz - 3, gS); zz.rise = 0; zz.speedMul = 1;
+  let zin = 0, best = 1e9; for (let i = 0; i < 60 * 25; i++) { zp.update(dt, { mx: 0, mz: 0 }); zz.update(dt, zp, [zz], gS, () => {}, null, null, null); if (gS.solids.blocked(zz.pos.x, zz.pos.z, 0.3)) zin++; best = Math.min(best, zz.pos.distanceTo(zp.pos)); }
+  check(zin === 0 && best < 2, `a zombie walks round a truck to the player, never through it (closest ${best.toFixed(1)} m)`);
+}
+
+// ---------------------------------------------------------------- zombie paths, spawns and the arena on the real island (with its forest)
+{
+  makeMaterials();
+  const gN = new Ground(track); gN.solids = new Colliders(gN.B); gN.setHouses(houses);
+  const tv = Date.now();
+  buildVegetation(track, new THREE.Scene(), { block: (x, z) => houses.blocks(x, z), onTree: (x, z, n, s) => gN.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
+  gN.nav = new NavField(gN, houses);
+  const H0 = houses.list[0], home = H0.doorPoint('out', 2.4);
+  const A = buildArena(gN, houses, home);
+  console.log(`     forest ${gN.solids.count.circle} trunks in ${Date.now() - tv} ms; arena ${JSON.stringify(A.report)}`);
+  check(A.problems.length === 0, `the arena round the safehouse passes its checks (open ${(A.report.open * 100).toFixed(0)}%, ${A.report.approaches}/8 approach directions, ${A.report.cover} cover, ${A.report.spawns} spawn points)${A.problems.length ? ': ' + A.problems.join('; ') : ''}`);
+  check(A.spawns.every((p) => spawnOk(gN, p.x, p.z, houses) && gN.nav.cost(p.x, p.z) > 0), 'every arena spawn point is dry, free and has a walkable way to the door');
+  // the flow field: cheap to rebuild, and following it from any spawn point reaches the door
+  let tb = Date.now(); for (let i = 0; i < 8; i++) gN.nav.setGoal(home.x + (i % 2) * 2, home.z, true); const buildMs = (Date.now() - tb) / 8;
+  gN.nav.setGoal(home.x, home.z, true);
+  let reached = 0; const fl = { x: 0, z: 0 };
+  for (const p of A.spawns) {
+    const b = { x: p.x, z: p.z };
+    for (let i = 0; i < 1200 && Math.hypot(b.x - home.x, b.z - home.z) > 1.5; i++) { const f = gN.nav.dir(b.x, b.z, fl); if (!f) break; b.x += f.x * 0.1; b.z += f.z * 0.1; gN.solids.resolve(b, 0.33); }
+    if (Math.hypot(b.x - home.x, b.z - home.z) <= 1.6) reached++;
+  }
+  check(reached === A.spawns.length && buildMs < 60, `following the flow field from all ${A.spawns.length} spawn points reaches the door round the trees (one rebuild ${buildMs.toFixed(1)} ms, ${gN.nav.cellsTested} cells tested)`);
+  // spawns anywhere on the island: always found, never in a trunk, the water, a house or on another zombie
+  const P = new Player(scene, gN); P.maxHp = P.hp = 1e9; const cam = new THREE.Vector3(0, 0, 1); const rr = rng(5); let bad = 0, none = 0; const tiers = {}; const others = [];
+  for (let k = 0; k < 160; k++) {
+    let x, z; do { x = gN.B.x0 + rr() * (gN.B.x1 - gN.B.x0); z = gN.B.z0 + rr() * (gN.B.z1 - gN.B.z0); } while (!gN.dry(x, z) || houses.blocks(x, z, 1));
+    P.spawn(x, z, rr() * 6.28); if (k % 10 === 0) { others.length = 0; gN.nav.setGoal(x, z, true); }
+    const at = findSpawn(gN, P, cam, 30, 58, houses, others, A.spawns);
+    if (!at) { none++; continue; } tiers[at.tier] = (tiers[at.tier] || 0) + 1;
+    if (!gN.dry(at.x, at.z) || gN.solids.blocked(at.x, at.z, 0.6) || houses.near(at.x, at.z, 3.9) || others.some((o) => Math.hypot(o.pos.x - at.x, o.pos.z - at.z) < SPAWN_GAP - 1e-6)) bad++;
+    others.push({ alive: true, pos: { x: at.x, z: at.z } });
+  }
+  check(bad === 0 && none === 0, `160 spawns all over the island: every one found and valid (tiers ${JSON.stringify(tiers)})`);
+  // a full wave at the safehouse: the number spawned matches the wave, the horde walks round the trees to the player
+  P.spawn(home.x, home.z, 0); gN.nav.setGoal(home.x, home.z, true);
+  const W = waveSpec(12, rng(12)), queue = W.queue.slice(), Z = []; let gaps = 0;
+  ZOMBIE_MODS.speed = 1;
+  for (let t = 0; t < 40 * 30 && queue.length; t++) { const at = findSpawn(gN, P, cam, 30, 58, houses, Z, A.spawns); if (at) { const z = new Zombie(queue[0], scene); z.place(at.x, at.z, gN); Z.push(z); queue.shift(); } else gaps++; }
+  check(Z.length === W.queue.length && !queue.length, `a wave of ${W.queue.length} spawns exactly ${Z.length} zombies (none lost, ${gaps} retries)`);
+  let inside = 0, wet = 0, near = 0, relocated = 0; const dt2 = 1 / 30;
+  for (let i = 0; i < 50 * 30; i++) {
+    if (i % 8 === 0) gN.nav.setGoal(P.pos.x, P.pos.z);
+    P.update(dt2, { mx: 0, mz: 0 });
+    for (const z of Z) {
+      if (!z.alive) continue; z.update(dt2, P, Z, gN, () => {}, houses, null, null);
+      if (z.lost) { const at = findSpawn(gN, P, cam, 30, 58, houses, Z, A.spawns); if (at) { z.relocate(at.x, at.z, gN); relocated++; } }
+      if (z.rise === 0 && gN.solids.blocked(z.pos.x, z.pos.z, 0.25)) inside++;
+      if (gN.depth(z.pos.x, z.pos.z) > DEEP_DEPTH) wet++;
+    }
+  }
+  for (const z of Z) if (z.alive && z.pos.distanceTo(P.pos) < 10) near++; else if (z.alive && !z.T.ranged && process.env.NAVDBG) console.log("far", z.type, z.pos.distanceTo(P.pos).toFixed(1), "via", z.viaField, "still", (z.stillT||0).toFixed(1), "cost", gN.nav.cost(z.pos.x, z.pos.z), "pos", z.pos.x.toFixed(1), z.pos.z.toFixed(1), "home", home.x.toFixed(1), home.z.toFixed(1));
+  const spitters = Z.filter((z) => z.T.ranged).length, bloaters = Z.filter((z) => !z.alive).length;
+  check(inside === 0 && wet === 0 && near + spitters + bloaters >= Z.length - 1, `the horde reaches the player round trunks and props (${near} of ${Z.length} within 10 m (the crowd packs round him) after 50 s, ${spitters} spitters keep their range, ${bloaters} burst, ${relocated} relocated); none inside a solid or in deep water`);
+  for (const z of Z) z.dispose && z.dispose();
+  // fallbacks: with the whole ring round the player walled off, the arena's spawn points are used; with no
+  // spawn points either, nothing is returned and the wave keeps that zombie queued (it is never dropped)
+  { const gB = new Ground(track); gB.solids = new Colliders(gB.B); gB.setHouses(houses); const c = A.spawns[0]; const P2 = new Player(scene, gB);
+    P2.spawn(home.x, home.z, 0); gB.solids.addCircle(home.x, home.z, 58 * 1.3 + 1, 'wall'); // covers both rings
+    let far = null; for (let k = 0; k < 360 && !far; k++) { const a = k * 0.0175, x = home.x + Math.sin(a) * 82, z = home.z + Math.cos(a) * 82; if (spawnOk(gB, x, z, houses)) far = { x, z }; }
+    const t3 = findSpawn(gB, P2, cam, 30, 58, houses, null, [far]), t0 = findSpawn(gB, P2, cam, 30, 58, houses, null, []);
+    check(far && t3 && t3.tier === 3 && t3.x === far.x && t0 === null, `a walled-off ring falls back to the arena's spawn points (tier ${t3 && t3.tier}); with none left it waits instead of placing a zombie badly`); }
+}
+
+// ---------------------------------------------------------------- phone controls (src/touch.js, no browser needed)
+{
+  const z = stickVector(5, 5, 64), full = stickVector(0, -200, 64), half = stickVector(40, 0, 64);
+  check(z.mag === 0 && Math.abs(full.y - 1) < 1e-9 && full.x === 0 && half.x > 0 && half.x < 1 && half.y === 0, `stick: a dead zone in the middle, full speed at the rim, up is forward (half push right: ${half.x.toFixed(2)})`);
+  check(lookScale(1, 'third') > lookScale(1, 'first') && Math.abs(lookScale(2, 'first') - 2 * lookScale(1, 'first')) < 1e-12 && lookScale(1, 'first', 0.5) < lookScale(1, 'first'), 'look: the sensitivity setting scales the turn, third person turns a little faster, aiming turns slower');
+  // a fake page: buttons on the right, the stick on the left; three fingers at once
+  const W = 800, H = 400, mk = (t) => ({ dataset: { t }, classList: { add() {}, remove() {}, toggle() {} }, style: { setProperty() {} }, closest() { return this; } });
+  const btns = ['fire', 'aim', 'reload', 'jump', 'nade', 'swap', 'sprint', 'use', 'lock', 'pause'].map(mk), L = {};
+  const base = { ...mk(''), firstChild: { style: {} }, getBoundingClientRect: () => ({ left: 30, top: 250, width: 128, height: 128 }) };
+  const root = { style: { setProperty() {} }, classList: { toggle() {} }, set innerHTML(v) {}, querySelector: () => base, querySelectorAll: () => btns, addEventListener: (k, fn) => { L[k] = fn; } };
+  globalThis.window = { innerWidth: W, innerHeight: H };
+  globalThis.document = { elementFromPoint: (x, y) => (x > 700 && y > 300 ? btns[0] : x > 700 && y < 60 ? btns[9] : { closest: () => null }) };
+  const taps = []; const T = new TouchControls(root, {}, (n, d) => taps.push(n + (d ? '+' : '-')));
+  const ev = (list) => ({ preventDefault() {}, changedTouches: list.map(([identifier, clientX, clientY]) => ({ identifier, clientX, clientY })) });
+  L.touchstart(ev([[1, 94, 314]])); check(T.move.mag === 0 && T.fingers.size === 0, 'phone controls ignore touches before a run starts');
+  T.setEnabled(true); T.setLayout({});
+  L.touchstart(ev([[1, 94, 314]])); L.touchmove(ev([[1, 94, 250]]));             // finger 1: the stick, pushed up
+  L.touchstart(ev([[2, 500, 150]])); L.touchmove(ev([[2, 530, 140]]));            // finger 2: look
+  L.touchstart(ev([[3, 750, 350]]));                                              // finger 3: fire
+  const [lx, ly] = T.takeLook();
+  check(T.move.y > 0.8 && lx === 30 && ly === -10 && T.held.fire && taps.includes('fire+'), `three fingers at once: walk (${T.move.y.toFixed(2)}), look (${lx},${ly} px) and fire`);
+  L.touchmove(ev([[3, 760, 340]])); const [fx] = T.takeLook();
+  L.touchend(ev([[3, 760, 340]])); L.touchend(ev([[1, 94, 250]]));
+  check(fx === 10 && !T.held.fire && taps.includes('fire-') && T.move.mag === 0 && T.fingers.size === 1, 'dragging on Fire aims; lifting a finger lets go of only its own control');
+  L.touchstart(ev([[4, 750, 30]])); L.touchmove(ev([[4, 700, 60]]));
+  check(T.takeLook()[0] === 0 && taps.includes('pause+'), 'pressing a button never turns the camera');
+  T.setEnabled(false); check(T.fingers.size === 0 && T.move.mag === 0 && !T.held.fire, 'stopping the run lets go of every finger');
+  T.setLayout({ left: true }); T.setEnabled(true); L.touchstart(ev([[5, 94, 314]])); check(!T.stick && T.looks.has(5), 'left-handed layout moves the stick to the right side');
+  check(LAYOUT_DEFAULTS.size === 1 && LAYOUT_DEFAULTS.left === false && LAYOUT_DEFAULTS.floating === false, 'phone layout defaults: normal size, stick on the left, fixed in place');
+  delete globalThis.window; delete globalThis.document;
 }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

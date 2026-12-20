@@ -1,0 +1,149 @@
+// Solid things on the island that are not houses: tree trunks, rocks, vehicles, checkpoints, sandbags, fences,
+// tents, crates, ruins. Collision shapes live apart from the meshes: circles (trunks, barrels, boulders) and boxes
+// turned about the vertical axis (everything else), kept in a uniform grid so a lookup only reads the few cells
+// around a point. Leaves, roofs, lamp heads and small litter are never solid.
+//
+// The player and the zombies call resolve() after they move: it pushes a circle (the body) out of every shape
+// it overlaps, a few passes so a body in a corner between two shapes settles instead of shaking. blocked() and
+// segBlocked() answer "is there room here?" and "is the way clear?" for spawning and navigation.
+
+const CELL = 4;
+// trunk radius at body height (1 m), per tree type, before the tree's own scale; kapok has buttress roots
+export const TREE_R = { kapok: 0.85, kapok2: 0.85, round: 0.32, round2: 0.32, palm: 0.3, palm2: 0.3, pine: 0.3, banana: 0.22, dead: 0.3, acacia: 0.27 };
+// the band a body fills (above its feet): parts entirely below or above it are never solid
+export const BAND = [0.35, 1.7];
+
+export class Colliders {
+  // B: { x0, x1, z0, z1 } the area that can hold shapes
+  constructor(B) {
+    this.B = B; this.nx = Math.ceil((B.x1 - B.x0) / CELL) + 1; this.nz = Math.ceil((B.z1 - B.z0) / CELL) + 1;
+    this.cells = new Map(); // cell index -> shape ids
+    // shapes: kind 0 circle (x, z, r), kind 1 box (x, z centre, hx, hz half sizes, c, s rotation); tag for tests
+    this.S = []; this.count = { circle: 0, box: 0 };
+    this._q = []; this._stamp = 0; this._seen = new Uint32Array(64);
+  }
+  _key(ix, iz) { return iz * this.nx + ix; }
+  _ix(x) { return Math.max(0, Math.min(this.nx - 1, Math.floor((x - this.B.x0) / CELL))); }
+  _iz(z) { return Math.max(0, Math.min(this.nz - 1, Math.floor((z - this.B.z0) / CELL))); }
+  _insert(id, x0, z0, x1, z1) {
+    for (let iz = this._iz(z0); iz <= this._iz(z1); iz++) for (let ix = this._ix(x0); ix <= this._ix(x1); ix++) {
+      const k = this._key(ix, iz); let a = this.cells.get(k); if (!a) this.cells.set(k, (a = [])); a.push(id);
+    }
+    if (this._seen.length < this.S.length) { const n = new Uint32Array(this.S.length * 2); n.set(this._seen); this._seen = n; }
+  }
+  addCircle(x, z, r, tag = '') {
+    if (!(r > 0.05)) return -1;
+    const id = this.S.length; this.S.push({ k: 0, x, z, r, tag }); this.count.circle++;
+    this._insert(id, x - r, z - r, x + r, z + r); return id;
+  }
+  // a box of half sizes hx (along its own x) and hz, turned rot about the vertical axis (three.js rotation.y)
+  addBox(x, z, hx, hz, rot = 0, tag = '') {
+    if (!(hx > 0.02 && hz > 0.02)) return -1;
+    const c = Math.cos(rot), s = Math.sin(rot), id = this.S.length;
+    this.S.push({ k: 1, x, z, hx, hz, c, s, tag }); this.count.box++;
+    const ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
+    this._insert(id, x - ex, z - ez, x + ex, z + ez); return id;
+  }
+  // the shapes whose cells touch the square around (x, z), each once
+  near(x, z, r) {
+    const q = this._q; q.length = 0;
+    const st = ++this._stamp, seen = this._seen;
+    for (let iz = this._iz(z - r); iz <= this._iz(z + r); iz++) for (let ix = this._ix(x - r); ix <= this._ix(x + r); ix++) {
+      const a = this.cells.get(this._key(ix, iz)); if (!a) continue;
+      for (let i = 0; i < a.length; i++) { const id = a[i]; if (seen[id] !== st) { seen[id] = st; q.push(id); } }
+    }
+    return q;
+  }
+  // how far a circle at (x, z) of radius r sinks into shape S, and which way is out: writes _o.{x, z, d}
+  _pen(S, x, z, r, o) {
+    if (S.k === 0) {
+      const dx = x - S.x, dz = z - S.z, d = Math.hypot(dx, dz), R = S.r + r;
+      if (d >= R) return false;
+      if (d < 1e-6) { o.x = 1; o.z = 0; } else { o.x = dx / d; o.z = dz / d; }
+      o.d = R - d; return true;
+    }
+    // into the box's frame: u along its x, v along its z
+    const dx = x - S.x, dz = z - S.z, u = dx * S.c - dz * S.s, v = dx * S.s + dz * S.c;
+    const cu = Math.max(-S.hx, Math.min(S.hx, u)), cv = Math.max(-S.hz, Math.min(S.hz, v));
+    let nu = u - cu, nv = v - cv, d = Math.hypot(nu, nv), pen;
+    if (d > 1e-6) { if (d >= r) return false; nu /= d; nv /= d; pen = r - d; }
+    else { // the centre is inside: leave by the nearest face
+      const fu = S.hx - Math.abs(u), fv = S.hz - Math.abs(v);
+      if (fu < fv) { nu = u < 0 ? -1 : 1; nv = 0; pen = fu + r; } else { nu = 0; nv = v < 0 ? -1 : 1; pen = fv + r; }
+    }
+    o.x = nu * S.c + nv * S.s; o.z = -nu * S.s + nv * S.c; o.d = pen; return true;
+  }
+  // push the circle p.{x, z} of radius r out of every shape; true if it touched one
+  resolve(p, r) {
+    if (!this.S.length) return false;
+    let hit = false; const o = _o;
+    for (let it = 0; it < 3; it++) {
+      let moved = false;
+      const ids = this.near(p.x, p.z, r + 0.1);
+      for (let i = 0; i < ids.length; i++) {
+        if (!this._pen(this.S[ids[i]], p.x, p.z, r, o)) continue;
+        p.x += o.x * (o.d + 1e-4); p.z += o.z * (o.d + 1e-4); moved = hit = true;
+      }
+      if (!moved) break;
+    }
+    return hit;
+  }
+  // is there room for a circle of radius r at (x, z)?
+  blocked(x, z, r = 0.4) {
+    if (!this.S.length) return false;
+    const ids = this.near(x, z, r + 0.1), o = _o;
+    for (let i = 0; i < ids.length; i++) if (this._pen(this.S[ids[i]], x, z, r, o) && o.d > 1e-3) return true;
+    return false;
+  }
+  // does a circle of radius r sweeping from a to b touch a shape? (sampled every half metre)
+  segBlocked(a, b, r = 0.3) {
+    if (!this.S.length) return false;
+    const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz), n = Math.max(1, Math.ceil(L / 0.5));
+    for (let i = 1; i <= n; i++) { const t = i / n; if (this.blocked(a.x + dx * t, a.z + dz * t, r)) return true; }
+    return false;
+  }
+  // a free spot near (x, z) for radius r: the point itself, else the nearest on growing rings; null if none
+  free(x, z, r, ok = null, maxR = 12) {
+    if (!this.blocked(x, z, r) && (!ok || ok(x, z))) return { x, z };
+    for (let d = 0.75; d <= maxR; d += 0.75) {
+      const n = Math.max(8, Math.round(d * 6));
+      for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, px = x + Math.cos(a) * d, pz = z + Math.sin(a) * d; if (!this.blocked(px, pz, r) && (!ok || ok(px, pz))) return { x: px, z: pz }; }
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- shapes from a built piece
+  // geoms: the parts of one piece, in the piece's own frame (y up from its base); x, z, rot: where it stands.
+  // Each part that reaches into the body band becomes a box (or a circle when it is round, like a barrel or a
+  // boulder); thin parts get a little thickness; tiny parts and parts inside another part's shape are dropped.
+  addPiece(geoms, x, z, rot, tag = '', minSize = 0.3) {
+    const c = Math.cos(rot), s = Math.sin(rot), boxes = [];
+    for (const g of geoms) {
+      const P = g.attributes && g.attributes.position; if (!P || !P.count) continue;
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let i = 0; i < P.count; i++) {
+        const px = P.getX(i), py = P.getY(i), pz = P.getZ(i);
+        if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py; if (pz < z0) z0 = pz; if (pz > z1) z1 = pz;
+      }
+      if (y1 < BAND[0] || y0 > BAND[1]) continue; // under foot or overhead
+      const hx = (x1 - x0) / 2, hz = (z1 - z0) / 2;
+      const tallPole = y0 < BAND[0] && y1 > BAND[1] && Math.max(hx, hz) * 2 >= 0.08; // lamp posts, sign posts, gate posts
+      if (Math.max(hx, hz) * 2 < minSize && !tallPole) continue; // litter, bolts, handles
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      // round? a box has vertices in its corners; a cylinder or a rock has none
+      let corner = 0;
+      if (hx > 0.05 && hz > 0.05) for (let i = 0; i < P.count; i++) corner = Math.max(corner, Math.abs(P.getX(i) - cx) / hx + Math.abs(P.getZ(i) - cz) / hz);
+      boxes.push({ cx, cz, hx: Math.max(hx, 0.08), hz: Math.max(hz, 0.08), round: corner < 1.65 && hx / hz > 0.75 && hx / hz < 1.33 });
+    }
+    // drop parts that sit inside a bigger part's box (a door inside a wall, a lid on a crate)
+    const keep = boxes.filter((b, i) => !boxes.some((o, j) => j !== i && (o.hx * o.hz > b.hx * b.hz || (o.hx * o.hz === b.hx * b.hz && j < i)) &&
+      b.cx - b.hx >= o.cx - o.hx - 0.02 && b.cx + b.hx <= o.cx + o.hx + 0.02 && b.cz - b.hz >= o.cz - o.hz - 0.02 && b.cz + b.hz <= o.cz + o.hz + 0.02));
+    for (const b of keep) {
+      // local (cx, cz) -> world: three.js rotation.y turns +x toward -z
+      const wx = x + b.cx * c + b.cz * s, wz = z - b.cx * s + b.cz * c;
+      if (b.round) this.addCircle(wx, wz, Math.max(b.hx, b.hz) * 0.92, tag); else this.addBox(wx, wz, b.hx, b.hz, rot, tag);
+    }
+    return keep.length;
+  }
+}
+const _o = { x: 0, z: 0, d: 0 };

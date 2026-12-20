@@ -520,6 +520,72 @@ body.scoped #cross{opacity:0}
   #topL,#miniWrap{top:1.4vh}
   #miniWrap{width:96px}#mapHint{display:none}
 }
+/* ---------------------------------------------------------------- touch controls (src/touch.js) */
+#touchUI{position:fixed;inset:0;z-index:11;display:none;touch-action:none;--tk:1;--to:.85;
+  --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px);
+  --R0:calc(max(var(--sr),12px) + 16px);--L0:calc(max(var(--sl),12px) + 22px);--B0:calc(max(var(--sb),8px) + 16px);--u:calc(1px * var(--tk))}
+body.touch.playing #touchUI.on{display:block}
+.tStick{position:absolute;left:var(--L0);bottom:calc(var(--B0) + 6 * var(--u));width:calc(128 * var(--u));height:calc(128 * var(--u));border-radius:50%;
+  background:radial-gradient(circle,#15181a55 0 55%,#15181a99 56% 100%);box-shadow:inset 0 0 0 2px #ffffff30;opacity:var(--to);transition:opacity .15s}
+.tKnob{position:absolute;left:50%;top:50%;width:calc(54 * var(--u));height:calc(54 * var(--u));margin:calc(-27 * var(--u)) 0 0 calc(-27 * var(--u));border-radius:50%;
+  background:#e8e3d3cc;box-shadow:0 2px 8px #000a,inset 0 0 0 3px #ff8c1a}
+.tStick.on{opacity:1}
+#touchUI.floating .tStick{opacity:calc(var(--to) * .55)}#touchUI.floating .tStick.on{opacity:1}
+.tBtn{position:absolute;width:calc(60 * var(--u));height:calc(60 * var(--u));border-radius:50%;border:0;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  background:#15181ab8;color:var(--bone);box-shadow:inset 0 0 0 2px #ffffff38,0 2px 10px #0008;opacity:var(--to);font:600 calc(9.5 * var(--u))/1 var(--display);letter-spacing:.04em;touch-action:none;-webkit-tap-highlight-color:transparent}
+.tBtn svg{width:44%;height:44%}
+.tBtn.down{background:#ff8c1acc;color:#15181a;opacity:1;transform:scale(.94)}
+.tBtn.on{box-shadow:inset 0 0 0 3px var(--orange),0 2px 10px #0008;color:var(--orange-hi)}
+.tBtn.big{width:calc(88 * var(--u));height:calc(88 * var(--u));right:var(--R0);bottom:var(--B0);background:#d42a2acc;box-shadow:inset 0 0 0 3px #ffffff55,0 3px 14px #000a}
+.tBtn.big span{font-size:calc(11 * var(--u))}
+.tBtn.sm{width:calc(50 * var(--u));height:calc(50 * var(--u))}
+.tBtn[data-t=aim]{right:calc(var(--R0) + 100 * var(--u));bottom:calc(var(--B0) + 2 * var(--u))}
+.tBtn[data-t=jump]{right:calc(var(--R0) + 96 * var(--u));bottom:calc(var(--B0) + 86 * var(--u))}
+.tBtn[data-t=reload]{right:calc(var(--R0) + 14 * var(--u));bottom:calc(var(--B0) + 100 * var(--u))}
+.tBtn[data-t=swap]{right:calc(var(--R0) + 19 * var(--u));bottom:calc(var(--B0) + 170 * var(--u))}
+.tBtn[data-t=nade]{right:calc(var(--R0) + 168 * var(--u));bottom:calc(var(--B0) + 70 * var(--u))}
+.tBtn[data-t=sprint]{left:calc(var(--L0) + 39 * var(--u));bottom:calc(var(--B0) + 148 * var(--u))}
+.tBtn.ctx{display:none;width:calc(56 * var(--u));height:calc(56 * var(--u));background:#3f4a2ad0}
+.tBtn.ctx.show{display:flex}
+.tBtn[data-t=use]{right:calc(var(--R0) + 232 * var(--u));bottom:calc(var(--B0) + 74 * var(--u))}
+.tBtn[data-t=lock]{right:calc(var(--R0) + 232 * var(--u));bottom:calc(var(--B0) + 140 * var(--u))}
+.tBtn.top{width:44px;height:44px;left:50%;top:calc(max(var(--st),6px) + 6px);margin-left:-22px;border-radius:10px}
+.tBtn.top span{display:none}
+/* left-handed: the stick and the buttons swap sides */
+#touchUI.lefty .tStick{left:auto;right:var(--L0)}
+#touchUI.lefty .tBtn:not(.top){transform:none}
+#touchUI.lefty .tBtn.big{right:auto;left:var(--R0)}
+#touchUI.lefty .tBtn[data-t=aim]{right:auto;left:calc(var(--R0) + 100 * var(--u))}
+#touchUI.lefty .tBtn[data-t=jump]{right:auto;left:calc(var(--R0) + 96 * var(--u))}
+#touchUI.lefty .tBtn[data-t=reload]{right:auto;left:calc(var(--R0) + 14 * var(--u))}
+#touchUI.lefty .tBtn[data-t=swap]{right:auto;left:calc(var(--R0) + 19 * var(--u))}
+#touchUI.lefty .tBtn[data-t=nade]{right:auto;left:calc(var(--R0) + 168 * var(--u))}
+#touchUI.lefty .tBtn[data-t=use],#touchUI.lefty .tBtn[data-t=lock]{right:auto;left:calc(var(--R0) + 232 * var(--u))}
+#touchUI.lefty .tBtn[data-t=sprint]{left:auto;right:calc(var(--L0) + 39 * var(--u))}
+#touchUI.lefty .tBtn.down{transform:scale(.94)}
+/* the HUD on a phone: health at the bottom centre, the gun and ammo at the top right beside the map */
+body.touch #botL{left:50%;transform:translateX(-50%);bottom:max(env(safe-area-inset-bottom),6px);width:min(34vw,300px)}
+body.touch #botL #picks{display:none}
+body.touch .vitals{padding:.45em .7em}
+body.touch #botR{bottom:auto;top:max(env(safe-area-inset-top),1.4vh);right:calc(max(env(safe-area-inset-right),2vw) + clamp(96px,22vh,200px) + 1.4em);flex-direction:row-reverse;align-items:center;gap:.8em}
+body.touch #botR #slots{display:none}
+body.touch #botR #nades{position:absolute;top:100%;right:0;margin-top:.35em}
+body.touch #botR .weapon{gap:.5em}
+body.touch #gunIco{width:clamp(56px,10vh,90px)}
+body.touch #ammoMag{font-size:clamp(26px,5.6vh,48px)}
+body.touch #bossBar{top:max(20vh,calc(env(safe-area-inset-top) + 18vh))}
+body.touch #prompt{top:auto;bottom:calc(max(env(safe-area-inset-bottom),8px) + 8.5em)}
+body.touch #prompt kbd{display:none}
+body.touch #mapHint{display:none}
+body.touch #topL{left:max(env(safe-area-inset-left),2vw)}
+/* portrait on a phone: ask to turn it (the game plays in landscape) */
+#rotate{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;text-align:center;background:var(--char);padding:2em}
+#rotate div{display:flex;flex-direction:column;align-items:center;gap:1em;max-width:22em}
+#rotate svg{width:84px;height:84px;color:var(--orange);animation:turn 2.4s var(--ease) infinite}
+#rotate b{font-family:var(--display);font-stretch:condensed;font-size:1.8em;letter-spacing:.02em}
+#rotate span{color:var(--dim);line-height:1.45}
+@keyframes turn{0%,20%{transform:rotate(0)}55%,100%{transform:rotate(-90deg)}}
+@media (orientation:portrait){body.touch #rotate{display:flex}}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
@@ -566,6 +632,9 @@ body.scoped #cross{opacity:0}
   <div id="fps"></div>
 </div>
 
+<div id="touchUI"></div>
+<div id="rotate" role="alert"><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg><b>Turn your phone sideways</b><span>Island Outbreak plays in landscape: the joystick goes under your left thumb, fire and aim under your right.</span></div></div>
+
 <div id="mapWrap" class="hidden"><canvas id="mapFull"></canvas><p>Red dots are zombies. Press M or click to close.</p></div>
 
 <div class="overlay hidden" id="title">
@@ -588,7 +657,7 @@ body.scoped #cross{opacity:0}
       <button class="play" id="btnPlay"><span id="playIco"></span><span class="pl">PLAY</span><small id="playSub"></small><kbd>Enter</kbd></button>
       <button class="cont hidden" id="btnContinue"><span id="contIco"></span><span><b>Continue survival</b><small id="contSub"></small></span></button>
       <div class="tiles" id="tiles"></div>
-      <p class="touchNote">Phone controls are coming in a later update. Play on a computer for now.</p>
+      <p class="touchNote">On a phone: the stick on the left moves, drag anywhere else to look, and the buttons on the right fire, aim, reload and jump. Settings has button size, opacity, left-handed and look sensitivity.</p>
     </section>
     <section id="panelAvatar" class="panel hidden"></section>
     <section id="panelLoadout" class="panel hidden"></section>

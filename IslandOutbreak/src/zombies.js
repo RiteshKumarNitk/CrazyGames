@@ -46,7 +46,13 @@ export const TYPES = {
 // set by the game: night makes them faster
 export const ZOMBIE_MODS = { speed: 1 };
 
-const _v = new THREE.Vector3(), _o = new THREE.Vector3(), _w = new THREE.Vector3(), _c = new THREE.Color();
+const _v = new THREE.Vector3(), _o = new THREE.Vector3(), _w = new THREE.Vector3(), _c = new THREE.Color(), _fl = { x: 0, z: 0 };
+// is the straight way from a to b shut by a solid thing or deep water? (sampled every 0.6 m)
+export function wayBlocked(ground, a, b, r) {
+  const dx = b.x - a.x, dz = b.z - a.z, n = Math.ceil(Math.hypot(dx, dz) / 0.6);
+  for (let i = 1; i <= n; i++) { const t = i / n, x = a.x + dx * t, z = a.z + dz * t; if (!ground.walkable(x, z) || (ground.solids && ground.solids.blocked(x, z, r))) return true; }
+  return false;
+}
 let time = 0; // advances in update for small idle motions
 let uid = 0;
 
@@ -77,6 +83,8 @@ export class Zombie {
     this.rise = 1; // rises out of the ground
     this.rig.root.position.copy(this.pos);
   }
+  // a lost zombie (stuck far away) comes back somewhere it can reach the player from: it rises there again
+  relocate(x, z, ground) { this.place(x, z, ground); this.vel.set(0, 0, 0); this.knock.set(0, 0, 0); this.stillT = 0; this.ax = x; this.az = z; this.lost = false; this.viaField = false; this.detourT = 0; this.relocated = (this.relocated || 0) + 1; }
   // hit volumes in world space
   hitTest(o, d, maxT) {
     if (!this.alive || this.rise > 0.5) return null;
@@ -155,6 +163,19 @@ export class Zombie {
     const direct = !nav || (nav.x === player.pos.x && nav.z === player.pos.z);
     const clear = direct && !(houses && houses.segBlocked(this.pos, player.pos));
     let gx = nav ? nav.x - this.pos.x : dx, gz = nav ? nav.z - this.pos.z : dz;
+    const zr = Math.min(0.5, 0.33 * this.size);
+    // trunks, rocks, vehicles or water between it and where it is going: follow the flow field round them
+    // (in the open, with a clear view, it walks straight at its goal exactly as before)
+    const NV = ground.nav;
+    if (NV && living && !atDoor) {
+      this.losT = (this.losT || 0) - dt;
+      if (this.losT <= 0) {
+        this.losT = 0.3 + Math.random() * 0.15;
+        const tx = this.pos.x + gx, tz = this.pos.z + gz;
+        this.viaField = Math.hypot(gx, gz) > 2.5 && Math.hypot(tx - NV.gx, tz - NV.gz) < 4 && wayBlocked(ground, this.pos, { x: tx, z: tz }, zr);
+      }
+      if (this.viaField) { const f = NV.dir(this.pos.x, this.pos.z, _fl); if (f) { const L = Math.hypot(gx, gz); gx = f.x * L; gz = f.z * L; } }
+    }
     // the boss is too big for a cabin: once the door is open it stands outside it and slams
     let hold = false;
     if (T.boss && houses && living) { const H = houses.houseOf(player.pos.x, player.pos.z); if (H && H.passable()) { const o = H.doorPoint('out', 1.6); gx = o.x - this.pos.x; gz = o.z - this.pos.z; hold = Math.hypot(gx, gz) < 0.8; } }
@@ -220,13 +241,20 @@ export class Zombie {
     const nx = this.pos.x + (this.vel.x + this.knock.x) * dt, nz = this.pos.z + (this.vel.z + this.knock.z) * dt;
     const px = this.pos.x, pz = this.pos.z;
     if (ground.walkable(nx, nz)) { this.pos.x = nx; this.pos.z = nz; }
-    if (houses && houses.collide(this.pos, Math.min(0.5, 0.33 * this.size), this.pos.y) && want > 0) {
+    let pressed = !!(houses && houses.collide(this.pos, zr, this.pos.y));
+    if (ground.solids) { const ox = this.pos.x, oz = this.pos.z; if (ground.solids.resolve(this.pos, zr)) { pressed = true; if (!ground.walkable(this.pos.x, this.pos.z)) { this.pos.x = ox; this.pos.z = oz; } } }
+    if (pressed && want > 0) {
       // pressed against a wall and barely moving: slide round it for a moment
       const moved = Math.hypot(this.pos.x - px, this.pos.z - pz);
       this.stuckT = moved < want * dt * 0.35 ? (this.stuckT || 0) + dt : 0;
       if (this.stuckT > 0.3 && !(this.detourT > 0)) { this.detour = (dx * sz - dz * sx) > 0 ? 1 : -1; this.detourT = 1.2; this.stuckT = 0; this.chargeT = 0; }
     }
     if (this.detourT > 0) this.detourT -= dt;
+    // lost: trying to walk but no further than 1.5 m in 8 s, far from the player (the game moves it somewhere better)
+    if (want > 0) {
+      if (!(Math.hypot(this.pos.x - this.ax, this.pos.z - this.az) < 1.5)) { this.ax = this.pos.x; this.az = this.pos.z; this.stillT = 0; } else this.stillT += dt;
+    }
+    this.lost = this.stillT > 8 && dist > 20;
     this.knock.multiplyScalar(Math.max(0, 1 - 8 * dt));
     this.pos.y = ground.height(this.pos.x, this.pos.z);
     // face the player (or the way it walks)
@@ -478,18 +506,45 @@ export class Corpses {
 }
 
 // Spawns zombies on dry land in a ring around the player, preferring spots out of view.
-export function findSpawn(ground, player, camDir, rmin = 30, rmax = 58, houses = null) {
+// a place for a new zombie: dry ground, clear of houses, solid things and other zombies, with a way to the
+// player, preferably out of view. Tries, in order: the ring rmin..rmax round the player; a wider ring; the
+// arena's spawn zones; the nearest free spot to points on the ring. tier says which one found it (for tests).
+// null only if all of them fail; the wave then keeps that zombie in its queue and tries again (never lost).
+export const SPAWN_GAP = 1.6, SPAWN_ROOM = 0.7;
+export function spawnOk(ground, x, z, houses = null, others = null) {
+  if (!ground.dry(x, z) || (houses && houses.near(x, z, 4))) return false;
+  if (ground.solids && ground.solids.blocked(x, z, SPAWN_ROOM)) return false;
+  if (others) for (const o of others) if (o.alive && Math.abs(o.pos.x - x) < SPAWN_GAP && Math.abs(o.pos.z - z) < SPAWN_GAP && Math.hypot(o.pos.x - x, o.pos.z - z) < SPAWN_GAP) return false;
+  const N = ground.nav; if (N && N.inside(x, z) && N.cost(x, z) < 0) return false; // cut off from the player (across water, boxed in)
+  return true;
+}
+export function findSpawn(ground, player, camDir, rmin = 30, rmax = 58, houses = null, others = null, zones = null) {
+  const px = player.pos.x, pz = player.pos.z;
+  const inView = (x, z) => { _o.set(x - px, 0, z - pz).normalize(); return _o.x * camDir.x + _o.z * camDir.z > 0.35; };
   let fallback = null;
-  for (let k = 0; k < 30; k++) {
-    const a = Math.random() * Math.PI * 2, r = rmin + Math.random() * (rmax - rmin);
-    const x = player.pos.x + Math.sin(a) * r, z = player.pos.z + Math.cos(a) * r;
-    if (!ground.dry(x, z) || (houses && houses.near(x, z, 4))) continue;
-    _o.set(x - player.pos.x, 0, z - player.pos.z).normalize();
-    const inView = _o.x * camDir.x + _o.z * camDir.z > 0.35;
-    if (!inView) return { x, z };
-    fallback = fallback || { x, z };
+  const ring = (r0, r1, tries, tier) => {
+    for (let k = 0; k < tries; k++) {
+      const a = Math.random() * Math.PI * 2, r = r0 + Math.random() * (r1 - r0);
+      const x = px + Math.sin(a) * r, z = pz + Math.cos(a) * r;
+      if (!spawnOk(ground, x, z, houses, others)) continue;
+      if (!inView(x, z)) return { x, z, tier };
+      fallback = fallback || { x, z, tier };
+    }
+    return null;
+  };
+  const a = ring(rmin, rmax, 30, 1) || fallback || ring(rmin * 0.75, rmax * 1.3, 40, 2) || fallback;
+  if (a) return a;
+  if (zones && zones.length) { // the arena's spawn points, nearest to the ring first, out of view first
+    const mid = (rmin + rmax) / 2;
+    const list = zones.filter((p) => Math.hypot(p.x - px, p.z - pz) > rmin * 0.6 && spawnOk(ground, p.x, p.z, houses, others))
+      .sort((p, q) => (inView(p.x, p.z) - inView(q.x, q.z)) || Math.abs(Math.hypot(p.x - px, p.z - pz) - mid) - Math.abs(Math.hypot(q.x - px, q.z - pz) - mid));
+    if (list.length) return { x: list[0].x, z: list[0].z, tier: 3 };
   }
-  return fallback;
+  if (ground.solids) for (let k = 0; k < 12; k++) { // last: search outwards from points on the ring
+    const t = (k / 12) * Math.PI * 2, f = ground.solids.free(px + Math.sin(t) * rmin, pz + Math.cos(t) * rmin, SPAWN_ROOM, (x, z) => spawnOk(ground, x, z, houses, others), 16);
+    if (f) return { x: f.x, z: f.z, tier: 4 };
+  }
+  return null;
 }
 
 // Spitter acid: lobbed globs that splash into puddles which burn while you stand in them.

@@ -140,6 +140,10 @@ export class Player {
     const nx = this.pos.x + this.vel.x * dt; if (G.walkable(nx, this.pos.z)) this.pos.x = nx; else this.vel.x = 0;
     const nz = this.pos.z + this.vel.z * dt; if (G.walkable(this.pos.x, nz)) this.pos.z = nz; else this.vel.z = 0;
     if (this.houses) this.houses.collide(this.pos, RADIUS, this.pos.y);
+    if (G.solids) { // trunks, rocks, vehicles, barriers: pushed out, never into deep water
+      const ox = this.pos.x, oz = this.pos.z;
+      if (G.solids.resolve(this.pos, RADIUS) && !G.walkable(this.pos.x, this.pos.z)) { this.pos.x = ox; this.pos.z = oz; }
+    }
     if (inp.jump && this.onGround) { this.vel.y = JUMP_V; this.onGround = false; }
     this.vel.y -= GRAV * dt; this.pos.y += this.vel.y * dt;
     const h = G.height(this.pos.x, this.pos.z);

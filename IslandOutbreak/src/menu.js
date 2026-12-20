@@ -332,6 +332,12 @@ export class SettingsPanel {
     h += `<div class="set"><b>Sound</b>${seg('sound', [[true, 'On'], [false, 'Muted']])}</div>`;
     h += pct('vol', 'Master volume') + pct('musicVol', 'Music') + pct('sfxVol', 'Sound effects') + pct('ambVol', 'Ambience');
     h += `<div class="set"><b>Mouse sensitivity</b><output>${S.sens.toFixed(2)}x</output><input type="range" min="20" max="250" step="5" value="${Math.round(S.sens * 100)}" data-range="sens" aria-label="Mouse sensitivity"></div>`;
+    if (document.body.classList.contains('touch')) { // phone controls
+      h += `<div class="set"><b>Look sensitivity (touch)</b><output>${S.touchSens.toFixed(2)}x</output><input type="range" min="30" max="250" step="5" value="${Math.round(S.touchSens * 100)}" data-range="touchSens" aria-label="Touch look sensitivity"></div>`;
+      h += pct('tSize', 'Button size') + pct('tOpacity', 'Button opacity');
+      h += `<div class="set"><b>Controls</b>${seg('tLeft', [[false, 'Stick left'], [true, 'Stick right']])}</div>`;
+      h += `<div class="set"><b>Joystick</b>${seg('tFloat', [[false, 'Fixed'], [true, 'Under your thumb']])}</div>`;
+    }
     h += `<div class="set"><b>Camera shake</b>${seg('shake', [[true, 'On'], [false, 'Off']])}</div>`;
     h += `<div class="set"><b>Blood</b>${seg('blood', [[true, 'On'], [false, 'Off']])}</div>`;
     h += `<div class="set"><b>Weather</b>${seg('weather', [[true, 'On'], [false, 'Off']])}</div>`;

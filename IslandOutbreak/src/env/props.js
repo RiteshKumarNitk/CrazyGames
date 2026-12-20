@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { rng, merge, MAT } from '../island/util.js';
 import { plants, BOUNDS1, QUALITY } from '../island/world.js';
+import { TREE_R } from '../collision.js';
 import { CAMP, PLAINS, VALLEY, RUINS, VOLCANO, HELIX, CLIFF } from '../island/track.js';
 import { W as HW, D as HD } from '../houses.js';
 import * as K from './kit.js';
@@ -65,6 +66,7 @@ export function buildProps({ track, ground, houses, gfx, scene, stationS = 0 }) 
     if (!opts.force && !ok(x, z, r, opts)) { stats.skipped++; return false; }
     const G = [], E = [], S = [];
     fn(G, E, S);
+    if (!opts.detail && ground.solids) ground.solids.addPiece(G, x, z, rot, 'prop'); // collision shapes from the parts, before they move
     const y = opts.y ?? yAt(x, z, r);
     _m.makeRotationY(rot).setPosition(x, y, z);
     const key = Math.floor((x - BOUNDS1.x0) / TILE) + ':' + Math.floor((z - BOUNDS1.z0) / TILE);
@@ -250,6 +252,7 @@ export function buildProps({ track, ground, houses, gfx, scene, stationS = 0 }) 
     if (!ground.inside(x, z, 20) || ground.depth(x, z) > 0.01 || houses.blocks(x, z, 3)) continue;
     const key = Math.floor((x - B.x0) / TILE) + ':' + Math.floor((z - B.z0) / TILE);
     let a = byTile.get(key); if (!a) byTile.set(key, (a = [])); a.push([x, ground.terrain(x, z) - 0.15, z, s]);
+    if (ground.solids) ground.solids.addCircle(x, z, TREE_R.dead * s, 'tree');
   }
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), m4 = new THREE.Matrix4(), p = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
   for (const arr of byTile.values()) {

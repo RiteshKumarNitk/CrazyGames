@@ -37,3 +37,17 @@ export const ICON = {
   flame: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>',
   sound: line('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>'),
 };
+
+// touch controls (src/touch.js)
+export const TOUCH_ICONS = {
+  fire: line('<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>'),
+  aim: line('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>'),
+  reload: line('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>'),
+  jump: line('<path d="M5 14l7-7 7 7"/><path d="M5 20h14"/>'),
+  nade: line('<circle cx="11" cy="14" r="6"/><path d="M9 8V6h4v2M13 6l4-2"/>'),
+  swap: line('<path d="M4 8h14l-3-3M20 16H6l3 3"/>'),
+  sprint: line('<path d="M5 6l6 6-6 6M12 6l6 6-6 6"/>'),
+  use: line('<path d="M6 3h10v18H6z"/><circle cx="13" cy="12" r="1" fill="currentColor"/>'),
+  lock: line('<rect x="5" y="11" width="14" height="9"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  pause: line('<path d="M8 5v14M16 5v14"/>'),
+};

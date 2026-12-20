@@ -27,7 +27,11 @@ import { cleanAvatar } from './survivorModel.js';
 import { initShop, mods, owns, killCoins, waveBonus } from './shop.js';
 import { HomeMenu, AvatarEditor, ArmoryPanel, LoadoutPanel, UpgradesPanel, CampPanel, MissionsPanel, DailyPanel, SettingsPanel, missionRows, MODE_NAMES } from './menu.js';
 import { Hud } from './hud.js';
-import { ICON } from './icons.js';
+import { ICON, TOUCH_ICONS } from './icons.js';
+import { TouchControls, lookScale, LAYOUT_DEFAULTS } from './touch.js';
+import { Colliders, TREE_R } from './collision.js';
+import { NavField } from './nav.js';
+import { buildArena } from './arena.js';
 import { ViewModel } from './viewmodel.js';
 import { setGunEnvironment, setGunLight } from './gunModels.js';
 import { resolveGfx, GFX } from './env/quality.js';
@@ -43,6 +47,7 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 let renderer, scene, camera, sun, hemi, skyInfo, waterInfo, landmarks, track, ground, houses;
 let vegMeshes = [], groundTiles = [], cullT = 0;
 let player, arsenal, fx, map, sfx, acid, dayNight, pickups, nades, camp, hud, home$, vm, corpses;
+let navT = 0, navIn = false, arena = null; const _camDir = new THREE.Vector3(); // zombie flow field timer; the play area (src/arena.js)
 let env, gfx, STATION_S = 0; // the island environment (props, lights, weather), the graphics preset, the old ride station
 const look = { dx: 0, dy: 0 }; // mouse movement since the last frame (the first-person gun sways with it)
 let scopedOn = false, adsOn = false;
@@ -50,12 +55,14 @@ let panels = {}; // the main page panels by id
 let stats = newRunStats(), offer = [];
 let state = 'loading', panel = 'home', time = 0, last = 0;
 let zombies = [], menuZ = [];
-const run = { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 0, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, speedBase: 1, burnT: 0, grenades: 1, rules: rulesFor('classic'), done: [] };
+const run = { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 0, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, speedBase: 1, burnT: 0, grenades: 1, rules: rulesFor('classic'), done: [], spawnTier: {}, relocated: 0 };
 let save = {};
 let shake = 0, groanCool = 0, hitmarkT = 0, aiming = false, fireHeld = false, fireQueued = false, toastT = 0;
 // sound and feel only: reload foley, the player's footsteps, zombies close by (for the music), a small roll when hurt
 const foley = new GunFoley();
 let lastWalkT = 0, wasGround = true, nearZ = 0, hurtRoll = 0;
+let touch = null; // the phone controls (null on a computer)
+const TOUCH = () => Platform.device !== 'desktop' || params.has('touch');
 const keys = {};
 const BASE_FOV = 62, MAX_NADES = 5;
 const home = { x: CAMP.x, z: CAMP.z, yaw: 0 }; // where runs start and where the avatar stands on the main page
@@ -83,7 +90,7 @@ async function boot() {
   gfx = resolveGfx(DEBUG && GFX[params.get('gfx')] ? params.get('gfx') : save.gfx, Platform.device, params.has('lowq'));
   const low = gfx.level === 'low';
   Object.assign(QUALITY, { trees: gfx.trees, shadows: gfx.shadows, far: gfx.far });
-  document.body.classList.toggle('touch', Platform.device !== 'desktop');
+  document.body.classList.toggle('touch', TOUCH());
 
   renderer = new THREE.WebGLRenderer({ antialias: gfx.aa, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx.pixel));
@@ -98,9 +105,9 @@ async function boot() {
     () => { track = new Track(ISLAND1); },
     () => { skyInfo = buildSky(scene, {}); },
     () => { const g = buildTerrain(track, {}); groundTiles = g.children; scene.add(g); },
-    () => { ground = new Ground(track); houses = new Houses(); houses.plan(ground, track); ground.setHouses(houses); houses.build(scene, ground); },
-    () => { waterInfo = buildWater(track, scene); buildProps(track, scene, STATION_S = track.sOf(0, 160)); landmarks = buildLandmarks(track, scene); },
-    () => { vegMeshes = buildVegetation(track, scene, { block: (x, z) => houses.blocks(x, z) }); },
+    () => { ground = new Ground(track); ground.solids = new Colliders(ground.B); houses = new Houses(); houses.plan(ground, track); ground.setHouses(houses); houses.build(scene, ground); },
+    () => { waterInfo = buildWater(track, scene); buildProps(track, scene, STATION_S = track.sOf(0, 160), ground.solids); landmarks = buildLandmarks(track, scene, ground.solids); },
+    () => { vegMeshes = buildVegetation(track, scene, { block: (x, z) => houses.blocks(x, z), onTree: (x, z, name, s) => ground.solids.addCircle(x, z, (TREE_R[name] || 0.3) * s, 'tree') }); },
     () => { map = new MiniMap(ground, $('mini'), $('mapFull'), houses); },
   ];
   for (let i = 0; i < steps.length; i++) { await steps[i](); progress(0.05 + (0.95 * (i + 1)) / steps.length); await nextFrame(); }
@@ -114,6 +121,9 @@ async function boot() {
   // the abandoned island: props, lamps and fires, weather, wind, sun shafts (scenery only, see src/env/)
   env = new Environment({ scene, track, ground, houses, gfx, sun, dayNight, water: waterInfo.mats, stationS: STATION_S, vegMeshes });
   vegMeshes.push(...env.vegMeshes);
+  ground.nav = new NavField(ground, houses); // zombie paths round everything solid (src/nav.js)
+  arena = buildArena(ground, houses, home);
+  console.log('[arena]', JSON.stringify(arena.report));
   env.weather.setEnabled(save.weather);
   console.log('[env]', JSON.stringify(env.stats));
   player = new Player(scene, ground, houses, save.avatar);
@@ -186,7 +196,10 @@ async function boot() {
     // for checking zombies by eye: no waves, no dying, zombies placed in front of the player, time stepped by hand
     calm: () => { run.breakT = 1e9; player.maxHp = player.hp = 1e9; },
     spawn: (kind, d = 8, side = 0) => { const f = Math.sin(player.yaw), g = Math.cos(player.yaw), z = new Zombie(kind, scene); z.place(player.pos.x + f * d - g * side, player.pos.z + g * d + f * side, ground); z.rise = 0; zombies.push(z); return z; },
-    get zombies() { return zombies; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud,
+    get zombies() { return zombies; }, get ground() { return ground; }, get run() { return run; }, get arena() { return arena; }, wave: (n) => startWave(n),
+    // collision shapes within r metres drawn as orange outlines at knee height (and again at head height)
+    solidsView: (cx, cz, r = 40) => { const S = ground.solids, v = []; for (const o of S.S) { if (Math.hypot(o.x - cx, o.z - cz) > r) continue; const y = ground.height(o.x, o.z); const pts = []; if (o.k === 0) for (let i = 0; i <= 16; i++) { const a = (i / 16) * 6.283; pts.push([o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r]); } else for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) { const lu = u * o.hx, lw = w * o.hz; pts.push([o.x + lu * o.c + lw * o.s, o.z - lu * o.s + lw * o.c]); } for (const h of [0.5, 1.6]) for (let i = 1; i < pts.length; i++) v.push(pts[i - 1][0], y + h, pts[i - 1][1], pts[i][0], y + h, pts[i][1]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xff7a00, depthTest: false })); m.renderOrder = 999; scene.add(m); return m; },
+    spots: () => env && env.props && env.props.spots, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
     hit: (z, dmg, head = false) => { const d = new THREE.Vector3().subVectors(z.pos, player.pos).setY(0).normalize(); const p = head ? z.headPoint(new THREE.Vector3()) : z.center(new THREE.Vector3()); const k = z.damage(dmg, d, head); fx.hit(p, d, { head, kill: k, kind: z.type }); return k; },
     step: (n = 1) => { for (let i = 0; i < n; i++) { update(1 / 30); fx.update(1 / 30); } },
     // environment checks: weather by name, time of day (0 day .. 0.5 sunset .. 1 night), a fixed camera, the env itself
@@ -216,6 +229,7 @@ function makeScene() {
 function show(id) {
   for (const o of ['title', 'pause', 'dead', 'cards']) $(o).classList.toggle('hidden', o !== id);
   document.body.classList.toggle('playing', id === null);
+  if (touch) { touch.setEnabled(id === null && state === 'play'); if (id !== null) { fireHeld = false; aiming = false; touch.setAim(false); } }
 }
 function refreshCoins() { for (const el of document.querySelectorAll('.coinVal')) el.textContent = save.coins; }
 // settings live in the save next to everything else; bad values fall back to the defaults
@@ -223,6 +237,8 @@ function initSettings(S) {
   const num = (v, lo, hi, d) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
   S.sound = S.sound !== false; S.shake = S.shake !== false;
   S.vol = num(S.vol, 0, 1, 1); S.sens = num(S.sens, 0.2, 2.5, 1);
+  S.touchSens = num(S.touchSens, 0.3, 2.5, 1); S.tSize = num(S.tSize, 0.8, 1.3, LAYOUT_DEFAULTS.size); S.tOpacity = num(S.tOpacity, 0.3, 1, LAYOUT_DEFAULTS.opacity);
+  S.tLeft = S.tLeft === true; S.tFloat = S.tFloat === true;
   S.musicVol = num(S.musicVol, 0, 1, LEVELS.musicVol); S.sfxVol = num(S.sfxVol, 0, 1, LEVELS.sfxVol); S.ambVol = num(S.ambVol, 0, 1, LEVELS.ambVol);
   S.gfx = ['auto', 'high', 'medium', 'low'].includes(S.gfx) ? S.gfx : 'auto'; S.blood = S.blood !== false; S.weather = S.weather !== false;
   S.view = ['first', 'third'].includes(S.view) ? S.view : 'first';
@@ -246,6 +262,7 @@ function settingChanged(key, live = false) {
   if (key === 'sound') sfx.setMuted(!save.sound);
   if (key === 'vol') sfx.setVolume(save.vol);
   if (key === 'musicVol' || key === 'sfxVol' || key === 'ambVol') sfx.setLevels(save);
+  if (touch && ['tSize', 'tOpacity', 'tLeft', 'tFloat'].includes(key)) touch.setLayout(touchLayout());
   if (key === 'gfx') toast('Graphics change on the next load', 2.2);
   if (key === 'view') applyView();
   if (key === 'blood') fx.blood = save.blood;
@@ -305,8 +322,8 @@ function startRun(mode = 'classic') {
   for (const w of arsenal.slots) if (w) w.ammo = w.G.mag; // start loaded
   player.setGun(arsenal.w.id);
   houses.reset();
-  player.spawn(home.x, home.z, home.yaw);
-  Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [] });
+  { const f = ground.solids ? ground.solids.free(home.x, home.z, 0.45, (x, z) => ground.walkable(x, z)) : null; player.spawn(f ? f.x : home.x, f ? f.z : home.z, home.yaw); } // never inside something solid
+  Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [], spawnTier: {}, relocated: 0 });
   run.grenades = run.rules.grenades ?? 1 + save.camp.bench;
   const from = DEBUG ? Math.max(1, +params.get('wave') || 1) : 1; // debug: start at a later wave
   run.wave = from - 1;
@@ -346,7 +363,7 @@ function pauseGame() {
 }
 function resumeGame() {
   if (state !== 'pause') return;
-  state = 'play'; show(null); sfx.suspend(false);
+  state = 'play'; show(null); sfx.suspend(false); if (touch) touch.setEnabled(true);
   lockPointer();
   last = performance.now();
   Platform.gameplayStart();
@@ -466,8 +483,8 @@ function updateWaves(dt) {
     if (run.spawnT <= 0 && alive < run.maxAlive) {
       const type = run.queue[0];
       const camDir = camera.getWorldDirection(new THREE.Vector3());
-      const at = findSpawn(ground, player, camDir, type === 'runner' ? 40 : type === 'boss' ? 24 : 30, type === 'runner' ? 66 : type === 'boss' ? 40 : 58, houses);
-      if (at) { const z = new Zombie(type, scene, { hpMul: run.W.hpMul }); z.place(at.x, at.z, ground); zombies.push(z); run.queue.shift(); }
+      const at = findSpawn(ground, player, camDir, type === 'runner' ? 40 : type === 'boss' ? 24 : 30, type === 'runner' ? 66 : type === 'boss' ? 40 : 58, houses, zombies, arena && arena.spawns);
+      if (at) { run.spawnTier[at.tier] = (run.spawnTier[at.tier] || 0) + 1; const z = new Zombie(type, scene, { hpMul: run.W.hpMul }); z.place(at.x, at.z, ground); zombies.push(z); run.queue.shift(); }
       run.spawnT = run.W.spawnGap * (0.6 + Math.random() * 0.8);
     }
     run.toSpawn = run.queue.length;
@@ -485,7 +502,7 @@ function updateWaves(dt) {
 function showCards() {
   offer = drawCards(stats, { hurt: 1 - player.hp / player.maxHp });
   if (!offer.length) { afterCard(); return; }
-  state = 'cards'; fireHeld = false; aiming = false;
+  state = 'cards'; fireHeld = false; aiming = false; if (touch) touch.setEnabled(false);
   if (document.pointerLockElement) document.exitPointerLock();
   $('cardsT').textContent = `Wave ${run.wave} cleared`;
   $('cardRow').innerHTML = offer.map((c, i) => {
@@ -508,7 +525,7 @@ function pickCard(i) {
   $('cards').classList.add('hidden');
   renderPicks();
   state = 'play'; last = performance.now();
-  lockPointer();
+  lockPointer(); if (touch) touch.setEnabled(true);
   afterCard();
 }
 function afterCard() {
@@ -581,7 +598,7 @@ function killReward(z, head, cause = '') {
 function dropCrate() {
   for (let k = 0; k < 40; k++) {
     const radio = save.camp.radio, a = Math.random() * Math.PI * 2, r = radio > 1 ? 8 + Math.random() * 6 : radio ? 12 + Math.random() * 10 : 20 + Math.random() * 18, x = player.pos.x + Math.sin(a) * r, z = player.pos.z + Math.cos(a) * r;
-    if (!ground.dry(x, z) || houses.near(x, z, 3)) continue;
+    if (!ground.dry(x, z) || houses.near(x, z, 3) || (ground.solids && ground.solids.blocked(x, z, 1.2))) continue; // not inside a trunk or a truck
     const choices = PRIMARIES.filter((g) => !arsenal.primary || arsenal.primary.id !== g);
     pickups.spawn('crate', x, z, ground, { gun: choices[Math.floor(Math.random() * choices.length)], grenades: 2 + radio });
     sfx.flare(); toast('Supply drop incoming! Follow the beam', 2.5);
@@ -731,6 +748,7 @@ function lockDoor() {
 }
 function updateDoorPrompt(dt) {
   const H = houses.doorNear(player.pos), el = $('prompt');
+  if (touch) touch.setContext(H);
   if (!H) { el.classList.remove('show'); return; }
   let txt;
   if (H.broken) {
@@ -837,6 +855,34 @@ function audioFrame(dt, indoor) {
   E.lowHp = state === 'play' && player.hp > 0 && player.hp < 0.3 * Math.round(100 * run.rules.playerHp);
   sfx.update(dt, E);
 }
+// phone controls: the stick adds to the keys, a drag turns the view (slower while aiming, like the mouse)
+function touchInput(inp) {
+  const m = touch.move;
+  inp.mx = Math.max(-1, Math.min(1, inp.mx + m.x)); inp.mz = Math.max(-1, Math.min(1, inp.mz + m.y));
+  inp.sprint = inp.sprint || touch.sprint; inp.jump = inp.jump || !!touch.held.jump;
+  keys.KeyE = !!touch.held.use; // hold Use at a broken door to repair it
+  const [lx, ly] = touch.takeLook();
+  if (lx || ly) {
+    const k = lookScale(save.touchSens || 1, player.view, aiming ? arsenal.w.G.zoom / BASE_FOV : 1);
+    player.yaw -= lx * k; player.pitch = Math.max(-1.1, Math.min(1.2, player.pitch - ly * k));
+    look.dx += lx * 0.6; look.dy += ly * 0.6;
+  }
+}
+// a button: fire and jump are held, the rest are taps
+function touchTap(name, down) {
+  if (name === 'pause') { if (state === 'play') pauseGame(); return; }
+  if (state !== 'play') return;
+  if (name === 'fire') { fireHeld = down; if (down) fireQueued = true; }
+  else if (!down) return;
+  else if (name === 'aim') { aiming = !aiming; touch.setAim(aiming); }
+  else if (name === 'reload') arsenal.w.startReload(sfx);
+  else if (name === 'nade') throwGrenade();
+  else if (name === 'swap') switchGun('swap');
+  else if (name === 'use') useDoor();
+  else if (name === 'lock') lockDoor();
+  else if (name === 'map') { if (map.open) closeMap(); else openMap(); }
+}
+const touchLayout = () => ({ size: save.tSize, opacity: save.tOpacity, left: save.tLeft, floating: save.tFloat });
 // the player's feet: grass and dirt, the safehouse floor, or water; a jump and a landing
 function playerSteps() {
   if (player.onGround && player.speed > 0.8 && stepCrossed(lastWalkT, player.walkT)) {
@@ -867,6 +913,7 @@ function titleCam(dt) {
 function update(dt) {
   [scene.fog.near, scene.fog.far] = dayNight.fog();
   const inp = { mx: (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), mz: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), sprint: !!(keys.ShiftLeft || keys.ShiftRight), jump: !!keys.Space };
+  if (touch && touch.enabled && state === 'play') touchInput(inp);
   player.aiming = aiming && state === 'play'; // the avatar shoulders the gun (looks only)
   if (state === 'play') {
     if (DEMO) demoBot(inp);
@@ -883,8 +930,16 @@ function update(dt) {
   } else { player.update(dt, { mx: 0, mz: 0 }); $('prompt').classList.remove('show'); }
   // zombies
   nearZ = 0;
+  if (ground.nav && zombies.length) { // the flow field heads for the player, or the door of the house the player is in
+    navT -= dt; const H = houses.houseOf(player.pos.x, player.pos.z), g = H ? H.doorPoint('out', 0.9) : player.pos;
+    if (navT <= 0 && ground.nav.setGoal(g.x, g.z, !!H !== navIn)) { navT = 0.25; navIn = !!H; }
+  }
   for (const z of zombies) {
     z.update(dt, player, zombies, ground, zombieAttack, houses, zombieDoor, zev);
+    if (z.lost && z.alive && state === 'play') { // stuck far away: bring it back where it can reach the player
+      const at = findSpawn(ground, player, camera.getWorldDirection(_camDir), 30, 58, houses, zombies, arena && arena.spawns);
+      if (at) { z.relocate(at.x, at.z, ground); run.relocated++; } else z.stillT = 0;
+    }
     if (z.alive && z.rise === 0) {
       const d = z.pos.distanceTo(player.pos);
       if (d < 15) nearZ++;
@@ -976,6 +1031,18 @@ function openMap() { map.open = true; $('mapWrap').classList.remove('hidden'); }
 function closeMap() { if (!map) return; map.open = false; $('mapWrap').classList.add('hidden'); }
 function bindInput() {
   const cv = renderer.domElement;
+  if (TOUCH()) {
+    touch = new TouchControls($('touchUI'), TOUCH_ICONS, touchTap); touch.setLayout(touchLayout());
+    $('touchUI').addEventListener('touchstart', (e) => { const r = $('miniWrap').getBoundingClientRect(), t = e.changedTouches[0]; if (t && t.clientX > r.left && t.clientX < r.right && t.clientY > r.top && t.clientY < r.bottom) touchTap('map', true); }, { capture: true });
+    // no pinch zoom or double-tap zoom on iOS Safari (it ignores user-scalable=no)
+    for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+    document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+  }
+  // the app or tab goes to the background: pause the run and the sound; coming back leaves it paused
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (state === 'play' && !DEMO) pauseGame(); sfx.suspend(true); }
+    else { if (state !== 'pause') sfx.suspend(false); last = performance.now(); }
+  });
   window.addEventListener('keydown', (e) => {
     keys[e.code] = true;
     if (state === 'play') {

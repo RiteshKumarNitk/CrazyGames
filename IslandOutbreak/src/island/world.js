@@ -486,11 +486,12 @@ function hutGeo(w, d, h, tilt) {
   return parts;
 }
 
-export function buildProps(track, group, stationS) {
+export function buildProps(track, group, stationS, solids = null) {
   const f = { p: V(), t: V(), r: V(), u: V() };
   const statics = [];
-  const place = (geoms, x, z, rotY, yOff = 0) => {
+  const place = (geoms, x, z, rotY, yOff = 0, solid = true) => {
     const y = track.surfaceAt(x, z) + yOff;
+    if (solids && solid) solids.addPiece(geoms, x, z, rotY, 'island', 0.3);
     const m = new THREE.Matrix4().makeRotationY(rotY).setPosition(x, y, z);
     for (const g of geoms) { g.applyMatrix4(m); statics.push(g); }
   };
@@ -557,7 +558,11 @@ export function buildProps(track, group, stationS) {
   // giant tree at the helix centre
   {
     const g = plants().giant.clone();
-    place([g], HELIX.x, HELIX.z, 0, -0.5);
+    place([g], HELIX.x, HELIX.z, 0, -0.5, false);
+    if (solids) { // the trunk and the seven roots where they meet the ground (canopy and branches are not solid)
+      solids.addCircle(HELIX.x, HELIX.z, 4.6, 'tree');
+      for (let k = 0; k < 7; k++) solids.addCircle(HELIX.x + Math.cos(k * 0.9) * 5.4, HELIX.z + Math.sin(k * 0.9) * 5.4, 0.6, 'tree');
+    }
   }
   // mine truck under nothing: parked by the dirt track near the low jungle
   // rocks around the cliff and lake
@@ -722,6 +727,7 @@ export function buildVegetation(track, group, I = {}) {
     let a = tiles.get(key);
     if (!a) tiles.set(key, (a = []));
     a.push([x, y - 0.15, z, s, rand() * Math.PI * 2]);
+    if (I.onTree) I.onTree(x, z, name, s); // Island Outbreak: the trunk is solid
     count++;
   }
   const meshes = [];
@@ -799,9 +805,10 @@ export function buildVegetation(track, group, I = {}) {
 
 // ======================= LANDMARKS: volcano, temple ruins, lighthouse, wreck =======================
 let landmarkUpdate = () => ({});
-export function buildLandmarks(track, group) {
+export function buildLandmarks(track, group, solids = null) {
   const statics = [];
   const at = (geoms, x, z, rotY, y) => {
+    if (solids) solids.addPiece(geoms, x, z, rotY, 'landmark', 0.3);
     const m = new THREE.Matrix4().makeRotationY(rotY).setPosition(x, y ?? track.surfaceAt(x, z), z);
     for (const g of geoms) { g.applyMatrix4(m); statics.push(g); }
   };
