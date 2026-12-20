@@ -9,7 +9,7 @@ import { Platform } from './sdk.js';
 import { Ground, aimAt } from './ground.js';
 import { Player } from './player.js';
 import { Zombie, findSpawn, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx } from './zombies.js';
-import { buildZombieRig, KINDS } from './zombieModel.js';
+import { buildZombieRig, KINDS, zombieWarmer, poolStats } from './zombieModel.js';
 import { waveSpec } from './waves.js';
 import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD } from './modes.js';
 import { initMissions, track as trackMission, missionText } from './missions.js';
@@ -47,6 +47,7 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 let renderer, scene, camera, sun, hemi, skyInfo, waterInfo, landmarks, track, ground, houses;
 let vegMeshes = [], groundTiles = [], cullT = 0;
 let player, arsenal, fx, map, sfx, acid, dayNight, pickups, nades, camp, hud, home$, vm, corpses;
+let zwarm = null; // builds every zombie look before play (src/zombieModel.js)
 let navT = 0, navIn = false, arena = null; const _camDir = new THREE.Vector3(); // zombie flow field timer; the play area (src/arena.js)
 let env, gfx, STATION_S = 0; // the island environment (props, lights, weather), the graphics preset, the old ride station
 const look = { dx: 0, dy: 0 }; // mouse movement since the last frame (the first-person gun sways with it)
@@ -112,7 +113,9 @@ async function boot() {
     () => { vegMeshes = buildVegetation(track, scene, { block: (x, z) => houses.blocks(x, z), onTree: (x, z, name, s) => ground.solids.addCircle(x, z, (TREE_R[name] || 0.3) * s, 'tree') }); },
     () => { map = new MiniMap(ground, $('mini'), $('mapFull'), houses); },
   ];
-  for (let i = 0; i < steps.length; i++) { await steps[i](); progress(0.05 + (0.95 * (i + 1)) / steps.length); await nextFrame(); }
+  const LT = [], lt0 = performance.now(); // how long each loading step takes, logged as [load] for checking start-up on a device
+  for (let i = 0; i < steps.length; i++) { const t = performance.now(); await steps[i](); LT.push(Math.round(performance.now() - t)); progress(0.05 + (0.95 * (i + 1)) / steps.length); await nextFrame(); }
+  const lt1 = performance.now();
   // runs start at the door of the first house, facing out
   const H0 = houses.list[0];
   if (H0) { const p = H0.doorPoint('out', 2.4), c = H0.doorCenter(); home.x = p.x; home.z = p.z; home.yaw = Math.atan2(p.x - c.x, p.z - c.z); }
@@ -125,7 +128,11 @@ async function boot() {
   vegMeshes.push(...env.vegMeshes);
   ground.nav = new NavField(ground, houses); // zombie paths round everything solid (src/nav.js)
   arena = buildArena(ground, houses, home);
+  zwarm = zombieWarmer(KINDS);
+  makeBlobs();
+  LT.push(Math.round(performance.now() - lt1));
   console.log('[arena]', JSON.stringify(arena.report));
+  console.log('[load]', JSON.stringify({ track: LT[0], sky: LT[1], terrain: LT[2], ground: LT[3], props: LT[4], trees: LT[5], map: LT[6], envNav: LT[7], total: Math.round(performance.now() - lt0), sincePage: Math.round(performance.now()) }));
   env.weather.setEnabled(save.weather);
   console.log('[env]', JSON.stringify(env.stats));
   player = new Player(scene, ground, houses, save.avatar);
@@ -147,7 +154,7 @@ async function boot() {
   pickups = new Pickups(scene); nades = new Grenades(scene);
   camp = new Camp(scene, ground, houses.list[0]); camp.refresh(save.camp);
   acid.onRock = (p) => { fx.burst(p, 10, 0x8a7a60, { speed: 3, life: 0.6, size: 0.2, grow: 1 }); const d = p.distanceTo(player.pos); if (d < 40) { sfx.rock(0.4 * (1 - d / 40)); shake = Math.max(shake, 0.4 * (1 - d / 15)); } };
-  sfx = new Sfx();
+  sfx = new Sfx(); sfx.lite = TOUCH(); // phones bake fewer takes of each sound
   env.weather.onThunder = (delay, vol) => sfx.thunder(vol, delay);
   sfx.setPlatformMuted(Platform.muted()); sfx.setMuted(!save.sound); sfx.setVolume(save.vol); sfx.setLevels(save);
   fx.onImpact = (p, wood) => sfx.impact(p, wood); // a bullet hitting the ground or a wall
@@ -198,10 +205,10 @@ async function boot() {
     // for checking zombies by eye: no waves, no dying, zombies placed in front of the player, time stepped by hand
     calm: () => { run.breakT = 1e9; player.maxHp = player.hp = 1e9; },
     spawn: (kind, d = 8, side = 0) => { const f = Math.sin(player.yaw), g = Math.cos(player.yaw), z = new Zombie(kind, scene); z.place(player.pos.x + f * d - g * side, player.pos.z + g * d + f * side, ground); z.rise = 0; zombies.push(z); return z; },
-    get zombies() { return zombies; }, get ground() { return ground; }, get run() { return run; }, get renderer() { return renderer; }, res: RES, get arena() { return arena; }, wave: (n) => startWave(n),
+    get zombies() { return zombies; }, get ground() { return ground; }, get run() { return run; }, get renderer() { return renderer; }, pool: poolStats, res: RES, get arena() { return arena; }, wave: (n) => startWave(n),
     // collision shapes within r metres drawn as orange outlines at knee height (and again at head height)
     solidsView: (cx, cz, r = 40) => { const S = ground.solids, v = []; for (const o of S.S) { if (Math.hypot(o.x - cx, o.z - cz) > r) continue; const y = ground.height(o.x, o.z); const pts = []; if (o.k === 0) for (let i = 0; i <= 16; i++) { const a = (i / 16) * 6.283; pts.push([o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r]); } else for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) { const lu = u * o.hx, lw = w * o.hz; pts.push([o.x + lu * o.c + lw * o.s, o.z - lu * o.s + lw * o.c]); } for (const h of [0.5, 1.6]) for (let i = 1; i < pts.length; i++) v.push(pts[i - 1][0], y + h, pts[i - 1][1], pts[i][0], y + h, pts[i][1]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xff7a00, depthTest: false })); m.renderOrder = 999; scene.add(m); return m; },
-    spots: () => env && env.props && env.props.spots, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
+    spots: () => env && env.props && env.props.spots, blobs: () => blobs, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
     hit: (z, dmg, head = false) => { const d = new THREE.Vector3().subVectors(z.pos, player.pos).setY(0).normalize(); const p = head ? z.headPoint(new THREE.Vector3()) : z.center(new THREE.Vector3()); const k = z.damage(dmg, d, head); fx.hit(p, d, { head, kill: k, kind: z.type }); return k; },
     step: (n = 1) => { for (let i = 0; i < n; i++) { update(1 / 30); fx.update(1 / 30); } },
     // environment checks: weather by name, time of day (0 day .. 0.5 sunset .. 1 night), a fixed camera, the env itself
@@ -242,7 +249,7 @@ function initSettings(S) {
   S.touchSens = num(S.touchSens, 0.3, 2.5, 1); S.tSize = num(S.tSize, 0.8, 1.3, LAYOUT_DEFAULTS.size); S.tOpacity = num(S.tOpacity, 0.3, 1, LAYOUT_DEFAULTS.opacity);
   S.tLeft = S.tLeft === true; S.tFloat = S.tFloat === true;
   S.musicVol = num(S.musicVol, 0, 1, LEVELS.musicVol); S.sfxVol = num(S.sfxVol, 0, 1, LEVELS.sfxVol); S.ambVol = num(S.ambVol, 0, 1, LEVELS.ambVol);
-  S.gfx = ['auto', 'high', 'medium', 'low'].includes(S.gfx) ? S.gfx : 'auto'; S.blood = S.blood !== false; S.weather = S.weather !== false;
+  S.gfx = ['auto', 'high', 'medium', 'low'].includes(S.gfx) ? S.gfx : 'auto'; S.blood = S.blood !== false; S.perf = S.perf === true; S.weather = S.weather !== false;
   S.view = ['first', 'third'].includes(S.view) ? S.view : 'first';
   if (DEBUG && ['first', 'third'].includes(params.get('view'))) S.view = params.get('view');
 }
@@ -829,6 +836,27 @@ function adaptRes(dt) {
   else if (RES.fast > 5 && p < RES.cap) p = Math.min(RES.cap, p + 0.125);
   if (p !== RES.pr) { RES.pr = p; RES.slow = RES.fast = 0; RES.changes++; renderer.setPixelRatio(p); renderer.setSize(window.innerWidth, window.innerHeight); }
 }
+// soft round shadows under the zombies, the fallen and (when the preset draws no real shadows) the player:
+// one instanced mesh, one draw call for all of them
+let blobs = null; const _bm = new THREE.Matrix4(), _bq = new THREE.Quaternion(), _bs = new THREE.Vector3(), _bp = new THREE.Vector3();
+function makeBlobs() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const r = g.createRadialGradient(32, 32, 4, 32, 32, 31); r.addColorStop(0, 'rgba(0,0,0,0.55)'); r.addColorStop(0.6, 'rgba(0,0,0,0.3)'); r.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, fog: true });
+  blobs = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), m, 96);
+  blobs.frustumCulled = false; blobs.renderOrder = 1; blobs.count = 0; scene.add(blobs);
+}
+function updateBlobs() {
+  if (!blobs) return;
+  let n = 0;
+  const put = (x, z, y, s) => { if (n >= 96) return; _bm.compose(_bp.set(x, y + 0.04, z), _bq, _bs.set(s, 1, s)); blobs.setMatrixAt(n++, _bm); };
+  if (!QUALITY.shadows && player.hp > 0) put(player.pos.x, player.pos.z, ground.height(player.pos.x, player.pos.z), 0.95);
+  for (const z of zombies) if (z.rise < 0.9) put(z.pos.x, z.pos.z, z.pos.y, 1.15 * z.size * (1 - z.rise));
+  for (const z of corpses.list) put(z.pos.x, z.pos.z, ground.height(z.pos.x, z.pos.z), 1.3 * z.size);
+  blobs.count = n; blobs.instanceMatrix.needsUpdate = true;
+}
 function loop(now) {
   requestAnimationFrame(loop);
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
@@ -837,6 +865,7 @@ function loop(now) {
   if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead') vm.render(renderer); return; } // debug: hold this moment
   if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1; for (let i = 0; i < n; i++) update(dt); }
   else if (state === 'title') titleCam(dt);
+  if (zwarm && state !== 'play') { if (zwarm.step() === 0 && !zwarm.compiled) { zwarm.compiled = true; zwarm.compile(renderer, scene, camera); } } // zombie looks built ahead, one per frame
   if (DEMO && state === 'cards') pickCard(Math.floor(Math.random() * offer.length));
   if (dayNight) dayNight.update(dt);
   if (env) {
@@ -854,7 +883,8 @@ function loop(now) {
   if (player && player.view === 'first' && state !== 'title' && state !== 'dead') vm.render(renderer); // hands and gun on top (not once killed: the view falls to the ground)
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').classList.remove('show'); }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
-  if (DEBUG) { loop.n = (loop.n || 0) + 1; loop.t = (loop.t || 0) + dt; if (loop.t > 1) { $('fps').textContent = `${Math.round(loop.n / loop.t)} fps \u00B7 ${zombies.length} z \u00B7 ${renderer.info.render.calls} calls \u00B7 res ${renderer.getPixelRatio()}`; loop.n = 0; loop.t = 0; } }
+  if (!DEBUG && !save.perf && $('fps').textContent) $('fps').textContent = '';
+  if (DEBUG || save.perf) { loop.n = (loop.n || 0) + 1; loop.t = (loop.t || 0) + dt; if (loop.t > 1) { $('fps').textContent = `${Math.round(loop.n / loop.t)} fps \u00B7 ${zombies.length} z \u00B7 ${renderer.info.render.calls} calls \u00B7 res ${renderer.getPixelRatio()}`; loop.n = 0; loop.t = 0; } }
 }
 // the listener sits at the player's head (the camera on the main page) and faces the camera's way; the music
 // follows the fight: calm, a wave (more with zombies close), the boss, silence once killed
@@ -969,6 +999,7 @@ function update(dt) {
   }
   groanCool -= dt;
   acid.update(dt, player, ground, houses, fx, acidHit);
+  updateBlobs();
   pickups.update(dt, player, ground, takePickup, crateLanded);
   camp.update(dt, zombies, houses, fx, sfx, (z, dmg, dir) => { if (z.damage(dmg, dir)) killReward(z, false, 'turret'); }, state === 'play');
   if (state === 'play' && save.camp.med && player.hp > 0 && player.hp < player.maxHp && houses.houseOf(player.pos.x, player.pos.z) === houses.list[0]) player.hp = Math.min(player.maxHp, player.hp + MED_HPS[save.camp.med] * dt);
@@ -1017,6 +1048,7 @@ function update(dt) {
   if (DEMO) { update.logT = (update.logT || 0) + dt; if (update.logT > 3) { update.logT = 0; console.log(`[demo] wave ${run.wave} kills ${run.kills} alive ${alive} hp ${Math.ceil(player.hp)} shots ${run.shots} hits ${run.hits}`); } }
 }
 
+const FAR_TREES = 140; // past this a tree tile shows its stand-ins (src/island/trees.js impostor)
 function cullVeg(dt, cam) {
   cullT -= dt;
   if (cullT > 0) return;
@@ -1027,7 +1059,8 @@ function cullVeg(dt, cam) {
     if (!bs) continue;
     const d = bs.center.distanceTo(cam) - bs.radius;
     if (m.userData.lod === 'hi') m.visible = d < 60;
-    else if (m.userData.lod === 'lo') m.visible = d >= 60 && d < far;
+    else if (m.userData.lod === 'lo') m.visible = d >= 60 && d < FAR_TREES;
+    else if (m.userData.lod === 'far') m.visible = d >= FAR_TREES && d < far; // stand-ins of about 24 triangles
     else if (m.userData.lod === 'cover') m.visible = d < 120;
     else m.visible = d < Math.min(260, far);
   }

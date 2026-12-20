@@ -340,6 +340,7 @@ export class SettingsPanel {
     }
     h += `<div class="set"><b>Camera shake</b>${seg('shake', [[true, 'On'], [false, 'Off']])}</div>`;
     h += `<div class="set"><b>Blood</b>${seg('blood', [[true, 'On'], [false, 'Off']])}</div>`;
+    h += `<div class="set"><b>Frame rate</b>${seg('perf', [[false, 'Hidden'], [true, 'Shown']])}<span>Shows frames per second, draw calls, zombies and resolution while you play, to check how a device copes.</span></div>`;
     h += `<div class="set"><b>Weather</b>${seg('weather', [[true, 'On'], [false, 'Off']])}</div>`;
     if (!this.ctx.compact) h += `<div class="set"><b>Graphics</b>${seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}<span>Low runs best on older devices. High adds denser rain, softer shadows and more lamplight. Applies on the next load.</span></div></div>`;
     this.root.innerHTML = h;

@@ -50,4 +50,9 @@ export const TOUCH_ICONS = {
   use: line('<path d="M6 3h10v18H6z"/><circle cx="13" cy="12" r="1" fill="currentColor"/>'),
   lock: line('<rect x="5" y="11" width="14" height="9"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
   pause: line('<path d="M8 5v14M16 5v14"/>'),
+  melee: line('<path d="M4 20l9-9"/><path d="M13 11l6-7 1 1-7 6"/><path d="M6 15l3 3"/>'),
+  roll: line('<path d="M4 14a8 8 0 0 0 15 2"/><path d="M19 10a8 8 0 0 0-14-3"/><path d="M19 20v-4h-4M5 3v4h4"/>'),
+  build: line('<path d="M3 9h18M3 15h18M6 5v14M18 5v14"/>'),
+  flare: line('<path d="M9 21l6-12"/><path d="M15 9l2-4M18 7l3-1M14 4l1-2"/>'),
+  light: line('<path d="M9 3h6l-1 6h-4z"/><path d="M10 9v11h4V9"/><path d="M5 4l2 2M19 4l-2 2"/>'),
 };

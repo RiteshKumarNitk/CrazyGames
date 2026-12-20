@@ -187,6 +187,14 @@ export class ViewModel {
     this.ads = 0; this.sprint = 0; this.sprintBlock = 0; this.swayX = 0; this.swayY = 0; this.bobK = 0; this.time = 0;
     this.kz = new Spring(); this.kr = new Spring(); this.ky = new Spring(); this.kroll = new Spring(); this.land = new Spring(); this.buzz = 0;
     this.onEject = null; this.scoped = false;
+    // the knife: drawn for a melee slash from low right across to the left, while the gun dips out of the way
+    this.knife = new THREE.Group(); this.meleeT = 0;
+    const steel = new THREE.MeshStandardMaterial({ color: 0xb8bcc0, metalness: 0.8, roughness: 0.3 }), grip = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.9 });
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.026, 0.15), steel); blade.position.z = -0.1; blade.scale.set(1, 1, 1);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.013, 0.04, 4), steel); tip.rotation.x = -Math.PI / 2; tip.position.z = -0.195; tip.scale.set(0.6, 1, 1);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.03, 0.09), grip); handle.position.z = 0.015;
+    const fist = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.055, 0.07), grip); fist.position.set(0, -0.005, 0.02);
+    this.knife.add(blade, tip, handle, fist); this.knife.visible = false; this.scene.add(this.knife);
     // muzzle smoke: a few soft puffs that drift up and fade (a small pool, reused)
     const st = smokeTexture();
     this.puffs = []; this.pi = 0;
@@ -238,6 +246,8 @@ export class ViewModel {
     if (this.next === id) return;
     this.next = id; this.lowering = true; this.switchT = 0;
   }
+  // a melee slash (looks only; the game decides what it hits)
+  melee() { this.meleeT = 1e-4; }
   fire(w, aiming) {
     if (!this.cur) return;
     const F = FEEL[this.cur.id], a = aiming ? 0.55 : 1;
@@ -297,6 +307,18 @@ export class ViewModel {
     // switching: drop out of view and come back up
     const sw = this.next ? ease(this.switchT) : this.switchT < 1 ? 1 - ease(this.switchT) : 0;
     if (sw) { H.position.y -= 0.24 * sw; H.position.x += 0.03 * sw; H.rotation.x -= 0.9 * sw; H.rotation.z += 0.35 * sw; }
+    // melee: the gun dips and the knife sweeps across the view in about a third of a second
+    if (this.meleeT > 0) {
+      this.meleeT += dt / 0.34;
+      if (this.meleeT >= 1) { this.meleeT = 0; this.knife.visible = false; }
+      else {
+        const u = this.meleeT, s = Math.sin(u * Math.PI), e = ease(Math.min(1, u / 0.7));
+        H.position.y -= 0.14 * s; H.position.x += 0.07 * s; H.rotation.x -= 0.4 * s;
+        this.knife.visible = true;
+        this.knife.position.set(0.26 - 0.42 * e, -0.22 + 0.13 * Math.sin(e * Math.PI), -0.27 - 0.1 * e);
+        this.knife.rotation.set(-0.25 - 0.2 * s, 0.95 - 1.7 * e, 1.0 - 1.5 * e);
+      }
+    }
     // the support hand
     this.cur.L.position.copy(A.left);
     // flash

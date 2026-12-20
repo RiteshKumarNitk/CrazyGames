@@ -12,6 +12,7 @@
   "dependencies": {
     "@capacitor/android": "^8.7.1",
     "@capacitor/core": "^8.7.1",
+    "@capacitor/haptics": "^8.0.2",
     "@capacitor/ios": "^8.7.1",
     "esbuild": "^0.28.2",
     "three": "^0.187.0"

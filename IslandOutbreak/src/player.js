@@ -5,12 +5,18 @@
 // when hurt and a fall when killed. Every layer is a smoothed weight, so poses blend instead of snapping.
 // The gun sits in front of the chest (gunMount) and both arms reach for it with two-bone IK: the firing
 // hand on the grip, the support hand on the foregrip, pump or under the pistol, or wherever the reload takes it.
+// Also here: the dodge roll (a burst of speed with a moment of safety), the melee slash, the limp and heavy breathing
+// of a badly hurt survivor (with dirt and blood darkening the clothes), and the main page's emotes.
 import * as THREE from 'three';
 import { buildSurvivorRig, disposeRig, SKEL } from './survivorModel.js';
 import { buildGunModel } from './gunModels.js';
 import { GunAnimator } from './viewmodel.js';
 
 const WALK = 5.2, SPRINT = 8.2, GRAV = 22, JUMP_V = 7.5, RADIUS = 0.35;
+// the dodge roll: how long, how fast at the start, how long it keeps you from harm, and how soon it can be used again
+export const ROLL = { time: 0.55, speed: 10, safe: 0.35, cool: 1.2 };
+export const INJURED = 0.35; // below this share of health the survivor limps and breathes hard (looks only)
+export const EMOTES = ['wave', 'salute', 'cheer'];
 const CAM_BACK = 4.0, CAM_UP = 1.75, CAM_SIDE = 0.85, EYE = 1.62;
 const _d = new THREE.Vector3();
 
@@ -30,6 +36,7 @@ const HOLD = {
   },
 };
 const TITLE_READY = { ready: true }, TITLE_RELAX = { ready: false };
+const CHEER = [-0.12, 0.3, 0.12, -1.25, 0.1, 0]; // emote: the gun raised overhead
 const KICK = { pistol: 0.7, smg: 0.35, shotgun: 1.3, rifle: 1.1 }; // how hard each shot shoves the gun back (looks only)
 const PIVOT_Y = SKEL.shoulderY, L1 = SKEL.upper, L2 = SKEL.fore + SKEL.grip;
 
@@ -85,12 +92,16 @@ export class Player {
     this.kick = new Spring(); this.land = new Spring(); this.lastRecoil = 0;
     this.swT = 1; this.oldGun = null; this.deathT = 0; this.hurtSide = 1; this.t = 0; this.dt = 1 / 60;
     this.camY = null; this.camBackS = CAM_BACK;
+    this.rollT = 0; this.rollCool = 0; this.rollCoolMul = 1; this.rollX = 0; this.rollZ = 1; this.meleeT = 0; this.emote = null; this.inj = 0; this.grime = 0;
     this.makeGun('pistol');
     this.setAvatar(avatar);
   }
   setAvatar(avatar) {
     const old = this.rig;
     this.rig = buildSurvivorRig(avatar, { shadow: true });
+    // its own copy of the shared material, so dirt and blood can darken this survivor only
+    if (!this.mat && this.rig.meshes[0]) this.mat = this.rig.meshes[0].material.clone();
+    if (this.mat) for (const m of this.rig.meshes) m.material = this.mat;
     this.rig.gunMount.add(this.gun); if (this.oldGun) this.rig.gunMount.add(this.oldGun);
     if (old) { this.rig.root.position.copy(old.root.position); this.rig.root.rotation.copy(old.root.rotation); this.rig.root.visible = old.root.visible; this.scene.remove(old.root); disposeRig(old); }
     this.scene.add(this.rig.root);
@@ -121,10 +132,24 @@ export class Player {
   spawn(x, z, yaw) {
     this.pos.set(x, this.ground.height(x, z), z); this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = -0.08; this.hp = this.maxHp; this.onGround = true; this.hurtT = 0;
-    this.deathT = 0; this.camY = null;
+    this.deathT = 0; this.camY = null; this.rollT = 0; this.rollCool = 0; this.meleeT = 0; this.emote = null; this.grime = 0;
     if (this.oldGun) { this.oldGun.removeFromParent(); this.oldGun = null; } this.gun.visible = true; this.swT = 1; this.camBackS = CAM_BACK; this.kick.x = this.kick.v = this.land.x = this.land.v = 0;
   }
   forward(out) { return out.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); }
+  // a dodge roll the way the stick points (backwards when it is centred); false while it cools down or in the air
+  roll(mx, mz) {
+    if (this.rollT > 0 || this.rollCool > 0 || !this.onGround || this.hp <= 0) return false;
+    const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), rx = -fz, rz = fx;
+    let x = fx * mz + rx * mx, z = fz * mz + rz * mx; const l = Math.hypot(x, z);
+    if (l < 0.2) { x = -fx; z = -fz; } else { x /= l; z /= l; }
+    this.rollX = x; this.rollZ = z; this.rollT = ROLL.time; this.rollCool = ROLL.cool * this.rollCoolMul;
+    return true;
+  }
+  get rolling() { return this.rollT > 0; }
+  // the first part of a roll: hits do not land
+  get safe() { return this.rollT > ROLL.time - ROLL.safe; }
+  melee() { this.meleeT = 1e-4; }
+  setEmote(name) { this.emote = EMOTES.includes(name) ? { name, t: 0 } : null; }
   // input: { mx, mz } in -1..1 (mz forward), sprint, jump
   update(dt, inp) {
     const G = this.ground;
@@ -132,8 +157,10 @@ export class Player {
     let mx = inp.mx, mz = inp.mz; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     const wading = G.wading(this.pos.x, this.pos.z);
     const speed = (inp.sprint && mz > 0.2 && !wading ? SPRINT : WALK) * (wading ? 0.55 : 1) * this.speedMul;
-    const wx = (fx * mz + rx * mx) * speed, wz = (fz * mz + rz * mx) * speed;
-    const k = this.onGround ? 14 : 3; // quick on the ground, little air control
+    let wx = (fx * mz + rx * mx) * speed, wz = (fz * mz + rz * mx) * speed;
+    this.rollCool = Math.max(0, this.rollCool - dt);
+    if (this.rollT > 0) { this.rollT = Math.max(0, this.rollT - dt); const v = ROLL.speed * (0.45 + 0.55 * (this.rollT / ROLL.time)) * this.speedMul; wx = this.rollX * v; wz = this.rollZ * v; }
+    const k = this.rollT > 0 ? 30 : this.onGround ? 14 : 3; // quick on the ground, little air control
     this.vel.x += (wx - this.vel.x) * Math.min(1, k * dt);
     this.vel.z += (wz - this.vel.z) * Math.min(1, k * dt);
     // move axis by axis so the player slides along deep water and the island edge
@@ -144,7 +171,7 @@ export class Player {
       const ox = this.pos.x, oz = this.pos.z;
       if (G.solids.resolve(this.pos, RADIUS) && !G.walkable(this.pos.x, this.pos.z)) { this.pos.x = ox; this.pos.z = oz; }
     }
-    if (inp.jump && this.onGround) { this.vel.y = JUMP_V; this.onGround = false; }
+    if (inp.jump && this.onGround && !(this.rollT > 0)) { this.vel.y = JUMP_V; this.onGround = false; }
     this.vel.y -= GRAV * dt; this.pos.y += this.vel.y * dt;
     const h = G.height(this.pos.x, this.pos.z);
     const was = this.onGround, fall = this.vel.y;
@@ -152,9 +179,16 @@ export class Player {
     else if (this.onGround && this.pos.y - h < 0.6 && this.vel.y <= 0) this.pos.y = h; // walk down slopes and porch steps
     else this.onGround = false;
     this.landed = !was && this.onGround && fall < -4;
+    // a long drop while running ends in a landing roll the way you were going (no cooldown used)
+    if (this.landed && fall < -10 && this.rollT <= 0) { const v = Math.hypot(this.vel.x, this.vel.z); if (v > 2) { this.rollX = this.vel.x / v; this.rollZ = this.vel.z / v; this.rollT = ROLL.time * 0.85; this.landRoll = true; } }
     const sp = Math.hypot(this.vel.x, this.vel.z); this.speed = sp;
     this.walkT += dt * sp * 1.7;
     this.hurtT = Math.max(0, this.hurtT - dt);
+    if (this.meleeT > 0) { this.meleeT += dt / 0.4; if (this.meleeT >= 1) this.meleeT = 0; }
+    // badly hurt: a limp and hard breathing come in slowly; dirt and blood build up with every wound (looks only)
+    this.inj += ((this.hp > 0 && this.hp < this.maxHp * INJURED ? 1 : 0) - this.inj) * Math.min(1, dt * 2);
+    this.grime += (Math.max(0, 1 - this.hp / this.maxHp) - this.grime) * Math.min(1, dt * 0.8);
+    if (this.mat) { const g = this.grime; this.mat.color.setRGB(1 - 0.28 * g, 1 - 0.38 * g, 1 - 0.4 * g); }
     // animation (looks only)
     if (this.recoil > this.lastRecoil + 1e-3) this.kick.v += 9 * (KICK[this.gunId] || 1); // a shot was fired since the last frame
     this.recoil = Math.max(0, this.recoil - dt * 8); this.lastRecoil = this.recoil;
@@ -164,6 +198,8 @@ export class Player {
   // the main page: breathing and looking around; ready: gun at the hip, otherwise lowered (while dressing up)
   idle(dt, ready = false) {
     this.idleT += dt;
+    if (this.emote) { this.emote.t += dt; if (this.emote.t > 2.6) this.emote = null; }
+    if (this.mat && this.grime) { this.grime = 0; this.mat.color.setRGB(1, 1, 1); }
     this.rig.body.visible = true;
     this.pose(dt, ready ? TITLE_READY : TITLE_RELAX);
   }
@@ -192,8 +228,12 @@ export class Player {
     if (!R.root.visible) return; // first person: the body is not drawn, so it is not posed
 
     const fall = dead ? ease((this.deathT - 0.15) / 0.75) : 0, buckle = dead ? ease(this.deathT / 0.3) : 0;
-    const hurt = ease(this.hurtT / 0.35) * (dead ? 0 : 1);
-    const breathe = Math.sin(t * 1.7);
+    const hurt = ease(this.hurtT / 0.35) * (dead ? 0 : 1), inj = title ? 0 : this.inj * (1 - fall);
+    const breathe = Math.sin(t * (1.7 + 1.6 * inj)) * (1 + 2.2 * inj); // hurt: faster and deeper
+    // the roll: a tuck and a full turn forward; melee: the gun thrusts out and across
+    const ru = this.rollT > 0 ? 1 - this.rollT / ROLL.time : 0, rs = this.rollT > 0 ? Math.sin(ru * Math.PI) : 0;
+    const ms = this.meleeT > 0 ? Math.sin(this.meleeT * Math.PI) : 0;
+    const em = title && this.emote ? this.emote : null, ek = em ? ease(Math.min(em.t / 0.3, (2.6 - em.t) / 0.3, 1)) : 0;
     const pitch = title ? -0.05 : dead ? 0 : this.pitch;
     // ---- legs: stride from the real velocity (forward, backward, sideways), knees fold on the swing
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
@@ -203,12 +243,15 @@ export class Player {
     const amp = K.move * (0.5 + 0.35 * K.sprint) * (1 - air);
     const side = amp * 0.5 * dirS, squat = Math.max(0, -land) * 2.2;
     let tL = -s * amp * dirF, tR = s * amp * dirF;
+    tR *= 1 - 0.55 * inj; // the hurt leg takes short steps
     let kL = 0.06 + Math.max(0, c * fwd) * amp * 1.6, kR = 0.06 + Math.max(0, -c * fwd) * amp * 1.6;
     // in the air: one knee up, the other trailing (tucked going up, reaching for the ground coming down)
     const up = this.vel.y > 0 ? 1 : 0.55;
     tL += (-0.75 * up - tL) * air; kL += (1.15 * up - kL) * air; tR += (-0.15 - tR) * air; kR += (0.55 - kR) * air;
     // landing: the knees give
     tL -= squat * 0.9; tR -= squat * 0.9; kL += squat * 1.8; kR += squat * 1.8;
+    // rolling: knees to the chest
+    tL -= 1.5 * rs; tR -= 1.4 * rs; kL += 2.0 * rs; kR += 2.1 * rs;
     // aiming: a slightly wider, softer stance
     kL += 0.08 * K.aim; kR += 0.08 * K.aim;
     // killed: the knees buckle, then the body tips over backwards and the legs go slack
@@ -220,8 +263,8 @@ export class Player {
     // ---- body: bounce on each step, lean into the run and the strafe
     const bob = (Math.abs(s) - 0.5) * 0.05 * K.move * (1 - air) * (1 + 0.6 * K.sprint);
     const lean = (0.05 * K.move * dirF + 0.2 * K.sprint) * (1 - air * 0.5);
-    R.body.position.set(0, bob - squat * 0.22 - 0.04 * K.aim - 0.33 * slump + 0.16 * fall, -0.25 * fall);
-    R.body.rotation.set(lean * (1 - fall) - 1.48 * fall, 0, -dirS * 0.06 * K.move);
+    R.body.position.set(0, bob - squat * 0.22 - 0.04 * K.aim - 0.33 * slump + 0.16 * fall - 0.55 * rs - 0.04 * inj, -0.25 * fall);
+    R.body.rotation.set(lean * (1 - fall) - 1.48 * fall + Math.PI * 2 * ease(ru) * (this.rollT > 0 ? 1 : 0) + 0.12 * inj, 0, -dirS * 0.06 * K.move + Math.sin(ph) * 0.07 * inj * K.move);
     // ---- torso: turn for the stance, counter the hips, follow the aim a little, breathe, flinch
     const blade = H.blade * (1 - 0.7 * K.sprint) * (1 - 0.6 * K.relax) * (1 - fall);
     R.hips.rotation.set(0, s * 0.12 * amp + blade * 0.35, 0);
@@ -233,6 +276,9 @@ export class Player {
     // ---- the gun: blend the holds, swing it about the shoulders with the aim, add recoil and breathing
     for (let i = 0; i < 6; i++) _h[i] = H.hip[i];
     mix(_h, H.aim, ease(K.aim)); mix(_h, H.sprint, K.sprint * (1 - K.aim)); mix(_h, H.reload, K.reload); mix(_h, H.low, low); mix(_h, H.relax, Math.max(K.relax, Math.min(1, dying * 3)));
+    if (ms) { _h[2] += 0.22 * ms; _h[0] += 0.12 * ms; _h[3] -= 0.5 * ms; _h[4] -= 0.7 * ms; } // a slash: the gun hand sweeps out and across
+    if (rs) mix(_h, H.low, rs);
+    if (em && em.name === 'cheer') mix(_h, CHEER, ek); // the gun held up high
     const swing = pitch * (1 - 0.7 * K.sprint) * (1 - K.relax) * (1 - K.reload * 0.5);
     _o.set(_h[0], _h[1] + breathe * 0.004 * (1 - 0.6 * K.aim), _h[2] - kick * 0.12).applyAxisAngle(_X, -swing);
     const M = R.gunMount;
@@ -249,9 +295,18 @@ export class Player {
     _tL.applyMatrix4(_m);
     const off = Math.max(low * 0.85, pistol ? Math.max(K.sprint * (1 - K.aim), K.relax) : 0, Math.min(1, dying * 2.5));
     if (off > 0) { _rest.set(S.shoulderX + 0.06, S.shoulderY - S.spine - 0.58, 0.06 + 0.05 * breathe); _tL.lerp(_rest, off); }
+    // emotes (the main page): the free hand waves, salutes or punches the air
+    if (ek) {
+      const top = S.shoulderY - S.spine, et = em.t;
+      if (em.name === 'wave') _rest.set(S.shoulderX + 0.22 + Math.sin(et * 11) * 0.09, top + 0.36, 0.08);
+      else if (em.name === 'salute') _rest.set(0.07, top + 0.3, 0.14);
+      else _rest.set(S.shoulderX + 0.08, top + 0.5 + Math.abs(Math.sin(et * 6)) * 0.06, 0.05);
+      _tL.lerp(_rest, ek);
+    }
     const longAim = pistol ? 0 : K.aim;
     _poleR.set(-0.75 - 0.25 * longAim, -0.7 + 0.35 * longAim, -0.3);
     _poleL.set(pistol ? 0.5 : 0.25, -1, pistol ? 0 : 0.15);
+    if (ek) _poleL.lerp(_X, ek * 0.6); // a raised arm keeps its elbow out to the side
     reach(R.armR, R.elbowR, _tR, _poleR);
     reach(R.armL, R.elbowL, _tL, _poleL);
   }
@@ -262,11 +317,12 @@ export class Player {
     const fall = this.hp <= 0 ? ease(this.deathT / 0.9) : 0;
     if (this.view === 'first') {
       const bob = this.onGround ? Math.min(1, this.speed / 5) : 0;
-      const dip = Math.max(-0.08, this.land.x * 0.3); // a small give when landing from a jump
+      const dip = Math.max(-0.08, this.land.x * 0.3) - (this.rollT > 0 ? 0.75 * Math.sin((1 - this.rollT / ROLL.time) * Math.PI) : 0); // a small give when landing; down low in a roll
       this.camPos.set(this.pos.x, this.pos.y + EYE + (Math.abs(Math.cos(this.walkT)) - 0.5) * 0.045 * bob + dip - (EYE - 0.32) * fall, this.pos.z);
       cam.position.copy(this.camPos);
       cam.lookAt(this.camPos.x + this.dir.x * 20, this.camPos.y + this.dir.y * 20 + 6 * fall, this.camPos.z + this.dir.z * 20);
       if (fall > 0) cam.rotateZ(0.5 * fall); // killed: down to the ground, the view tips over
+      if (this.rollT > 0) cam.rotateZ(0.12 * Math.sin((1 - this.rollT / ROLL.time) * Math.PI) * (this.rollX * Math.cos(this.yaw) - this.rollZ * Math.sin(this.yaw) > 0 ? -1 : 1));
       this.camBack = 0;
       return;
     }

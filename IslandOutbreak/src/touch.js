@@ -1,5 +1,6 @@
 // Phone and tablet controls: a virtual joystick on the left, drag anywhere else to look, and action buttons on
-// the right (fire, aim, reload, jump, sprint, grenade, switch gun, door use and lock, pause). Built on Touch
+// the right (fire, aim, reload, jump, sprint, grenade, switch gun, melee, dodge roll, door use and lock, pause), and
+// buttons that show only when they can be used (build a barricade in the break, throw a flare, the flashlight). Built on Touch
 // Events, so any number of fingers work at once: each finger is tracked by its identifier and owns one control.
 // Buttons swallow their own touches, so pressing one never turns the camera; the fire button is the exception
 // that FPS players expect: dragging on it aims while it fires.
@@ -23,7 +24,9 @@ const BUTTONS = [
   // name, label, hold (true: down/up both matter), class
   ['fire', 'Fire', true, 'big'], ['aim', 'Aim', false, ''], ['reload', 'Reload', false, ''], ['jump', 'Jump', true, ''],
   ['nade', 'Grenade', false, 'sm'], ['swap', 'Switch', false, 'sm'], ['sprint', 'Sprint', false, 'sm'],
+  ['melee', 'Melee', false, 'sm'], ['roll', 'Roll', false, 'sm'],
   ['use', 'Use', true, 'ctx'], ['lock', 'Lock', false, 'ctx'], ['pause', 'Pause', false, 'top'],
+  ['build', 'Build', false, 'ctx'], ['flare', 'Flare', false, 'ctx'], ['light', 'Light', false, 'ctx'],
 ];
 
 export class TouchControls {
@@ -87,7 +90,12 @@ export class TouchControls {
   get sprint() { return (this.sprintOn || this.move.mag > 0.94) && this.move.y > 0.5; }
   // on during a run only; context buttons (door use and lock) show when there is a door
   setEnabled(on) { this.enabled = on; this.root.classList.toggle('on', on); if (!on) this.release(); }
-  setContext(door) { this.btn.use.classList.toggle('show', !!door); this.btn.lock.classList.toggle('show', !!door); }
+  // use: the Use button without Lock (a bonus cache to open); extra: { build, flare, light } show those buttons
+  setContext(door, use = false, extra = null) {
+    this.btn.use.classList.toggle('show', !!door || !!use); this.btn.lock.classList.toggle('show', !!door);
+    if (extra) for (const k of ['build', 'flare', 'light']) this.btn[k].classList.toggle('show', !!extra[k]);
+  }
+  setLight(on) { this.btn.light.classList.toggle('on', !!on); }
   setAim(on) { this.btn.aim.classList.toggle('on', on); }
   release() { this.stick = null; this.looks.clear(); this.fingers.clear(); this.move = { x: 0, y: 0, mag: 0 }; this.held = {}; this.knob.style.transform = ''; this.base.classList.remove('on'); for (const b of Object.values(this.btn)) b.classList.remove('down'); }
   // { size (0.8..1.3), opacity (0.3..1), left (swap sides), floating (stick appears under the thumb) }

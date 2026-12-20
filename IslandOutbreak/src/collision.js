@@ -44,6 +44,56 @@ export class Colliders {
     const ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
     this._insert(id, x - ex, z - ez, x + ex, z + ez); return id;
   }
+  // take a shape away again (a barricade that broke); its id stays reserved
+  remove(id) {
+    const S = this.S[id]; if (!S || S.gone) return false;
+    S.gone = true; this.count[S.k === 0 ? 'circle' : 'box']--;
+    const e = S.k === 0 ? [S.r, S.r] : [Math.abs(S.c) * S.hx + Math.abs(S.s) * S.hz, Math.abs(S.s) * S.hx + Math.abs(S.c) * S.hz];
+    for (let iz = this._iz(S.z - e[1]); iz <= this._iz(S.z + e[1]); iz++) for (let ix = this._ix(S.x - e[0]); ix <= this._ix(S.x + e[0]); ix++) {
+      const a = this.cells.get(this._key(ix, iz)); if (!a) continue; const i = a.indexOf(id); if (i >= 0) a.splice(i, 1);
+    }
+    return true;
+  }
+  // cover: where a bullet ray (o, d unit 3D, from t0 to t1) first meets a shape at a height the shape really has (trunks
+  // stand 9 m, barricades 1.4 m, everything else to the top of the body band), or -1. Walks the grid cells under the ray.
+  rayHit(o, d, t0, t1, ground = null) {
+    if (!this.S.length) return -1;
+    const h = Math.hypot(d.x, d.z); if (h < 1e-6) return -1;
+    const st = ++this._stamp, seen = this._seen; let best = -1;
+    const step = CELL * 0.5, n = Math.ceil((t1 - t0) * h / step) + 1;
+    for (let k = 0; k <= n; k++) {
+      const t = t0 + (k * step) / h; if (best > 0 && t > best + CELL / h) break;
+      const x = o.x + d.x * t, z = o.z + d.z * t;
+      for (let iz = this._iz(z - 1); iz <= this._iz(z + 1); iz++) for (let ix = this._ix(x - 1); ix <= this._ix(x + 1); ix++) {
+        const a = this.cells.get(this._key(ix, iz)); if (!a) continue;
+        for (let i = 0; i < a.length; i++) {
+          const id = a[i]; if (seen[id] === st) continue; seen[id] = st;
+          const S = this.S[id], tt = this._rayShape(S, o, d, t0, t1);
+          if (tt < 0 || (best > 0 && tt >= best)) continue;
+          const px = o.x + d.x * tt, pz = o.z + d.z * tt, y = o.y + d.y * tt, g = ground ? ground.height(px, pz) : 0;
+          const top = S.tag === 'tree' ? 9 : S.tag === 'barricade' ? 1.4 : BAND[1];
+          if (y >= g - 0.1 && y <= g + top) best = tt;
+        }
+      }
+    }
+    return best;
+  }
+  // where the ray first enters shape S, in t (the ray's own length), or -1
+  _rayShape(S, o, d, t0, t1) {
+    if (S.k === 0) {
+      const fx = o.x - S.x, fz = o.z - S.z, a = d.x * d.x + d.z * d.z, b = fx * d.x + fz * d.z, c = fx * fx + fz * fz - S.r * S.r;
+      if (c <= 0) return t0; const disc = b * b - a * c; if (disc < 0) return -1;
+      const t = (-b - Math.sqrt(disc)) / a; return t >= t0 && t <= t1 ? t : -1;
+    }
+    const dx = o.x - S.x, dz = o.z - S.z, u = dx * S.c - dz * S.s, v = dx * S.s + dz * S.c, du = d.x * S.c - d.z * S.s, dv = d.x * S.s + d.z * S.c;
+    let lo = t0, hi = t1;
+    for (const [p, q, e] of [[u, du, S.hx], [v, dv, S.hz]]) {
+      if (Math.abs(q) < 1e-9) { if (Math.abs(p) > e) return -1; continue; }
+      let a = (-e - p) / q, b = (e - p) / q; if (a > b) { const t = a; a = b; b = t; }
+      lo = Math.max(lo, a); hi = Math.min(hi, b); if (lo > hi) return -1;
+    }
+    return lo;
+  }
   // the shapes whose cells touch the square around (x, z), each once
   near(x, z, r) {
     const q = this._q; q.length = 0;

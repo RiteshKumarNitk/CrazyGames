@@ -2,7 +2,7 @@
 // Types: Walker (the crowd), Runner (fast, weak), Brute (huge, charges, smashes doors), Spitter (keeps its
 // distance and lobs acid), Bloater (swells up and explodes; the blast hurts zombies too).
 import * as THREE from 'three';
-import { buildZombieRig, VARIANTS, SPINE_Y, LEG, ZMAT, BOSS_GLOW } from './zombieModel.js';
+import { takeZombieRig, releaseZombieRig, VARIANTS, SPINE_Y, LEG, ZMAT, BOSS_GLOW } from './zombieModel.js';
 
 // visual effects (set by the game; tests run without): footstep dust, sparks, spit spray, death dust
 let FX = null;
@@ -62,7 +62,7 @@ export class Zombie {
   // opts.hpMul scales health (later waves)
   constructor(type, scene, opts = {}) {
     this.id = ++uid; this.type = type; this.T = TYPES[type];
-    this.rig = buildZombieRig(Math.floor(Math.random() * VARIANTS), this.T.scale * (0.95 + Math.random() * 0.1), type);
+    this.rig = takeZombieRig(Math.floor(Math.random() * VARIANTS), this.T.scale * (0.95 + Math.random() * 0.1), type);
     this.size = this.rig.root.scale.x; this.baseSize = this.size;
     scene.add(this.rig.root);
     this.scene = scene;
@@ -288,7 +288,6 @@ export class Zombie {
     const every = busy || dist < ANIM_NEAR ? 1 : dist < ANIM_FAR ? 2 : 3;
     this.animAcc += dt; this.animN++;
     if (this.animN >= every || this.animAcc >= 0.07) { this.animate(this.animAcc, dist, atDoor, living); this.animAcc = 0; this.animN = 0; this.poses++; }
-    R.headMeshes[1].visible = dist < 28; // the jaw: too small to see further off (one draw call less)
     R.root.position.copy(this.pos);
     R.root.rotation.y = this.face;
   }
@@ -407,7 +406,7 @@ export class Zombie {
       const close = living && dist < T.explode.trigger * 2.2;
       this.setGlow(this.fuse >= 0 ? (Math.sin(this.fuse * (12 + 30 * this.fuse)) > 0 ? 1 : 0) : close && Math.sin(time * 8 + this.id) > 0.6 ? 1 : 0);
       if (this.fuse >= 0 && FX) { this.fxT -= dt; if (this.fxT <= 0) { this.fxT = 0.05; FX.burst(this.center(_v), 2, 0xffe04a, { speed: 2.5, up: 1.5, life: 0.35, size: 0.05, grav: 3 }); } }
-      R.skin[0].scale.set(1 + 0.03 * br, 1, 1 + 0.03 * br); // the swollen body breathes
+      R.torso.scale.set(1 + 0.03 * br, 1, 1 + 0.03 * br); // the swollen body breathes
     }
     // head: sway and twitch, a flinch, looks up while hunched over a run
     this.twitchT -= dt;
@@ -422,8 +421,8 @@ export class Zombie {
   }
   // glow: 0 its own colour, 1 the bloater's fuse white, 2 the spitter's hot green
   setGlow(g) {
-    if (g === this.glowState || !this.rig.glow) return;
-    this.glowState = g; this.rig.glow.material = g === 1 ? ZMAT.fuse : g === 2 ? ZMAT.spitHot : ZMAT.glow[this.type];
+    if (g === this.glowState || !this.rig.hasGlow) return;
+    this.glowState = g; this.rig.setSlot(3, g === 1 ? ZMAT.fuse : g === 2 ? ZMAT.spitHot : ZMAT.glow[this.type]);
   }
   updateFlash(dt) {
     this.flashT = Math.max(0, this.flashT - dt);
@@ -431,7 +430,7 @@ export class Zombie {
     if (on === this.flashing && !on) return;
     this.flashing = on;
     const R = this.rig;
-    for (const mesh of R.skin) mesh.material = !on ? ZMAT.skin : this.flashHead && R.headMeshes.includes(mesh) ? ZMAT.flashHead : ZMAT.flash;
+    R.setSlot(0, on ? ZMAT.flash : ZMAT.skin); R.setSlot(1, !on ? ZMAT.skin : this.flashHead ? ZMAT.flashHead : ZMAT.flash);
   }
   // the boss's glow follows its phase: purple, then a hot pink pulse, then red with embers rising off it
   bossLook(dt) {
@@ -474,7 +473,7 @@ export class Zombie {
     if (t > hit && !this.impacted) { // it hits the ground: dust, the eyes go dark
       this.impacted = true;
       if (FX) FX.burst(_v.set(this.pos.x, this.pos.y + 0.1, this.pos.z), big ? 14 : 6, 0x8a7a5a, { speed: big ? 3 : 1.8, up: 0.5, life: 0.6, size: big ? 0.25 : 0.14, grow: 1.3, grav: 1 });
-      R.eyes.material = DEAD_EYE; if (R.glow) R.glow.material = DEAD_EYE; this.glowState = -1;
+      R.setSlot(2, DEAD_EYE); if (R.hasGlow) R.setSlot(3, DEAD_EYE); this.glowState = -1;
     }
     this.flashT = 0; this.updateFlash(dt);
     R.root.position.copy(this.pos);
@@ -489,7 +488,7 @@ export class Zombie {
   }
   center(out) { return this.part(1.2, out); }
   headPoint(out) { return this.part(1.69, out); }
-  dispose() { this.scene.remove(this.rig.root); }
+  dispose() { if (!this.released) { this.released = true; releaseZombieRig(this.rig); } } // the rig goes back to the pool for the next zombie of this look
 }
 
 // The fallen: a zombie leaves the game's list at the same moment as always, and its body stays here to finish

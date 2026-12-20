@@ -735,23 +735,24 @@ export function buildVegetation(track, group, I = {}) {
     const name = key.split(':')[2];
     const hi = new THREE.InstancedMesh(types[name].g, treeMat, arr.length);
     const lo = new THREE.InstancedMesh(types[name].gLo, treeMat, arr.length);
+    const far = new THREE.InstancedMesh(types[name].gFar, treeMat, arr.length); // past ~140 m (src/island/trees.js impostor)
     arr.forEach(([x, y, z, s, rot], i) => {
       q.setFromAxisAngle(up, rot);
       m4.compose(p.set(x, y, z), q, sc.set(s, s * R(0.9, 1.12), s));
-      hi.setMatrixAt(i, m4); lo.setMatrixAt(i, m4);
+      hi.setMatrixAt(i, m4); lo.setMatrixAt(i, m4); far.setMatrixAt(i, m4);
       const k2 = R(0.85, 1.12);
       col.setRGB(k2 * R(0.9, 1.06), k2 * R(0.96, 1.04), k2 * R(0.85, 1.0));
-      hi.setColorAt(i, col); lo.setColorAt(i, col);
+      hi.setColorAt(i, col); lo.setColorAt(i, col); far.setColorAt(i, col);
     });
-    for (const mesh of [hi, lo]) {
+    for (const mesh of [hi, lo, far]) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
       mesh.matrixAutoUpdate = false;
       group.add(mesh);
     }
     hi.castShadow = QUALITY.shadows;
-    hi.userData.lod = 'hi'; lo.userData.lod = 'lo';
-    meshes.push(hi, lo);
+    hi.userData.lod = 'hi'; lo.userData.lod = 'lo'; far.userData.lod = 'far';
+    meshes.push(hi, lo, far);
   }
 
   // ground cover along the ride

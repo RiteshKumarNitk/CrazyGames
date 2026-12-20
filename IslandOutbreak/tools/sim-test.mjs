@@ -37,6 +37,9 @@ import { buildArena, ARENA_RULES } from '../src/arena.js';
 import { buildVegetation } from '../src/island/world.js';
 import { makeMaterials } from '../src/island/util.js';
 import { stickVector, lookScale, TouchControls, LAYOUT_DEFAULTS } from '../src/touch.js';
+import { takeZombieRig, releaseZombieRig, poolStats, zombieWarmer } from '../src/zombieModel.js';
+import { makePlants } from '../src/island/trees.js';
+import { getTrail } from '../src/island/course.js';
 
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };
@@ -778,7 +781,7 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   for (let i = 0; i < 90; i++) for (const z of zs) z.update(1 / 60, p, zs, ground, () => {}, null, null, null);
   const rate = zs.map((z, i) => (z.walkT - walk0[i]) / 1.5);
   check(zs[0].poses === 90 && zs[1].poses === 45 && zs[2].poses === 30 && Math.abs(rate[2] - rate[0]) < 0.35 * rate[0], `zombies past ${ANIM_NEAR} m pose every 2nd frame, past ${ANIM_FAR} m every 3rd, and still move at the same pace (${zs.map((z) => z.poses).join('/')} poses in 90 frames)`);
-  check(zs[0].rig.headMeshes[1].visible && !zs[2].rig.headMeshes[1].visible, 'a far zombie skips its jaw mesh (one draw call less each)');
+  { let meshes = 0, slots = 0; zs[0].rig.root.traverse((o) => { if (o.isMesh) { meshes++; slots = o.geometry.groups.length; } }); check(meshes === 1 && zs[0].rig.mesh.isSkinnedMesh && slots <= 4, `a zombie is one skinned mesh (${slots} material groups, so ${slots} draw calls instead of 12)`); }
   const z = zs[2]; z.poses = 0; z.fl.vx = 2; for (let i = 0; i < 6; i++) z.update(1 / 60, p, zs, ground, () => {}, null, null, null);
   check(z.poses === 6, 'a far zombie that is hit flinches at the full frame rate');
   for (const q of zs) q.dispose && q.dispose();
@@ -814,6 +817,38 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   T.setLayout({ left: true }); T.setEnabled(true); L.touchstart(ev([[5, 94, 314]])); check(!T.stick && T.looks.has(5), 'left-handed layout moves the stick to the right side');
   check(LAYOUT_DEFAULTS.size === 1 && LAYOUT_DEFAULTS.left === false && LAYOUT_DEFAULTS.floating === false, 'phone layout defaults: normal size, stick on the left, fixed in place');
   delete globalThis.window; delete globalThis.document;
+}
+
+// ---------------------------------------------------------------- performance: pool, far trees, start-up grid
+{
+  const a = takeZombieRig(3, 1.1, 'runner'); a.armL.rotation.x = 1.2; a.root.scale.setScalar(1.1); a.setSlot(0, new THREE.MeshBasicMaterial());
+  const built = poolStats.built; releaseZombieRig(a);
+  const b = takeZombieRig(3, 0.9, 'runner');
+  check(b === a && poolStats.built === built && Math.abs(b.root.scale.x - 0.9) < 1e-6, 'a finished zombie hands its rig back and the next one of that look reuses it (no new build)');
+  const q0 = b.rest.find((r) => r[0] === b.armL)[2]; check(b.armL.quaternion.equals(q0) && b.mesh.material[0] === b.defaults[0], 'a reused rig is back in its rest pose with its own skin (no left-over flash or arm swing)');
+  releaseZombieRig(b);
+  const W = zombieWarmer(['walker']); let steps = 0; while (W.step()) steps++;
+  check(W.done() && steps === 7, 'the warm-up builds the walker looks one per frame before play (' + (steps + 1) + ' steps)');
+}
+{
+  const P = makePlants(); let ok = true, worst = '';
+  for (const [k, T] of Object.entries(P.trees)) {
+    const f = T.gFar, lo = T.gLo; f.computeBoundingBox(); lo.computeBoundingBox();
+    const tris = f.attributes.position.count / 3, hf = f.boundingBox.max.y, hl = lo.boundingBox.max.y;
+    const wf = f.boundingBox.max.x - f.boundingBox.min.x, wl = lo.boundingBox.max.x - lo.boundingBox.min.x;
+    const good = tris <= 42 && Math.abs(hf - hl) / hl < 0.05 && wf / wl > 0.45 && wf / wl < 1.3;
+    if (!good) { ok = false; worst += k + ' '; }
+  }
+  check(ok, 'far trees: every kind has a stand-in of at most 42 triangles, as tall as its low version and about as wide ' + worst);
+}
+{
+  const T = getTrail(track), g = T.grid; let near = 0, same = 0;
+  for (let k = 0; k < 4000; k++) {
+    const gi = (k * 7919) % g.gw, gj = (k * 104729) % g.gh, px = g.x0 + gi * g.G, pz = g.z0 + gj * g.G;
+    let best = 0, bd = 1e18; for (let i = 0; i < T.N; i += 2) { const d = (T.x[i] - px) ** 2 + (T.z[i] - pz) ** 2; if (d < bd) { bd = d; best = i; } }
+    if (bd > 40 * 40) continue; near++; if (g.idx[gj * g.gw + gi] === best) same++;
+  }
+  check(near > 300 && same === near, 'start-up: the bucketed trail grid finds the same nearest road sample as a full scan (' + same + '/' + near + ' cells near the road)');
 }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

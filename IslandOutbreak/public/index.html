@@ -489,6 +489,7 @@ body.scoped #cross{opacity:0}
 @keyframes dmg{0%{opacity:1;margin-top:0;scale:1.25}20%{scale:1}100%{opacity:0;margin-top:-6vh}}
 #fps{position:absolute;left:50%;bottom:1vh;transform:translateX(-50%);font:12px monospace;background:#0008;padding:2px 6px}
 #fps:empty{display:none}
+body.touch #fps{bottom:auto;top:calc(max(env(safe-area-inset-top),6px) + 56px)}
 
 #mapWrap{position:fixed;inset:0;z-index:15;background:#07090add;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5vh;animation:fadeIn .25s}
 #mapFull{width:min(92vw,128vh);height:min(80vh,72vw);box-shadow:0 0 0 3px #15181a,0 0 0 4px #ffffff22,0 1vh 3vh #000}
@@ -550,6 +551,11 @@ body.touch.playing #touchUI.on{display:block}
 .tBtn.ctx.show{display:flex}
 .tBtn[data-t=use]{right:calc(var(--R0) + 232 * var(--u));bottom:calc(var(--B0) + 74 * var(--u))}
 .tBtn[data-t=lock]{right:calc(var(--R0) + 232 * var(--u));bottom:calc(var(--B0) + 140 * var(--u))}
+.tBtn[data-t=melee]{right:calc(var(--R0) + 166 * var(--u));bottom:calc(var(--B0) + 136 * var(--u))}
+.tBtn[data-t=roll]{right:calc(var(--R0) + 86 * var(--u));bottom:calc(var(--B0) + 160 * var(--u))}
+.tBtn[data-t=build],.tBtn[data-t=flare]{right:calc(var(--R0) + 298 * var(--u));bottom:calc(var(--B0) + 74 * var(--u));background:#5a4a2ad0}
+.tBtn[data-t=flare]{background:#6a2a22d0}
+.tBtn[data-t=light]{right:calc(var(--R0) + 298 * var(--u));bottom:calc(var(--B0) + 140 * var(--u));background:#2a3a4ad0}
 .tBtn.top{width:44px;height:44px;left:50%;top:calc(max(var(--st),6px) + 6px);margin-left:-22px;border-radius:10px}
 .tBtn.top span{display:none}
 /* left-handed: the stick and the buttons swap sides */
@@ -563,6 +569,9 @@ body.touch.playing #touchUI.on{display:block}
 #touchUI.lefty .tBtn[data-t=nade]{right:auto;left:calc(var(--R0) + 168 * var(--u))}
 #touchUI.lefty .tBtn[data-t=use],#touchUI.lefty .tBtn[data-t=lock]{right:auto;left:calc(var(--R0) + 232 * var(--u))}
 #touchUI.lefty .tBtn[data-t=sprint]{left:auto;right:calc(var(--L0) + 39 * var(--u))}
+#touchUI.lefty .tBtn[data-t=melee]{right:auto;left:calc(var(--R0) + 166 * var(--u))}
+#touchUI.lefty .tBtn[data-t=roll]{right:auto;left:calc(var(--R0) + 86 * var(--u))}
+#touchUI.lefty .tBtn[data-t=build],#touchUI.lefty .tBtn[data-t=flare],#touchUI.lefty .tBtn[data-t=light]{right:auto;left:calc(var(--R0) + 298 * var(--u))}
 #touchUI.lefty .tBtn.down{transform:scale(.94)}
 /* the HUD on a phone: health at the bottom centre, the gun and ammo at the top right beside the map */
 body.touch #botL{left:50%;transform:translateX(-50%);bottom:max(env(safe-area-inset-bottom),6px);width:min(34vw,300px)}

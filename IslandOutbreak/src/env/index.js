@@ -25,7 +25,7 @@ function clearTrees(meshes, taken) {
   const m = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
   let n = 0;
   for (const mesh of meshes) {
-    if (!mesh.isInstancedMesh || (mesh.userData.lod !== 'hi' && mesh.userData.lod !== 'lo')) continue;
+    if (!mesh.isInstancedMesh || (mesh.userData.lod !== 'hi' && mesh.userData.lod !== 'lo' && mesh.userData.lod !== 'far')) continue;
     let hit = false;
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, m);

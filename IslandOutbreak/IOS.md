@@ -32,7 +32,7 @@ offline, shows no ads and keeps its save in the web view's local storage.
 4. Run on a real iPhone first, then an iPad.
 5. Upload: Product > Archive, then Distribute App > App Store Connect. Apple's rule since 28 April 2026: uploads must be built with Xcode 26 or later and the iOS 26 SDK; the minimum deployment target allowed is iOS 13 (this project uses 15). Checked on Apple's Upcoming Requirements page on 20 December 2026; check it again before uploading.
 
-Android: after this work, run `npx cap sync android` too. The Android copy of the web build in `android/app/src/main/assets/public` is older than the current game. Android's icons are still Capacitor's placeholders; `tools/app-art.html` can make art for them, but they were left alone.
+Android: after this work, run `npx cap sync android` too. The Android copy of the web build in `android/app/src/main/assets/public` is older than the current game. Android uses the same art: an adaptive icon (`ic_launcher_foreground`, the picture inside the safe zone, on `#15181A`) plus legacy square and round icons, from `tools/app-art.html` ('adaptive' and 'round'). Android's splash screens are still Capacitor's placeholders.
 
 ## How the game behaves in the app
 

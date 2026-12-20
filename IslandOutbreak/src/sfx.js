@@ -67,7 +67,8 @@ export class Sfx {
     this.baking = true;
     for (const name of BAKE_ORDER) {
       const D = RECIPES[name], list = [];
-      for (let i = 0; i < D.n; i++) {
+      const n = this.lite ? Math.min(D.n, 2) : D.n; // phones and tablets: two takes of each sound (11 MB of sound becomes about 8)
+      for (let i = 0; i < n; i++) {
         try { list.push(await this.render(OAC, name, D, i)); } catch (e) { /* this variation stays live */ }
       }
       if (list.length) { this.bank.set(name, list); this.baked++; }
@@ -86,6 +87,8 @@ export class Sfx {
     data = loopify(data, Math.ceil(D.dur * SR));
     const b = this.ctx.createBuffer(1, data.length, SR); b.getChannelData(0).set(data); return b;
   }
+  // decoded sound in memory, in bytes (32-bit samples)
+  bankBytes() { let b = 0; for (const l of this.bank.values()) for (const x of l) b += x.length * 4; return b; }
   pick(name, list) { if (list.length === 1) return list[0]; let i = Math.floor(Math.random() * list.length); if (i === this.last.get(name)) i = (i + 1) % list.length; this.last.set(name, i); return list[i]; }
   // ------------------------------------------------------------------ voices
   // o: { vol, pos ({x,y,z}: placed in the world), range, ref, rate, jit (random pitch), delay, bus, key (voice group), max (per group), pri }

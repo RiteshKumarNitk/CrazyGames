@@ -267,7 +267,73 @@ function buildVariant(v, kind = 'walker') {
 }
 
 const cache = {};
-// returns { root, body, spine, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, glow, eyes, skin, headMeshes, ... }
+// A pool of finished zombie rigs by type and variant: a zombie that is gone hands its rig back, and the next one
+// of that look takes it instead of building a new one (no geometry, skeleton or garbage at spawn time).
+const POOL = new Map(), POOL_MAX = 8;
+export const poolStats = { built: 0, reused: 0, pooled: 0 };
+export function takeZombieRig(variant, scale, kind) {
+  const v = ((variant % VARIANTS) + VARIANTS) % VARIANTS, list = POOL.get(kind + v);
+  if (list && list.length) {
+    const R = list.pop(); poolStats.reused++; poolStats.pooled--;
+    for (const [o, p, q, s] of R.rest) { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(s); }
+    R.defaults.forEach((m, i) => R.setSlot(i, m));
+    R.root.scale.setScalar(scale); R.root.visible = true;
+    return R;
+  }
+  poolStats.built++;
+  return buildZombieRig(variant, scale, kind);
+}
+export function releaseZombieRig(R) {
+  R.root.removeFromParent();
+  const k = R.kind + R.variant; let list = POOL.get(k); if (!list) POOL.set(k, (list = []));
+  if (list.length < POOL_MAX) { list.push(R); poolStats.pooled++; } else R.mesh.skeleton.dispose();
+}
+// before play: build one rig of every type and variant (into the pool), and compile their shaders once, so the
+// first of each kind to rise does not stall the frame. step() does one per call; done() says when all are ready.
+export function zombieWarmer(kinds) {
+  const todo = []; for (const k of kinds) for (let v = 0; v < VARIANTS; v++) todo.push([k, v]);
+  return {
+    step() { const t = todo.shift(); if (t) { const R = buildZombieRig(t[1], 1, t[0]); poolStats.built++; releaseZombieRig(R); } return todo.length; },
+    done: () => !todo.length,
+    // put one of each type in front of the camera for renderer.compile, then take them away
+    compile(renderer, scene, camera) {
+      const rigs = kinds.map((k) => takeZombieRig(0, 1, k));
+      rigs.forEach((R, i) => { R.root.position.set(camera.position.x + i, camera.position.y - 50, camera.position.z); scene.add(R.root); });
+      try { renderer.compile(scene, camera); } finally { rigs.forEach(releaseZombieRig); }
+    },
+  };
+}
+// the parts, baked where they stand in the rest pose, with each vertex tied to its part's bone; one geometry
+// group per material slot (0 body, 1 head and jaw, 2 eyes, 3 glow). Built once per type and variant.
+function skinnedGeometry(parts, root) {
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), m = new THREE.Matrix4();
+  const list = [];
+  parts.forEach(([mesh, slot], i) => {
+    let g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const n = g.attributes.position.count;
+    if (!g.attributes.color) g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    g.applyMatrix4(m.multiplyMatrices(inv, mesh.matrixWorld));
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    for (let v = 0; v < n; v++) { si[v * 4] = i; sw[v * 4] = 1; }
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    list.push([g, slot]);
+  });
+  list.sort((a, b) => a[1] - b[1]);
+  const out = mergeGeometries(list.map((x) => x[0]), true);
+  // join the per-part groups into one group per slot
+  const groups = []; let start = 0;
+  list.forEach(([g, slot], i) => {
+    const cnt = g.attributes.position.count, last = groups[groups.length - 1];
+    if (last && last.materialIndex === slot) last.count += cnt; else groups.push({ start, count: cnt, materialIndex: slot });
+    start += cnt;
+  });
+  out.clearGroups(); for (const gr of groups) out.addGroup(gr.start, gr.count, gr.materialIndex);
+  out.computeBoundingSphere();
+  return out;
+}
+// returns { root, body, spine, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, mesh, torso, setSlot, ... }
 export function buildZombieRig(variant, scale = 1, kind = 'walker') {
   const v = ((variant % VARIANTS) + VARIANTS) % VARIANTS, key = `${kind}${v}`;
   const G = cache[key] || (cache[key] = buildVariant(v, kind));
@@ -290,6 +356,25 @@ export function buildZombieRig(variant, scale = 1, kind = 'walker') {
   spine.add(armL, armR);
   const [legL, kneeL] = limbPair(G.legL, G.hipW, LEG.hip, LEG.thigh), [legR, kneeR] = limbPair(G.legR, -G.hipW, LEG.hip, LEG.thigh);
   body.add(legL, legR);
+  // one skinned mesh instead of a dozen: every part rides a bone under its own joint (rigid skinning), so the
+  // animation still turns the same groups, and the whole zombie draws in one call per material slot
+  const parts = [...skinMeshes.filter((m) => m !== headMesh && m !== jawMesh).map((m) => [m, 0]), [headMesh, 1], [jawMesh, 1], [eyes, 2]];
+  if (glow) parts.push([glow, 3]);
+  for (const o of head.children) if (o.isMesh && o !== headMesh && o !== eyes) parts.push([o, 3]); // the boss's head glow
+  const torsoBone = new THREE.Bone(); // stands in for the torso mesh: the bloater's breathing scales it
+  root.updateMatrixWorld(true);
+  const bones = parts.map(([m]) => { const b = m === torso ? torsoBone : new THREE.Bone(); b.position.copy(m.position); b.quaternion.copy(m.quaternion); b.scale.copy(m.scale); m.parent.add(b); return b; });
+  if (glow) { bones[parts.findIndex(([m]) => m === glow)].removeFromParent(); torsoBone.add(bones[parts.findIndex(([m]) => m === glow)]); }
+  const geo = G.skinned || (G.skinned = skinnedGeometry(parts, root));
+  for (const [m] of parts) m.removeFromParent();
+  root.updateMatrixWorld(true);
+  const mats = [MAT, MAT, G.eye, G.glowMat || G.eye];
+  const sk = new THREE.SkinnedMesh(geo, mats); sk.name = 'zombie';
+  root.add(sk); root.updateMatrixWorld(true);
+  sk.bind(new THREE.Skeleton(bones));
+  sk.boundingSphere = geo.boundingSphere.clone(); sk.boundingSphere.radius *= 1.5; // poses reach a little beyond the rest pose
   root.scale.setScalar(scale);
-  return { root, body, spine, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, glow, eyes, skin: skinMeshes, headMeshes: [headMesh, jawMesh], tilt: G.tilt, limp: G.limp, reach: G.reach };
+  const setSlot = (i, m) => { if (mats[i] !== m) { mats[i] = m; } };
+  const rest = []; root.traverse((o) => rest.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]));
+  return { key, variant: v, kind, rest, defaults: mats.slice(), root, body, spine, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, mesh: sk, torso: torsoBone, hasGlow: !!glow, setSlot, mats, tilt: G.tilt, limp: G.limp, reach: G.reach };
 }

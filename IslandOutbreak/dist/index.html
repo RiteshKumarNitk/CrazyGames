@@ -489,6 +489,7 @@ body.scoped #cross{opacity:0}
 @keyframes dmg{0%{opacity:1;margin-top:0;scale:1.25}20%{scale:1}100%{opacity:0;margin-top:-6vh}}
 #fps{position:absolute;left:50%;bottom:1vh;transform:translateX(-50%);font:12px monospace;background:#0008;padding:2px 6px}
 #fps:empty{display:none}
+body.touch #fps{bottom:auto;top:calc(max(env(safe-area-inset-top),6px) + 56px)}
 
 #mapWrap{position:fixed;inset:0;z-index:15;background:#07090add;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5vh;animation:fadeIn .25s}
 #mapFull{width:min(92vw,128vh);height:min(80vh,72vw);box-shadow:0 0 0 3px #15181a,0 0 0 4px #ffffff22,0 1vh 3vh #000}

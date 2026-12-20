@@ -42,6 +42,11 @@ export class NavField {
     }
     return true;
   }
+  // something solid was put down or taken away around (x, z) (a barricade): forget those chunks and rebuild next time
+  invalidate(x, z, r = 3) {
+    for (let cz = Math.floor((z - r) / CH); cz <= Math.floor((z + r) / CH); cz++) for (let cx = Math.floor((x - r) / CH); cx <= Math.floor((x + r) / CH); cx++) this.chunks.delete(cx * 65536 + cz);
+    this.ready = false;
+  }
   // head for (x, z); rebuilds when the goal has moved more than `move` metres (or force)
   setGoal(x, z, force = false, move = 1.5) {
     if (!force && this.ready && Math.hypot(x - this.gx, z - this.gz) < move) return false;

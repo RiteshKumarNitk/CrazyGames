@@ -297,12 +297,55 @@ function rock(rnd) {
   return B.build();
 }
 
+// a stand-in for trees seen from far off (past ~140 m): the canopy as a six-sided spindle (pointed for tall, narrow
+// trees like pines, flat-topped for wide ones) and the trunk as a three-sided post, 30-42 triangles instead of the 60-190 of the low version. Its size and colours come from the
+// low version's own vertices, so each kind keeps its outline (wide palm, tall pine) and colour. No texture and no
+// alpha test, so it costs nothing extra on a phone's GPU.
+export function impostor(g, low) {
+  const P = g.attributes.position.array, Cl = g.attributes.color.array, n = P.length / 3, cut = low * 0.85;
+  const can = [], trunk = [], cc = [0, 0, 0], tc = [0, 0, 0];
+  let top = 0;
+  for (let i = 0; i < n; i++) {
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], r = Math.hypot(x, z), c = y >= cut ? cc : tc;
+    (y >= cut ? can : trunk).push([y, r]); c[0] += Cl[i * 3]; c[1] += Cl[i * 3 + 1]; c[2] += Cl[i * 3 + 2];
+    if (y > top) top = y;
+  }
+  const pct = (a, k) => { if (!a.length) return 0; const s = a.slice().sort((p, q) => p - q); return s[Math.min(s.length - 1, Math.floor(s.length * k))]; };
+  const avg = (c, m) => (m ? [c[0] / m, c[1] / m, c[2] / m] : [0.3, 0.25, 0.2]);
+  const canC = avg(cc, can.length), trC = avg(tc, trunk.length);
+  const y0 = can.length ? pct(can.map((v) => v[0]), 0.04) : cut, ym = can.length ? pct(can.map((v) => v[0]), 0.5) : (cut + top) / 2;
+  const R = pct(can.map((v) => v[1]), 0.88) || 1, tr = Math.min(0.6, Math.max(0.12, pct(trunk.map((v) => v[1]), 0.8) * 0.8));
+  const pos = [], col = [];
+  const tri = (a, b, c, k) => { // wound to face outwards (the material is double-sided, but the light should fall right)
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, nz = ux * vy - uy * vx, mx = a[0] + b[0] + c[0], mz = a[2] + b[2] + c[2];
+    if (nx * mx + nz * mz < 0) { const t = b; b = c; c = t; }
+    pos.push(...a, ...b, ...c); for (let j = 0; j < 3; j++) col.push(...k);
+  };
+  const ring = (y, r, m, off = 0) => { const o = []; for (let i = 0; i < m; i++) { const a = ((i + off) / m) * Math.PI * 2; o.push([Math.cos(a) * r, y, Math.sin(a) * r]); } return o; };
+  const dark = canC.map((v) => v * 0.78), apex = [0, top, 0];
+  const A = ring(y0, R * 0.55, 6), B = ring(ym, R, 6, 0.5);
+  const pointed = top - y0 > 2.2 * R, Ct = ring(top - (top - ym) * 0.12, R * 0.62, 6), cap = [0, top, 0];
+  for (let i = 0; i < 6; i++) {
+    const j = (i + 1) % 6; tri(A[i], A[j], B[i], dark); tri(A[j], B[j], B[i], dark); tri(A[i], A[j], [0, y0 + (ym - y0) * 0.2, 0], dark);
+    if (pointed) tri(B[i], B[j], apex, canC);
+    else { tri(B[i], B[j], Ct[i], canC); tri(B[j], Ct[j], Ct[i], canC); tri(Ct[i], Ct[j], cap, canC); }
+  }
+  if (y0 > 0.4) { const T0 = ring(0, tr, 3), T1 = ring(y0 + 0.3, tr * 0.7, 3); for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; tri(T0[i], T0[j], T1[i], trC); tri(T0[j], T1[j], T1[i], trC); } }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  out.computeVertexNormals();
+  return out;
+}
+
 // builds the near and far versions of a plant from the same seed
 function twin(fn, seed) {
   LO = false; const hi = fn(rng(seed));
   LO = true; const lo = fn(rng(seed));
   LO = false;
   hi.gLo = lo.g;
+  hi.gFar = impostor(lo.g, hi.low);
   return hi;
 }
 
