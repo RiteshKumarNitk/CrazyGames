@@ -377,7 +377,20 @@ body.scoped #cross{opacity:0}
 
 #hitmark::before,#hitmark::after{content:"";position:absolute;left:-13px;top:-1.5px;width:26px;height:3px;background:linear-gradient(90deg,currentColor 0 35%,#0000 35% 65%,currentColor 65%);filter:drop-shadow(0 0 1px #000);transform:rotate(45deg)}
 #hitmark::after{transform:rotate(-45deg)}
-#hitmark.head{color:var(--orange-hi)}#hitmark.kill{color:var(--red)}
+#hitmark.head{color:var(--orange-hi)}#hitmark.kill{color:var(--red)}#hitmark.boss{color:#e58cff}
+/* a headshot or a kill: longer, thicker ticks */
+#hitmark.head::before,#hitmark.head::after,#hitmark.kill::before,#hitmark.kill::after{left:-17px;width:34px;height:3.5px;top:-1.75px}
+/* damage direction: a red arc round the crosshair, pointing at what hit you */
+#hitDir{position:absolute;left:50%;top:50%;width:0;height:0}
+#hitDir i{position:absolute;left:-18vh;top:-18vh;width:36vh;height:36vh;border-radius:50%;opacity:0;
+  background:conic-gradient(from -24deg,#e0202ae6 0 48deg,#0000 48deg);
+  -webkit-mask:radial-gradient(closest-side,#0000 84%,#000 86%,#000 95%,#0000 97%);mask:radial-gradient(closest-side,#0000 84%,#000 86%,#000 95%,#0000 97%)}
+/* kill confirmation under the crosshair: the coins it paid, "Headshot" in orange, a streak counter */
+#killPop{position:absolute;left:50%;top:calc(50% + 38px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;white-space:nowrap}
+#killPop div{display:flex;align-items:center;gap:.35em;font-size:clamp(14px,2.3vh,20px);letter-spacing:.03em;text-shadow:0 1px 2px #000,0 0 8px #000a;opacity:0}
+#killPop svg{width:1em;height:1em;color:var(--red)}
+#killPop .c{color:var(--gold)}#killPop .h{color:var(--orange-hi)}#killPop .x{color:var(--bone);background:#d42a2acc;padding:0 .35em;font-size:.85em}
+#ammoMag{display:inline-block;transform-origin:50% 85%}
 
 #topL{position:absolute;left:max(2vw,env(safe-area-inset-left));top:max(2vh,env(safe-area-inset-top));display:flex;align-items:stretch;gap:.8em}
 .wavePlate{--c:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:4.4em;padding:.5em .7em .4em;background:#15181acc;box-shadow:inset 0 -3px 0 var(--orange);clip-path:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c))}
@@ -519,7 +532,7 @@ body.scoped #cross{opacity:0}
   <div id="lowhp"></div>
   <div id="hurt"></div>
   <div id="dmgLayer"></div>
-  <div id="scope"></div><div id="cross"><i class="t"></i><i class="r"></i><i class="b"></i><i class="l"></i></div><div id="hitmark"></div>
+  <div id="scope"></div><div id="cross"><i class="t"></i><i class="r"></i><i class="b"></i><i class="l"></i></div><div id="hitmark"></div><div id="hitDir"><i></i><i></i><i></i><i></i></div><div id="killPop"></div>
   <div id="topL" class="shadowT">
     <div class="wavePlate" id="wavePlate"><small>Wave</small><b id="waveN">-</b></div>
     <div class="waveInfo">

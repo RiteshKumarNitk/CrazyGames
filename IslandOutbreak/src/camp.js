@@ -110,7 +110,7 @@ export class Camp {
       this.cool = TURRET.rate[L];
       T.muzzle.getWorldPosition(_v); best.center(_d);
       fx.tracer(_v, _d); fx.muzzle(_v); fx.burst(_d, 5, 0x4a3d30, { speed: 3, life: 0.4, size: 0.08 });
-      sfx && sfx.turret && sfx.turret(Math.max(0.05, 0.3 - bd * 0.01));
+      sfx && sfx.turret && sfx.turret(Math.max(0.05, 0.3 - bd * 0.01), _v); // heard from where the turret stands
       onHit(best, TURRET.dmg[L], _d.clone().sub(_v).normalize());
     }
   }

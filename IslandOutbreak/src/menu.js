@@ -320,7 +320,7 @@ export class SettingsPanel {
       if (d.act === 'back') { ctx.onClose(); return; }
       if (d.set) { const v = d.v === 'true' ? true : d.v === 'false' ? false : d.v; ctx.save[d.set] = v; for (const x of b.parentNode.children) x.classList.toggle('on', x === b); ctx.sfx.repair(); ctx.onChange(d.set); }
     });
-    root.addEventListener('input', (e) => { const r = e.target; if (!r.dataset.range) return; const v = +r.value / 100; ctx.save[r.dataset.range] = v; r.parentNode.querySelector('output').textContent = r.dataset.range === 'vol' ? `${r.value}%` : `${v.toFixed(2)}x`; ctx.onChange(r.dataset.range, true); });
+    root.addEventListener('input', (e) => { const r = e.target; if (!r.dataset.range) return; const v = +r.value / 100; ctx.save[r.dataset.range] = v; r.parentNode.querySelector('output').textContent = r.dataset.unit === '%' ? `${r.value}%` : `${v.toFixed(2)}x`; ctx.onChange(r.dataset.range, true); });
     root.addEventListener('change', (e) => { if (e.target.dataset.range) ctx.onChange(e.target.dataset.range); });
   }
   open() { this.render(); }
@@ -328,8 +328,9 @@ export class SettingsPanel {
     const S = this.ctx.save, seg = (key, opts) => `<div class="seg">${opts.map(([v, name]) => `<button data-set="${key}" data-v="${v}" class="${String(S[key]) === String(v) ? 'on' : ''}">${name}</button>`).join('')}</div>`;
     let h = this.ctx.compact ? '' : `${head('Settings', S)}<div class="list">`;
     h += `<div class="set"><b>Camera</b>${seg('view', [['first', 'First person'], ['third', 'Over the shoulder']])}</div>`;
-    h += `<div class="set"><b>Sound</b>${seg('sound', [[true, 'On'], [false, 'Off']])}</div>`;
-    h += `<div class="set"><b>Volume</b><output>${Math.round(S.vol * 100)}%</output><input type="range" min="0" max="100" step="5" value="${Math.round(S.vol * 100)}" data-range="vol" aria-label="Volume"></div>`;
+    const pct = (key, name) => `<div class="set"><b>${name}</b><output>${Math.round(S[key] * 100)}%</output><input type="range" min="0" max="100" step="5" value="${Math.round(S[key] * 100)}" data-range="${key}" data-unit="%" aria-label="${name}"></div>`;
+    h += `<div class="set"><b>Sound</b>${seg('sound', [[true, 'On'], [false, 'Muted']])}</div>`;
+    h += pct('vol', 'Master volume') + pct('musicVol', 'Music') + pct('sfxVol', 'Sound effects') + pct('ambVol', 'Ambience');
     h += `<div class="set"><b>Mouse sensitivity</b><output>${S.sens.toFixed(2)}x</output><input type="range" min="20" max="250" step="5" value="${Math.round(S.sens * 100)}" data-range="sens" aria-label="Mouse sensitivity"></div>`;
     h += `<div class="set"><b>Camera shake</b>${seg('shake', [[true, 'On'], [false, 'Off']])}</div>`;
     h += `<div class="set"><b>Blood</b>${seg('blood', [[true, 'On'], [false, 'Off']])}</div>`;

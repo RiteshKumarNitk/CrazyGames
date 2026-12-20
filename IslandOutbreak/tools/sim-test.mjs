@@ -2,6 +2,7 @@
 // Checks spawning on land, chasing, melee damage, hitscan hits, headshots, deaths and reloads.
 // Usage: node tools/sim-test.mjs
 import * as THREE from 'three';
+import fs from 'node:fs';
 import { Track, ISLAND1, CAMP } from '../src/island/track.js';
 import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
@@ -565,6 +566,95 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   check(clear && wet === 0 && door === 0 && P.taken.length > 100, `${P.taken.length} props placed, none in a safehouse, its doorway or water (${P.stats.checkpoints} checkpoints, ${P.emitters.length} lights)`);
   check(P.emitters.every((e) => Number.isFinite(e.x + e.y + e.z)) && P.spots.length >= 8, `story spots placed (${P.spots.length})`);
   check(ground.walkable(CAMP.x, CAMP.z) === before.walk && ground.height(H.cx + 9, H.cz + 9) === before.h && houses.list.length === before.houses, 'props leave walkable ground, heights and safehouses unchanged'); }
+
+// ---------------------------------------------------------------- sound (recipes, 3D placement, foley, voices) and combat effects
+{
+  const { RECIPES, LOOPS, normalise, loopify, SR } = await import('../src/audio/synth.js');
+  const { spatial, makeListener, setListener } = await import('../src/audio/spatial.js');
+  const { reloadCues, shotCues, GunFoley, stepCrossed } = await import('../src/audio/foley.js');
+  const { Music } = await import('../src/audio/music.js');
+  const { Sfx, LEVELS, ZVOX, BAKE_ORDER } = await import('../src/sfx.js');
+  // a stand-in for Web Audio that checks every value a recipe schedules (NaN, an exponential ramp to 0 and
+  // a start in the past all throw in real browsers)
+  const bad = [];
+  const mkCtx = () => {
+    const C = { sampleRate: SR, currentTime: 0, state: 'running', nodes: 0 };
+    const fin = (v, what) => { if (!Number.isFinite(v)) bad.push(`${what} ${v}`); };
+    const param = () => ({ value: 1, setValueAtTime(v, t) { fin(v, 'set'); fin(t, 'set t'); return this; }, linearRampToValueAtTime(v, t) { fin(v, 'lin'); fin(t, 'lin t'); return this; },
+      exponentialRampToValueAtTime(v, t) { if (!(v > 0)) bad.push(`exp ramp to ${v}`); fin(t, 'exp t'); return this; }, setTargetAtTime(v, t, k) { fin(v, 'target'); fin(k, 'target k'); return this; }, setValueCurveAtTime(c, t, d) { fin(d, 'curve'); return this; } });
+    const node = () => { C.nodes++; return { gain: param(), frequency: param(), Q: param(), detune: param(), pan: param(), playbackRate: param(), delayTime: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(),
+      connect(n) { if (!n) bad.push('connect to nothing'); return n; }, disconnect() {}, start(t = 0) { fin(t, 'start'); }, stop(t = 0) { fin(t, 'stop'); } }; };
+    for (const k of ['createGain', 'createBiquadFilter', 'createOscillator', 'createBufferSource', 'createConvolver', 'createDelay', 'createWaveShaper', 'createStereoPanner', 'createDynamicsCompressor']) C[k] = node;
+    C.createBuffer = (ch, n, sr) => { const d = new Float32Array(n); return { length: n, sampleRate: sr, duration: n / sr, getChannelData: () => d }; };
+    C.destination = node();
+    return C;
+  };
+  let most = 0, live = 0;
+  for (const [name, D] of Object.entries(RECIPES)) for (let i = 0; i < D.n; i++) { const c = mkCtx(); D.fn(c, c.createGain(), 0, i); most = Math.max(most, c.nodes); live++; }
+  check(!bad.length, `all ${Object.keys(RECIPES).length} sound recipes (${live} variations) schedule valid values${bad.length ? `: ${bad.slice(0, 3).join(', ')}` : ''}`);
+  const used = [...['pistol', 'shotgun', 'smg', 'rifle', 'turret'].map((g) => `shot_${g}`), ...['grass', 'wood', 'water'].map((s) => `step_${s}`), ...Object.values(ZVOX), ...LOOPS,
+    ...['pistol', 'shotgun', 'smg', 'rifle'].flatMap((g) => reloadCues(g, 4).concat(shotCues(g)).map((c) => c[1]))];
+  const src = fs.readFileSync(new URL('../src/sfx.js', import.meta.url), 'utf8'), named = [...src.matchAll(/play\('([a-z_]+)'/g)].map((m) => m[1]);
+  check([...used, ...named].every((n) => RECIPES[n]) && BAKE_ORDER.length === Object.keys(RECIPES).length, `every sound the game plays has a recipe, and every recipe gets baked (${new Set([...used, ...named]).size} used)`);
+  check(Object.values(RECIPES).every((D) => D.peak > 0 && D.peak <= 1 && D.dur > 0 && D.n >= 1), 'each recipe has a loudness, a length and at least one variation');
+  const secs = Object.values(RECIPES).reduce((a, D) => a + D.n * (D.dur + (D.loop || 0)), 0);
+  check(secs * SR * 4 < 12 * 1048576, `the baked bank stays small (${(secs * SR * 4 / 1048576).toFixed(1)} MB for ${secs.toFixed(0)} s of sound)`);
+  { const d = new Float32Array([0.1, -0.4, 0.2]); normalise(d, 0.8); const L = 1000, F = 200, raw = new Float32Array(L + F).map((_, i) => Math.sin(i * 0.05)), out = loopify(raw, L);
+    check(Math.abs(d[1] + 0.8) < 1e-6 && out.length === L && Math.abs(out[0] - raw[L]) < 1e-6 && Math.abs(out[L - 1] - raw[L - 1]) < 1e-6, 'sounds are normalised to their loudness, and loops join without a click'); }
+  // 3D placement
+  const L = makeListener(), c3 = new THREE.PerspectiveCamera(60, 1, 0.1, 100); c3.position.set(0, 1.6, 0); c3.lookAt(0, 1.6, 10); c3.updateMatrixWorld();
+  setListener(L, c3.matrixWorld.elements, 0, 1.6, 0);
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(c3.quaternion).multiplyScalar(6).setY(1.6);
+  const at = (x, z, r = 40) => spatial(L, { x, y: 1.6, z }, r);
+  const near = at(0, 4), far = at(0, 30), side = spatial(L, right, 40), back = at(0, -8), front = at(0, 8);
+  check(near.gain > far.gain && far.lp < near.lp && at(0, 41) === null, `far sounds are quieter and duller, and silent past their range (${near.gain.toFixed(2)} at 4 m, ${far.gain.toFixed(2)} at 30 m)`);
+  check(side.pan > 0.5 && spatial(L, right.clone().multiplyScalar(-1).setY(1.6), 40).pan < -0.5 && Math.abs(front.pan) < 1e-6, `a zombie on the right is heard on the right (pan ${side.pan.toFixed(2)})`);
+  check(back.lp < front.lp && Math.abs(back.gain - front.gain) < 1e-9, 'a sound behind is as loud but duller than one in front');
+  { const c4 = c3.clone(); c4.position.set(0, 3, -4); c4.lookAt(0, 1.6, 10); c4.updateMatrixWorld(); const L2 = setListener(makeListener(), c4.matrixWorld.elements, 0, 1.6, 0);
+    const a = spatial(L, { x: 5, y: 1.6, z: 9 }, 40), b = spatial(L2, { x: 5, y: 1.6, z: 9 }, 40);
+    check(Math.abs(a.gain - b.gain) < 1e-9 && Math.abs(a.pan - b.pan) < 0.02, 'first and third person hear the world the same (the ears are at the player\'s head)'); }
+  // foley timed to the animation
+  { let ok = true;
+    for (const id of ['pistol', 'smg', 'rifle']) {
+      const w = new Weapon(id), A = new GunAnimator(buildGunModel(id)); w.ammo = 0; w.startReload(null); w.reloadT = w.G.reload;
+      const atP = (p) => { w.reloadT = w.G.reload * (1 - p); A.wasReload = true; A.update(0, w); return A; };
+      const cue = (n) => reloadCues(id, 1).find((c) => c[1] === n)[0];
+      const mag = (p) => atP(p).M.parts.mag.position.distanceTo(A.rest.mag), rack = id === 'pistol' ? 'slide' : 'bolt';
+      if (!(mag(cue('mag_out') - 0.01) < 1e-4 && mag(cue('mag_out') + 0.05) > 1e-3)) ok = false; // the magazine starts to drop as it clicks out
+      if (!(mag(cue('mag_slap') - 0.08) > 1e-3 && mag(0.71) < 1e-4)) ok = false; // and is home just after the slap
+      atP(0.86); if (!(A.M.parts[rack].position.distanceTo(A.rest[rack]) > 1e-3)) ok = false; // racked between pull and release
+    }
+    const w = new Weapon('shotgun'), A = new GunAnimator(buildGunModel('shotgun')); w.ammo = 2; w.startReload(null);
+    const n = Math.min(w.G.mag - w.ammo, w.reserve), shells = reloadCues('shotgun', n).filter((c) => c[1] === 'shell_in');
+    A.update(0, w); for (const [p] of shells) { w.reloadT = w.G.reload * (1 - p); A.update(0, w); if (!A.M.parts.shell.visible) ok = false; }
+    check(ok && shells.length === n, `reload sounds line up with the animation: magazine out, slap, slide or charging handle, and ${n} shotgun shells`); }
+  { const w = new Weapon('rifle'), F = new GunFoley(), got = []; w.ammo = 0; w.startReload(null);
+    while (w.reloading) { w.update(1 / 60); F.update(w, (s) => got.push(s)); }
+    const want = reloadCues('rifle').map((c) => c[1]); F.update(w, (s) => got.push(s));
+    const w2 = new Weapon('smg'), A2 = new Arsenal(null, 'smg'); A2.w.ammo = 0; A2.w.startReload(null); const g2 = []; for (let i = 0; i < 20; i++) { A2.w.update(1 / 60); F.update(A2.w, (s) => g2.push(s)); } A2.swap(); F.update(A2.w, (s) => g2.push(s)); A2.select(1); for (let i = 0; i < 30; i++) { A2.w.update(1 / 60); F.update(A2.w, (s) => g2.push(s)); }
+    check(got.join() === want.join() && !g2.includes('mag_slap'), `each reload cue plays once, in order, and a reload cut short by a switch stops its sounds (${got.length} cues)`); }
+  check(stepCrossed(3.0, 3.2) && !stepCrossed(3.2, 6.2) && stepCrossed(6.2, 6.3), 'a footstep every half walk cycle');
+  // the engine: levels, voice caps, music
+  { const S = new Sfx(); S.setLevels({ musicVol: 2, sfxVol: -1, ambVol: 'x' });
+    check(S.levels.music === 1 && S.levels.sfx === 0 && S.levels.amb === LEVELS.ambVol && Object.values(LEVELS).every((v) => v >= 0 && v <= 1), 'audio levels are clamped and fall back to the defaults');
+    const c = mkCtx(); S.ctx = c; for (const b of ['sfx', 'amb', 'music']) S.bus[b] = c.createGain(); S.canPan = true; S.master = c.createGain(); S.ambLp = c.createBiquadFilter(); S.noiseBuf = c.createBuffer(1, 10, SR);
+    setListener(S.L, c3.matrixWorld.elements, 0, 1.6, 0);
+    for (let i = 0; i < 200; i++) { S.zStep('walker', { x: Math.sin(i) * 8, y: 0, z: Math.cos(i) * 8 }); S.zombie('walker', { x: 3, y: 1, z: 3 }); S.hit(i % 3 === 0, { x: 0, y: 1, z: 6 }, 'walker'); S.shot('smg'); }
+    const per = (k) => S.voices.filter((v) => v.key === k).length;
+    check(S.voices.length <= 32 && per('zstep') <= 5 && per('zvox') <= 4 && per('shot') <= 4, `voices stay capped in a crowd (${S.voices.length} playing: ${per('zstep')} steps, ${per('zvox')} voices, ${per('shot')} shots)`);
+    check(S.play('z_groan', { pos: { x: 0, y: 1, z: 200 } }) === null && !bad.length, 'a zombie out of earshot makes no voice at all');
+    const M = new Music(c, S.bus.music); let n0 = c.nodes; M.setMood('wave', 12);
+    for (let i = 0; i < 600; i++) { c.currentTime += 1 / 60; M.update(1 / 60); }
+    const calmK = M.k; M.setMood('boss'); for (let i = 0; i < 600; i++) { c.currentTime += 1 / 60; M.update(1 / 60); }
+    check(M.k > calmK && c.nodes - n0 < 2000 && !bad.length, `the music builds from a wave to the boss without piling up nodes (${c.nodes - n0} short notes in 20 s)`); }
+  // tracers, impacts and holes: pooled
+  { const E = new Effects(scene); E.ground = ground; const hits = []; E.onImpact = (p, wood) => hits.push(wood);
+    const n0 = scene.children.length, a = new THREE.Vector3(CAMP.x, 2, CAMP.z), b = new THREE.Vector3(CAMP.x + 40, 1, CAMP.z);
+    for (const g of ['pistol', 'smg', 'shotgun', 'rifle']) { E.gun = g; for (let i = 0; i < 30; i++) { E.tracer(a, b); E.muzzle(a); E.impact(b, i % 2 === 1, i % 3); } }
+    const flying = E.tracers.filter((m) => m.visible).length; for (let i = 0; i < 30; i++) E.update(1 / 60);
+    check(scene.children.length === n0 && flying > 0 && E.tracers.every((m) => !m.visible) && E.holes.count <= 32 && hits.length === 40, `tracers fly and vanish, holes and impacts come from fixed pools (${flying} tracers in flight, ${hits.length} impact sounds for 120 bullets)`);
+    E.clear(); }
+}
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');
 process.exit(fails ? 1 : 0);

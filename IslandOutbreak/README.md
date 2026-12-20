@@ -88,7 +88,9 @@ npm test                    # runs the real game modules without drawing: ground
                             # gun unlocks, pickups, supply crates, grenades, the boss's phases,
                             # modes and daily rules, the daily streak, missions, camp prices and the turret,
                             # graphics presets, the weather picker, lamp flicker, the prop kit, fog limits,
-                            # and that props stay off safehouses, doorways and water
+                            # and that props stay off safehouses, doorways and water; every sound recipe
+                            # (checked against a stand-in for Web Audio), 3D placement, reload sounds lined
+                            # up with the animation, voice caps in a crowd, the music, pooled tracers
 ```
 Debug links: `?debug=1` shows fps, zombie count and draw calls. `?debug=1&demo=1` lets a bot play.
 Add `&prewarm=20` to fast-forward 20 seconds of play before the first frame, `&sim=4` to run 4 updates
@@ -199,6 +201,50 @@ patrol, Night ops (military). An outfit only dresses you; the pieces you do not 
 editor's existing buy bar and are bought with coins through `buyOutfit` in `src/shop.js` like any other
 outfit (no new currency). Saves from before keep their look; the old backpack extra becomes the day pack.
 
+## Sound and combat feel (`src/sfx.js`, `src/audio/`)
+Presentation only: gun damage, fire rate, recoil (the camera kick), ammo, reload times, zombie health, AI and
+waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in the ground or a wall calls
+`fx.impact` instead of a plain burst; the same random roll decides when).
+
+- **Sounds**: every sound is original and procedural, made in `src/audio/synth.js` from oscillators,
+  filtered noise, a soft clipper, generated reverb tails and echoes (no samples, nothing to license). 57
+  recipes, 2-5 variations each. After the first tap they are rendered once into buffers with an
+  OfflineAudioContext (about 11 MB at 24 kHz); a sound that is not baked yet runs live. Each gun has its own
+  layers: pistol (sharp crack, slide), shotgun (deep boom, long tail, pump after every shot), SMG (tight high
+  bark, short tail), rifle (supersonic snap, rolling echoes). Also: magazine out, drop, pouch, in and slap;
+  slide pull and release, slide lock on the last round; charging handle; shotgun shells one by one and the
+  pump; dry clicks per gun; holster and draw; low-ammo ping; impacts on flesh, heads, the boss's plates,
+  dirt and wood; hit ticks, headshot ring, kill thump; zombie groans, runner screams, brute and boss
+  growls, spitter and bloater gurgles, attack snarls, death groans, footsteps (heavy for the brute and the
+  boss); boss roars; explosions; grenade pin, throw and bounce; the player's steps on grass, safehouse floors
+  and water, jump, landing, hurt grunt, low-health heartbeat; rain, wind, surf, night crickets, thunder.
+- **Foley timing** (`src/audio/foley.js`): reload sounds are cues on the reload's progress, the same
+  progress the animation in `viewmodel.js` uses, so they stay in step when upgrades or cards speed the
+  reload up, and stop when a switch cuts the reload short.
+- **Spatial audio** (`src/audio/spatial.js`): world sounds take a position; each voice gets a gain, a
+  low-pass (distance and behind-the-head) and a stereo pan. The ears sit at the player's head and face the
+  camera's way, so first and third person sound the same. Zombie voices carry about 42 m (the boss 70 m),
+  explosions 160 m.
+- **Mix**: master (volume, mute) into a limiter, fed by effects, ambience and music buses. Voices are capped
+  per sound (e.g. 5 zombie steps, 4 voices, 4 shots) and 32 overall; the oldest, least important one gives
+  way. Indoors the weather is muffled.
+- **Music** (`src/audio/music.js`): an original generative score (drone, pad, A minor progression) that
+  is calm on the main page and between waves, adds a pulse in a wave (more with zombies close), a heavier
+  beat and stabs for the boss, and goes quiet once you are killed.
+- **Settings > Audio**: Sound on / Muted, Master volume, Music, Sound effects, Ambience. Saved in the save
+  (`vol`, `musicVol`, `sfxVol`, `ambVol`); older saves get the defaults (100%, 60%, 100%, 80%).
+- **Effects** (`src/effects.js`): tracers are glowing streaks that fly to where the bullet stopped (rifle
+  long and bright, shotgun short, SMG every other round); the third-person muzzle flash is a star sprite
+  sized per gun; bullets in the ground throw dirt chips and dust and leave a fading hole, in walls
+  splinters. All pooled.
+- **First-person feel** (`src/viewmodel.js`): the SMG shakes in the hands while it fires; rifle and
+  shotgun twist a little on recoil. Looks only.
+- **HUD** (`src/hud.js`): hit markers for body, headshot (orange, larger), kill (red, larger), boss
+  (purple, and the boss bar flashes); a kill line under the crosshair with the coins it paid, "Headshot" and
+  a streak counter; red arcs that point at what hurt you; a roll of under 2 degrees when hurt (off with
+  Settings > Camera shake); the ammo counter ticks with each round, shakes on a dry fire, and the weapon
+  panel slides in on a switch. Reduced motion is respected.
+
 ## Files
 - `src/main.js` game flow, waves, HUD, input. `src/player.js` movement, the avatar's animation layers and IK, and the cameras.
 - `src/zombies.js` zombie types, AI, spawning, spitter acid; per-type gaits, hit flinch and stagger, attack
@@ -212,12 +258,13 @@ outfit (no new currency). Saves from before keep their look; the old backpack ex
   `src/profile.js` player level and rank.
 - `src/daynight.js` day, sunset and night light, sky, fog, water tint, moon, stars, flashlight. `src/weapons.js` gun table and firing.
 - `src/env/` the island environment: props, lamps and fires, weather, wind, sun and light shafts, graphics presets (see above).
-- `src/minimap.js` minimap and full map. `src/effects.js` particles, tracers, muzzle flash and smoke, casings.
+- `src/minimap.js` minimap and full map. `src/effects.js` particles, tracers, muzzle flash and smoke, casings, bullet impacts and holes.
 - `src/houses.js` safehouses: placement, models, doors, collision, bullet and camera rays, zombie paths.
 - `src/survivorModel.js` avatar options, ready-made outfits and the survivor model and rig. `src/shop.js` upgrades, outfits, coins.
 - `src/menu.js` the main page and its panels (armory, loadout, upgrades, camp, missions, daily, settings).
 - `src/modes.js` modes and daily challenge. `src/missions.js` missions. `src/camp.js` camp upgrades and models.
 - `src/ground.js` ground height and water depth (cabin floors included).
-  `src/zombieModel.js` zombie models (one look per type, cached per type and variant; knees and elbows). `src/sfx.js` sounds.
+  `src/zombieModel.js` zombie models (one look per type, cached per type and variant; knees and elbows).
+- `src/sfx.js` the sound engine (bank, voices, buses, ambience); `src/audio/` sound recipes, 3D placement, reload foley and the music (see above).
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the CrazyGames SDK wrapper copied from Island Rush (own save key).

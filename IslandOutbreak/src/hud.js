@@ -6,7 +6,7 @@ import { GUN_ICONS, ICON } from './icons.js';
 const $ = (id) => document.getElementById(id);
 const IDS = ['waveN', 'wavePlate', 'leftT', 'killChip', 'runCoins', 'safeT', 'hpFill', 'hpGhost', 'hpText', 'armorFill', 'armorT', 'lowhp', 'hurt',
   'slots', 'gunIco', 'gunName', 'ammoMag', 'ammoRes', 'rl', 'reload', 'nades', 'dropT', 'dropArrow', 'dropD', 'bossBar', 'bossFill', 'bossGhost', 'bossName', 'bossPhase',
-  'cross', 'hitmark', 'vIco', 'aIco', 'aRow'];
+  'cross', 'hitmark', 'vIco', 'aIco', 'aRow', 'hitDir', 'killPop'];
 
 export class Hud {
   constructor() {
@@ -15,6 +15,11 @@ export class Hud {
     this.el.vIco.innerHTML = ICON.cross; this.el.aIco.innerHTML = ICON.shield;
     this.el.killChip.innerHTML = `${ICON.skull}<b id="killsT">0</b>`; this.el.killsT = $('killsT');
     this.reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.arcs = [...this.el.hitDir.children]; this.ai = 0;
+    // kill confirmations: a few reused lines under the crosshair
+    this.pops = []; for (let i = 0; i < 3; i++) { const d = document.createElement('div'); this.el.killPop.appendChild(d); this.pops.push(d); }
+    this.pi = 0; this.streak = 0; this.streakT = 0;
+    this.weaponEl = this.el.gunIco.parentNode;
   }
   text(id, s) { s = String(s); if (this.v[id] !== s) { this.v[id] = s; this.el[id].textContent = s; } }
   html(id, s) { if (this.v[`${id}#`] !== s) { this.v[`${id}#`] = s; this.el[id].innerHTML = s; } }
@@ -40,7 +45,7 @@ export class Hud {
   // the arsenal: slot chips, gun icon, ammo, reload progress
   weapon(arsenal) {
     const w = arsenal.w, key = `${arsenal.cur}|${arsenal.slots.map((s) => s && s.id).join()}`;
-    if (this.v.slotKey !== key) this.v.slotKey = key; else return this.ammo(w);
+    if (this.v.slotKey !== key) { const first = this.v.slotKey === undefined; this.v.slotKey = key; if (!first && !this.reduced) this.weaponEl.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' }); } else return this.ammo(w);
     this.html('slots', arsenal.slots.filter(Boolean).length < 2 ? '' : arsenal.slots.map((s, i) => s ? `<span class="${i === arsenal.cur ? 'on' : ''}">${i + 1} ${s.G.name}</span>` : '').join(''));
     this.html('gunIco', GUN_ICONS[w.id] || '');
     this.text('gunName', w.G.name);
@@ -72,10 +77,32 @@ export class Hud {
     const s = heavy ? 20 : 14;
     this.el.cross.animate([{ '--s': `${s}px` }, { '--s': '9px' }], { duration: heavy ? 220 : 130, easing: 'ease-out' });
   }
+  // kind: 'body', 'head', 'kill', 'kill head' or 'boss' (a hit on the boss's plates)
   hit(kind) {
-    const el = this.el.hitmark;
+    const el = this.el.hitmark, kill = kind.startsWith('kill'), big = kill || kind === 'head';
     el.className = kind;
-    el.animate([{ opacity: 1, transform: 'scale(1.25)' }, { opacity: 1, transform: 'scale(1)', offset: 0.3 }, { opacity: 0, transform: 'scale(1)' }], { duration: kind === 'kill' ? 320 : 200, easing: 'ease-out' });
+    el.animate([{ opacity: 1, transform: `scale(${big ? 1.45 : 1.2}) rotate(${kill ? 8 : 0}deg)` }, { opacity: 1, transform: 'scale(1)', offset: 0.3 }, { opacity: 0, transform: 'scale(1)' }], { duration: kill ? 380 : big ? 260 : 180, easing: 'ease-out' });
   }
-  hurt() { this.el.hurt.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' }); }
+  // a kill by the player's gun: the coins it paid, "Headshot", and a streak counter for kills close together
+  kill(head, coins, boss) {
+    const now = performance.now() / 1000;
+    this.streak = now - this.streakT < 2.2 ? this.streak + 1 : 1; this.streakT = now;
+    const d = this.pops[this.pi]; this.pi = (this.pi + 1) % this.pops.length;
+    d.innerHTML = `${ICON.skull}${boss ? '<span class="h">Boss down</span>' : head ? '<span class="h">Headshot</span>' : ''}<span class="c">+${coins}</span>${this.streak > 1 ? `<span class="x">x${this.streak}</span>` : ''}`;
+    this.el.killPop.appendChild(d); // newest at the bottom
+    d.animate(this.reduced ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 0, transform: 'translateY(6px) scale(1.15)' }, { opacity: 1, transform: 'none', offset: 0.12 }, { opacity: 1, transform: 'none', offset: 0.75 }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 1300, easing: 'ease-out', fill: 'forwards' });
+  }
+  // a hit on the boss: its bar flashes
+  bossHit() { if (!this.reduced) this.el.bossFill.animate([{ filter: 'brightness(2.2)' }, { filter: 'none' }], { duration: 160, easing: 'ease-out' }); }
+  // the counter ticks with every round fired; a dry fire shakes it red
+  shot() { if (!this.reduced) this.el.ammoMag.animate([{ transform: 'scale(1.14)' }, { transform: 'none' }], { duration: 120, easing: 'ease-out' }); }
+  dry() { this.el.ammoMag.animate(this.reduced ? [{ opacity: 0.4 }, { opacity: 1 }] : [{ transform: 'translateX(0)' }, { transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(-2px)' }, { transform: 'none' }], { duration: 220, easing: 'linear' }); }
+  // angle: where the hit came from, relative to the view (0 ahead, positive to the right); none: a plain flash
+  hurt(angle) {
+    this.el.hurt.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 450, easing: 'ease-out' });
+    if (angle === undefined || angle === null) return;
+    const a = this.arcs[this.ai]; this.ai = (this.ai + 1) % this.arcs.length;
+    a.style.transform = `rotate(${Math.round((angle * 180) / Math.PI)}deg)`;
+    a.animate([{ opacity: 1 }, { opacity: 1, offset: 0.25 }, { opacity: 0 }], { duration: 1100, easing: 'ease-out' });
+  }
 }

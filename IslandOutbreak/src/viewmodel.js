@@ -159,12 +159,13 @@ function buildHand(side) {
 
 // ------------------------------------------------------------------ poses and feel, per gun
 // hip: grip position in front of the eye (m); ads: distance from the eye to the sight when aiming;
-// kick: [back (m), muzzle climb (rad)] per shot; spring / damp: how fast it settles; scope: full aim hides the gun
+// kick: [back (m), muzzle climb (rad)] per shot; spring / damp: how fast it settles; scope: full aim hides the gun;
+// roll: the gun twists in the hands (rad, rifle and shotgun); buzz: the automatic's vibration while it fires
 const FEEL = {
-  pistol: { hip: [0.125, -0.13, -0.42], ads: 0.27, kick: [0.035, 0.13], spring: 230, damp: 19 },
-  shotgun: { hip: [0.16, -0.19, -0.42], ads: 0.2, kick: [0.085, 0.24], spring: 120, damp: 12 },
-  smg: { hip: [0.15, -0.175, -0.39], ads: 0.2, kick: [0.017, 0.035], spring: 300, damp: 24 },
-  rifle: { hip: [0.165, -0.195, -0.4], ads: 0.12, kick: [0.07, 0.18], spring: 140, damp: 13, scope: true },
+  pistol: { hip: [0.125, -0.13, -0.42], ads: 0.27, kick: [0.035, 0.13], spring: 230, damp: 19, roll: 0.03, buzz: 0 },
+  shotgun: { hip: [0.16, -0.19, -0.42], ads: 0.2, kick: [0.085, 0.24], spring: 120, damp: 12, roll: 0.09, buzz: 0 },
+  smg: { hip: [0.15, -0.175, -0.39], ads: 0.2, kick: [0.017, 0.035], spring: 300, damp: 24, roll: 0.012, buzz: 1 },
+  rifle: { hip: [0.165, -0.195, -0.4], ads: 0.12, kick: [0.07, 0.18], spring: 140, damp: 13, scope: true, roll: 0.06, buzz: 0 },
 };
 
 class Spring { constructor() { this.x = 0; this.v = 0; } step(dt, k, c) { this.v += (-k * this.x - c * this.v) * dt; this.x += this.v * dt; return this.x; } }
@@ -184,7 +185,7 @@ export class ViewModel {
     this.flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xffd8a0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
     this.flash.visible = false; this.flashT = 0;
     this.ads = 0; this.sprint = 0; this.sprintBlock = 0; this.swayX = 0; this.swayY = 0; this.bobK = 0; this.time = 0;
-    this.kz = new Spring(); this.kr = new Spring(); this.ky = new Spring(); this.land = new Spring();
+    this.kz = new Spring(); this.kr = new Spring(); this.ky = new Spring(); this.kroll = new Spring(); this.land = new Spring(); this.buzz = 0;
     this.onEject = null; this.scoped = false;
     // muzzle smoke: a few soft puffs that drift up and fade (a small pool, reused)
     const st = smokeTexture();
@@ -241,6 +242,8 @@ export class ViewModel {
     if (!this.cur) return;
     const F = FEEL[this.cur.id], a = aiming ? 0.55 : 1;
     this.kz.v += F.kick[0] * 26 * a; this.kr.v += F.kick[1] * 26 * a; this.ky.v += (Math.random() - 0.5) * F.kick[1] * 10 * a;
+    this.kroll.v += F.roll * (0.6 + Math.random() * 0.8) * 26 * a * (Math.random() < 0.8 ? 1 : -1); // mostly to the right, like a right-handed grip
+    if (F.buzz) this.buzz = 1;
     this.cur.A.fire(w.ammo);
     this.flashT = 0.045; this.flash.visible = true;
     const s = 0.11 * (this.cur.M.info.flash || 1) * (aiming ? 0.8 : 1) * (0.85 + Math.random() * 0.3);
@@ -271,7 +274,10 @@ export class ViewModel {
     this.swayX += (sx - this.swayX) * k(9); this.swayY += (sy - this.swayY) * k(9);
     if (st.landed) this.land.v -= 0.5;
     // springs
-    const kz = this.kz.step(dt, F.spring, F.damp), kr = this.kr.step(dt, F.spring, F.damp), ky = this.ky.step(dt, F.spring, F.damp), land = this.land.step(dt, 160, 14);
+    const kz = this.kz.step(dt, F.spring, F.damp), kr = this.kr.step(dt, F.spring, F.damp), ky = this.ky.step(dt, F.spring, F.damp), kroll = this.kroll.step(dt, F.spring * 0.8, F.damp), land = this.land.step(dt, 160, 14);
+    // an automatic shakes in the hands while it fires (small, and less when aimed)
+    this.buzz = Math.max(0, this.buzz - dt * 9);
+    const bz = this.buzz * this.buzz * (1 - 0.6 * ease(this.ads)), bzx = (Math.random() - 0.5) * 0.0024 * bz, bzy = (Math.random() - 0.5) * 0.0024 * bz, bzr = (Math.random() - 0.5) * 0.012 * bz;
     A.update(dt, w);
     // pose
     const ads = ease(this.ads), hip = F.hip, sight = A.at('sight', _w), H = this.holder, P = A.pose;
@@ -279,14 +285,14 @@ export class ViewModel {
     const breathe = Math.sin(this.time * 1.7) * (1 - 0.7 * ads), still = 1 - 0.85 * ads;
     const bt = st.walkT || 0, bob = this.bobK * still * (1 + this.sprint * 0.8);
     H.position.set(
-      hip[0] + (ax - hip[0]) * ads + Math.sin(bt) * 0.011 * bob + this.swayX * 0.4 * still + 0.04 * this.sprint + P.x,
-      hip[1] + (ay - hip[1]) * ads - Math.abs(Math.cos(bt)) * 0.012 * bob + breathe * 0.0025 + land + this.swayY * 0.3 * still - 0.035 * this.sprint + P.y,
+      hip[0] + (ax - hip[0]) * ads + Math.sin(bt) * 0.011 * bob + this.swayX * 0.4 * still + 0.04 * this.sprint + P.x + bzx,
+      hip[1] + (ay - hip[1]) * ads - Math.abs(Math.cos(bt)) * 0.012 * bob + breathe * 0.0025 + land + this.swayY * 0.3 * still - 0.035 * this.sprint + P.y + bzy,
       hip[2] + (az - hip[2]) * ads + kz + P.z,
     );
     H.rotation.set(
       kr + breathe * 0.004 + this.swayY * still - 0.22 * this.sprint + P.rx + Math.sin(bt * 2) * 0.008 * bob,
       this.swayX * still + 0.05 * (1 - ads) + ky + 0.55 * this.sprint + P.ry,
-      -this.swayX * 0.6 * still + ky * 0.5 - 0.12 * this.sprint + P.rz + Math.sin(bt) * 0.012 * bob,
+      -this.swayX * 0.6 * still + ky * 0.5 - 0.12 * this.sprint + P.rz + Math.sin(bt) * 0.012 * bob - kroll + bzr,
     );
     // switching: drop out of view and come back up
     const sw = this.next ? ease(this.switchT) : this.switchT < 1 ? 1 - ease(this.switchT) : 0;

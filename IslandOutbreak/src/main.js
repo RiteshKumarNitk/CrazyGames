@@ -20,7 +20,8 @@ import { DayNight } from './daynight.js';
 import { Arsenal, GUNS, PRIMARIES } from './weapons.js';
 import { Effects } from './effects.js';
 import { MiniMap } from './minimap.js';
-import { Sfx } from './sfx.js';
+import { Sfx, LEVELS } from './sfx.js';
+import { GunFoley, stepCrossed } from './audio/foley.js';
 import { Houses } from './houses.js';
 import { cleanAvatar } from './survivorModel.js';
 import { initShop, mods, owns, killCoins, waveBonus } from './shop.js';
@@ -52,6 +53,9 @@ let zombies = [], menuZ = [];
 const run = { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 0, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, speedBase: 1, burnT: 0, grenades: 1, rules: rulesFor('classic'), done: [] };
 let save = {};
 let shake = 0, groanCool = 0, hitmarkT = 0, aiming = false, fireHeld = false, fireQueued = false, toastT = 0;
+// sound and feel only: reload foley, the player's footsteps, zombies close by (for the music), a small roll when hurt
+const foley = new GunFoley();
+let lastWalkT = 0, wasGround = true, nearZ = 0, hurtRoll = 0;
 const keys = {};
 const BASE_FOV = 62, MAX_NADES = 5;
 const home = { x: CAMP.x, z: CAMP.z, yaw: 0 }; // where runs start and where the avatar stands on the main page
@@ -133,7 +137,8 @@ async function boot() {
   acid.onRock = (p) => { fx.burst(p, 10, 0x8a7a60, { speed: 3, life: 0.6, size: 0.2, grow: 1 }); const d = p.distanceTo(player.pos); if (d < 40) { sfx.rock(0.4 * (1 - d / 40)); shake = Math.max(shake, 0.4 * (1 - d / 15)); } };
   sfx = new Sfx();
   env.weather.onThunder = (delay, vol) => sfx.thunder(vol, delay);
-  sfx.setPlatformMuted(Platform.muted()); sfx.setMuted(!save.sound); sfx.setVolume(save.vol);
+  sfx.setPlatformMuted(Platform.muted()); sfx.setMuted(!save.sound); sfx.setVolume(save.vol); sfx.setLevels(save);
+  fx.onImpact = (p, wood) => sfx.impact(p, wood); // a bullet hitting the ground or a wall
   Platform.onSettings((s) => { if (s && 'muteAudio' in s) sfx.setPlatformMuted(!!s.muteAudio); });
   hud = new Hud();
   const store = () => Platform.save(save);
@@ -181,7 +186,7 @@ async function boot() {
     // for checking zombies by eye: no waves, no dying, zombies placed in front of the player, time stepped by hand
     calm: () => { run.breakT = 1e9; player.maxHp = player.hp = 1e9; },
     spawn: (kind, d = 8, side = 0) => { const f = Math.sin(player.yaw), g = Math.cos(player.yaw), z = new Zombie(kind, scene); z.place(player.pos.x + f * d - g * side, player.pos.z + g * d + f * side, ground); z.rise = 0; zombies.push(z); return z; },
-    get zombies() { return zombies; }, corpses: () => corpses, fx: () => fx,
+    get zombies() { return zombies; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud,
     hit: (z, dmg, head = false) => { const d = new THREE.Vector3().subVectors(z.pos, player.pos).setY(0).normalize(); const p = head ? z.headPoint(new THREE.Vector3()) : z.center(new THREE.Vector3()); const k = z.damage(dmg, d, head); fx.hit(p, d, { head, kill: k, kind: z.type }); return k; },
     step: (n = 1) => { for (let i = 0; i < n; i++) { update(1 / 30); fx.update(1 / 30); } },
     // environment checks: weather by name, time of day (0 day .. 0.5 sunset .. 1 night), a fixed camera, the env itself
@@ -218,6 +223,7 @@ function initSettings(S) {
   const num = (v, lo, hi, d) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
   S.sound = S.sound !== false; S.shake = S.shake !== false;
   S.vol = num(S.vol, 0, 1, 1); S.sens = num(S.sens, 0.2, 2.5, 1);
+  S.musicVol = num(S.musicVol, 0, 1, LEVELS.musicVol); S.sfxVol = num(S.sfxVol, 0, 1, LEVELS.sfxVol); S.ambVol = num(S.ambVol, 0, 1, LEVELS.ambVol);
   S.gfx = ['auto', 'high', 'medium', 'low'].includes(S.gfx) ? S.gfx : 'auto'; S.blood = S.blood !== false; S.weather = S.weather !== false;
   S.view = ['first', 'third'].includes(S.view) ? S.view : 'first';
   if (DEBUG && ['first', 'third'].includes(params.get('view'))) S.view = params.get('view');
@@ -239,6 +245,7 @@ function setScope(scoped, ads) {
 function settingChanged(key, live = false) {
   if (key === 'sound') sfx.setMuted(!save.sound);
   if (key === 'vol') sfx.setVolume(save.vol);
+  if (key === 'musicVol' || key === 'sfxVol' || key === 'ambVol') sfx.setLevels(save);
   if (key === 'gfx') toast('Graphics change on the next load', 2.2);
   if (key === 'view') applyView();
   if (key === 'blood') fx.blood = save.blood;
@@ -521,10 +528,13 @@ const _mz = new THREE.Vector3(), _c = new THREE.Vector3(), _sp = new THREE.Vecto
 function shoot() {
   const fp = player.view === 'first';
   if (fp) vm.muzzleWorld(camera, _mz); else player.muzzleWorld(_mz);
-  const W = arsenal.w;
+  const W = arsenal.w, dry = W.cool <= 0 && !W.reloading && W.ammo <= 0;
+  fx.gun = W.id; sfx.setGun(W.id); // which tracer, flash and dry click (looks and sound only)
   const raw = W.fire({ cam: camera, ground, zombies, muzzle: _mz, fx, sfx, houses, t0: fp ? 0.25 : 3.2 });
-  if (!raw) return;
+  fx.gun = null;
+  if (!raw) { if (dry) hud.dry(); return; }
   run.shots++;
+  sfx.afterShot(W); hud.shot();
   if (fp) vm.fire(W, aiming); // hands, recoil, flash, smoke and casings: looks only
   else { player.anim.fire(W.ammo); if (!W.G.auto || Math.random() < 0.35) fx.muzzleSmoke(_mz, camera.getWorldDirection(_sp), W.G.auto ? 1 : 2); }
   player.recoil = 1;
@@ -542,8 +552,9 @@ function shoot() {
     const killed = h.z.damage(h.dmg, h.dir, h.head);
     fx.hit(h.point, h.dir, { head: h.head, kill: killed, kind: h.z.type }); // blood (or dust, with Blood off), sparks for a headshot
     damageNumber(h.point, Math.round(h.dmg), h.head, killed);
-    if (killed) { killReward(h.z, h.head, W.id); sfx.splat(); hitmark('kill'); if (stats.shock && h.head) shockwave(h.z); }
-    else { sfx.hit(h.head); hitmark(h.head ? 'head' : 'body'); }
+    const boss = !!h.z.T.boss;
+    if (killed) { const c = killReward(h.z, h.head, W.id); sfx.kill(h.head, h.point, h.z.type); hitmark(h.head ? 'kill head' : 'kill'); hud.kill(h.head, c, boss); if (stats.shock && h.head) shockwave(h.z); }
+    else { sfx.hit(h.head, h.point, boss ? 'boss' : h.z.type); hitmark(h.head ? 'head' : boss ? 'boss' : 'body'); if (boss) hud.bossHit(); }
   }
 }
 function killReward(z, head, cause = '') {
@@ -564,6 +575,7 @@ function killReward(z, head, cause = '') {
   else if (r < 0.06) near('med');
   else if (r < 0.14 && arsenal.primary) near('ammo');
   else if (r < 0.18) near('grenade');
+  return c;
 }
 // after every wave a supply crate parachutes in nearby: a gun (not the one you carry) and 2 grenades
 function dropCrate() {
@@ -605,7 +617,7 @@ function throwGrenade() {
   const from = new THREE.Vector3(player.pos.x + d.x * 0.6, player.pos.y + 1.6, player.pos.z + d.z * 0.6);
   nades.throw(from, d); sfx.pin();
 }
-function switchGun(i) { if ((i === 'swap' ? arsenal.swap() : arsenal.select(i))) { player.setGun(arsenal.w.id); sfx.swap(); } }
+function switchGun(i) { if ((i === 'swap' ? arsenal.swap() : arsenal.select(i))) { player.setGun(arsenal.w.id); sfx.setGun(arsenal.w.id); sfx.swap(arsenal.w.id); } }
 // Shock Rounds: a headshot kill blasts the zombies around it back
 function shockwave(src) {
   const p = src.center(new THREE.Vector3());
@@ -632,7 +644,7 @@ function blast(p, E, src = null) {
   fx.burst(p, 24, 0xc8e040, { speed: 4, life: 1, size: 0.35, grow: 1.6, grav: -1 });
   fx.smoke(p, 0x6a6a3a);
   const dp = Math.hypot(z.pos.x - player.pos.x, z.pos.z - player.pos.z);
-  sfx.explode(Math.max(0.15, 1 - dp / 60)); shake = Math.max(shake, 1.2 * Math.max(0, 1 - dp / 25));
+  sfx.explode(Math.max(0.15, 1 - dp / 60), z.pos); shake = Math.max(shake, 1.2 * Math.max(0, 1 - dp / 25));
   if (state === 'play' && dp < E.radius && !houses.segBlocked(z.pos, player.pos)) zombieAttack(src, E.dmg * (1 - 0.6 * dp / E.radius));
   for (const o of zombies) {
     if (o === src || !o.alive || o.rise > 0.5) continue;
@@ -646,26 +658,26 @@ function blast(p, E, src = null) {
 }
 // events from the zombies' AI
 const zev = {
-  spit: (z, from, pl) => { acid.launch(from, pl, z.T.ranged.dmg); const d = z.pos.distanceTo(player.pos); if (d < 35) sfx.spit(0.3 * (1 - d / 35)); },
+  spit: (z, from, pl) => { acid.launch(from, pl, z.T.ranged.dmg); const d = z.pos.distanceTo(player.pos); if (d < 35) sfx.spit(0.3 * (1 - d / 35), z.pos); },
   explode: (z) => explosion(z),
-  roar: (z) => { const d = z.pos.distanceTo(player.pos); if (d < 45) { sfx.roar(0.45 * (1 - d / 45)); shake = Math.max(shake, 0.25 * (1 - d / 45)); } },
+  roar: (z) => { const d = z.pos.distanceTo(player.pos); if (d < 45) { sfx.roar(0.45 * (1 - d / 45), z.pos, !!z.T.boss); shake = Math.max(shake, 0.25 * (1 - d / 45)); } },
   // the boss
-  phase: (z, ph) => { sfx.roar(0.6); shake = Math.max(shake, 0.6); banner(ph === 2 ? 'It is throwing rocks!' : 'It is enraged!', ph === 2 ? 'And it calls more dead out of the ground' : 'Faster, and it charges', 2.4); },
+  phase: (z, ph) => { sfx.roar(0.6, z.pos); shake = Math.max(shake, 0.6); banner(ph === 2 ? 'It is throwing rocks!' : 'It is enraged!', ph === 2 ? 'And it calls more dead out of the ground' : 'Faster, and it charges', 2.4); },
   windup: (z) => { const d = z.pos.distanceTo(player.pos); sfx.windup(Math.max(0.1, 0.5 * (1 - d / 40))); },
   slam: (z) => {
     const S = z.T.slam, d = Math.hypot(z.pos.x - player.pos.x, z.pos.z - player.pos.z);
-    sfx.slam(Math.max(0.2, 1 - d / 60)); shake = Math.max(shake, 1.4 * Math.max(0, 1 - d / 22));
+    sfx.slam(Math.max(0.2, 1 - d / 60), z.pos); shake = Math.max(shake, 1.4 * Math.max(0, 1 - d / 22));
     for (let k = 0; k < 24; k++) { const a = (k / 24) * Math.PI * 2; fx.burst(new THREE.Vector3(z.pos.x + Math.sin(a) * 2.2, z.pos.y + 0.2, z.pos.z + Math.cos(a) * 2.2), 2, 0x8a7a5a, { speed: 7, life: 0.5, size: 0.2, up: 0.5, dir: new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)) }); }
     if (state === 'play' && d < S.radius && player.onGround) zombieAttack(z, S.dmg * (1 - 0.5 * d / S.radius)); // jump to dodge it
   },
-  rock: (z, from, dmg) => { acid.launch(from, player, dmg, 'rock'); const d = z.pos.distanceTo(player.pos); sfx.rock(Math.max(0.15, 0.5 * (1 - d / 50))); },
+  rock: (z, from, dmg) => { acid.launch(from, player, dmg, 'rock'); const d = z.pos.distanceTo(player.pos); sfx.rock(Math.max(0.15, 0.5 * (1 - d / 50)), z.pos); },
   summon: (z, n) => {
     for (let k = 0; k < n; k++) {
       const a = Math.random() * Math.PI * 2, r = 5 + Math.random() * 7, x = z.pos.x + Math.sin(a) * r, zz = z.pos.z + Math.cos(a) * r;
       if (!ground.dry(x, zz) || houses.near(x, zz, 2)) continue;
       const w = new Zombie(Math.random() < 0.25 ? 'runner' : 'walker', scene, { hpMul: run.W ? run.W.hpMul : 1 }); w.place(x, zz, ground); zombies.push(w);
     }
-    sfx.roar(0.5);
+    sfx.roar(0.5, z.pos);
   },
 };
 function acidHit(dmg, burn) {
@@ -689,7 +701,10 @@ function zombieAttack(z, dmg) {
   if (state !== 'play') return;
   player.damage(dmg);
   sfx.hurt(); shake = 0.5;
-  hud.hurt();
+  let ang = null; // where it came from, on screen (0 ahead, + to the right)
+  if (z && z.pos) { ang = player.yaw - Math.atan2(z.pos.x - player.pos.x, z.pos.z - player.pos.z); ang = Math.atan2(Math.sin(ang), Math.cos(ang)); }
+  hud.hurt(ang);
+  if (save.shake) hurtRoll = (ang === null ? (Math.random() < 0.5 ? -1 : 1) : ang < 0 ? 1 : -1) * Math.min(0.03, 0.01 + dmg * 0.0007); // under 2 degrees
   if (player.hp <= 0) gameOver();
 }
 // a zombie opened, hit or broke a door
@@ -796,6 +811,7 @@ function loop(now) {
     const cp = camera.position;
     env.update(dt, time, camera, { focus: player.pos, indoor: !!houses.houseOf(cp.x, cp.z), viewH: renderer.domElement.height });
     sfx.weather(env.weather.rainLevel, env.weather.windTarget || 0);
+    audioFrame(dt, !!houses.houseOf(cp.x, cp.z));
   }
   if (skyInfo) { skyInfo.sky.position.set(camera.position.x, 0, camera.position.z); skyInfo.clouds.position.x = Math.sin(time * 0.01) * 40; }
   if (landmarks) landmarks.update(time, dt, camera.position);
@@ -807,6 +823,30 @@ function loop(now) {
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').classList.remove('show'); }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
   if (DEBUG) { loop.n = (loop.n || 0) + 1; loop.t = (loop.t || 0) + dt; if (loop.t > 1) { $('fps').textContent = `${Math.round(loop.n / loop.t)} fps \u00B7 ${zombies.length} z \u00B7 ${renderer.info.render.calls} calls`; loop.n = 0; loop.t = 0; } }
+}
+// the listener sits at the player's head (the camera on the main page) and faces the camera's way; the music
+// follows the fight: calm, a wave (more with zombies close), the boss, silence once killed
+const _ear = { m: null, x: 0, y: 0, z: 0, mood: 'title', near: 0, lowHp: false, night: 0, indoor: false };
+function audioFrame(dt, indoor) {
+  camera.updateMatrixWorld();
+  const E = _ear, inRun = state !== 'title' && state !== 'loading';
+  E.m = camera.matrixWorld.elements;
+  if (inRun) { E.x = player.pos.x; E.y = player.pos.y + 1.6; E.z = player.pos.z; } else { E.x = camera.position.x; E.y = camera.position.y; E.z = camera.position.z; }
+  E.mood = !inRun ? 'title' : state === 'dead' ? 'dead' : zombies.some((z) => z.T.boss && z.alive) ? 'boss' : run.phase === 'fight' ? 'wave' : 'calm';
+  E.near = nearZ; E.night = dayNight ? dayNight.k : 0; E.indoor = indoor;
+  E.lowHp = state === 'play' && player.hp > 0 && player.hp < 0.3 * Math.round(100 * run.rules.playerHp);
+  sfx.update(dt, E);
+}
+// the player's feet: grass and dirt, the safehouse floor, or water; a jump and a landing
+function playerSteps() {
+  if (player.onGround && player.speed > 0.8 && stepCrossed(lastWalkT, player.walkT)) {
+    const x = player.pos.x, z = player.pos.z, sprint = player.speed > 6;
+    sfx.step(houses.houseOf(x, z) ? 'wood' : ground.depth(x, z) > 0.06 ? 'water' : 'grass', sprint ? 0.75 : 0.5, sprint);
+  }
+  lastWalkT = player.walkT;
+  if (player.landed) sfx.land(player.land.v < -2.5);
+  if (wasGround && !player.onGround && player.vel.y > 2) sfx.jump();
+  wasGround = player.onGround;
 }
 // main page: the camera looks at the avatar standing in front of the safehouse, framed to the right of the menu
 function titleCam(dt) {
@@ -834,17 +874,26 @@ function update(dt) {
     if (stats.regen && player.hp > 0) player.hp = Math.min(player.maxHp, player.hp + stats.regen * dt);
     player.update(dt, inp);
     arsenal.w.update(dt);
+    foley.update(arsenal.w, (n, v) => sfx.foley(n, v)); // magazine, slide, shells, charging handle, timed to the animation
+    playerSteps();
     if ((fireQueued || (fireHeld && arsenal.w.G.auto)) && !arsenal.w.reloading) shoot();
     fireQueued = false;
     updateWaves(dt);
     updateDoorPrompt(dt);
   } else { player.update(dt, { mx: 0, mz: 0 }); $('prompt').classList.remove('show'); }
   // zombies
+  nearZ = 0;
   for (const z of zombies) {
     z.update(dt, player, zombies, ground, zombieAttack, houses, zombieDoor, zev);
     if (z.alive && z.rise === 0) {
+      const d = z.pos.distanceTo(player.pos);
+      if (d < 15) nearZ++;
+      // sounds placed where the zombie is: its voice (far ones dull and quiet), its feet, the snarl of an attack
       z.groanT -= dt;
-      if (z.groanT <= 0) { z.groanT = 4 + Math.random() * 6; const d = z.pos.distanceTo(player.pos); if (d < 28 && groanCool <= 0) { if (z.T.gait === 'run') sfx.scream(0.12 * (1 - d / 28)); else sfx.groan(0.14 * (1 - d / 28)); groanCool = 0.7; } }
+      if (z.groanT <= 0) { z.groanT = 4 + Math.random() * 6; if (d < 45 && groanCool <= 0) { sfx.zombie(z.type, z.pos); groanCool = 0.6; } }
+      if (z.moveK > 0.25 && d < (z.T.boss ? 55 : 20) && stepCrossed(z.stepT ?? z.walkT, z.walkT)) sfx.zStep(z.type, z.pos);
+      z.stepT = z.walkT;
+      if (z.swing > 0.9 && !z.atkSnd) { z.atkSnd = true; if (d < 25) sfx.zAttack(z.type, z.pos); } else if (z.swing === 0) z.atkSnd = false;
       if (z.fuse >= 0) { z.beepT = (z.beepT || 0) - dt; if (z.beepT <= 0) { z.beepT = 0.16; sfx.fuse(); } }
     }
     if (z.rise > 0.9 && Math.random() < 0.3) fx.burst(_c.set(z.pos.x, z.pos.y + 0.1, z.pos.z), 1, 0x6b5a3e, { speed: 2, life: 0.5, size: 0.14 });
@@ -867,6 +916,7 @@ function update(dt) {
   player.placeCamera(camera);
   if (fixedCam) { camera.position.copy(fixedCam.pos); camera.lookAt(fixedCam.at); }
   if (shake > 0) { const k = save.shake ? (player.view === 'first' ? 0.08 : 0.25) : 0; camera.position.x += (Math.random() - 0.5) * shake * k; camera.position.y += (Math.random() - 0.5) * shake * k; shake = Math.max(0, shake - dt * 2.5); }
+  if (hurtRoll) { camera.rotateZ(hurtRoll); hurtRoll *= Math.exp(-dt * 7); if (Math.abs(hurtRoll) < 2e-4) hurtRoll = 0; }
   // the gun: first-person hands and gun, or the moving parts of the avatar's gun
   if (player.view === 'first') {
     vm.setGun(arsenal.w.id);

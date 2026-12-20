@@ -64,7 +64,7 @@ export class Weapon {
       if (ctx.houses) { const tw = ctx.houses.rayHit(_o, d, t0, tg > 0 ? tg : far); if (tw > 0) { tg = tw; wood = true; } }
       const got = tg > 0 ? take.filter((h) => h.t < tg) : take;
       let end;
-      if (tg > 0) { end = _hit.copy(_o).addScaledVector(d, tg); if (p < 3 || Math.random() < 0.3) ctx.fx.burst(end, 6, wood ? 0x8a5a36 : 0xc9b48a, { speed: 2.5, life: 0.4, size: 0.1 }); }
+      if (tg > 0) { end = _hit.copy(_o).addScaledVector(d, tg); if (p < 3 || Math.random() < 0.3) ctx.fx.impact(end, wood, p); } // looks and sound only
       else if (got.length) end = _hit.copy(_o).addScaledVector(d, got[got.length - 1].t);
       else end = _hit.copy(_o).addScaledVector(d, this.G.range);
       if (p < 4) ctx.fx.tracer(ctx.muzzle, end);

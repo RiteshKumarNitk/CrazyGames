@@ -1,11 +1,16 @@
-// Pooled visual effects: particles (one instanced mesh), bullet tracers, the muzzle flash, muzzle smoke
-// and spent casings (brass and red shotgun shells) that bounce on the ground. Nothing is allocated per shot.
+// Pooled visual effects: particles (one instanced mesh), bullet tracers, the muzzle flash, muzzle smoke,
+// bullet impacts (dust, chips or splinters, and a scorched hole in the ground) and spent casings (brass and red
+// shotgun shells) that bounce on the ground. Nothing is allocated per shot.
 import * as THREE from 'three';
-import { gunMaterials } from './gunModels.js';
+import { gunMaterials, flashTexture } from './gunModels.js';
 
 const CASE = { brass: { n: 40, r: 0.0065, len: 0.03 }, shell: { n: 12, r: 0.0125, len: 0.07 } }; // a little larger than real, to read at a distance
 
-const MAXP = 400, MAXS = 40;
+const MAXP = 400, MAXS = 40, MAXH = 32;
+// tracers by gun: streak length (m), thickness, how fast the streak flies (m/s), colour; every: one in n rounds shows
+const TRACER = { pistol: { len: 2.5, w: 0.03, speed: 260, col: 0xffe0a0 }, smg: { len: 2.2, w: 0.028, speed: 280, col: 0xffd890, every: 2 }, shotgun: { len: 1.4, w: 0.022, speed: 220, col: 0xffd6a0 }, rifle: { len: 5, w: 0.04, speed: 340, col: 0xfff2c0 }, turret: { len: 2.5, w: 0.03, speed: 260, col: 0xfff1a0 } };
+// the third-person muzzle flash: size (m) by gun
+const FLASH = { pistol: 0.42, smg: 0.36, shotgun: 0.75, rifle: 0.6, turret: 0.4 };
 const _up = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler(), _dq = new THREE.Quaternion();
 
 export class Effects {
@@ -23,16 +28,25 @@ export class Effects {
     // tracers: thin stretched boxes
     this.tracers = [];
     const tg = new THREE.BoxGeometry(1, 1, 1); tg.translate(0, 0, 0.5);
-    for (let i = 0; i < 16; i++) {
-      const m = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: 0xfff1a0, transparent: true, opacity: 0.9, depthWrite: false }));
-      m.visible = false; m.userData.t = 0; scene.add(m); this.tracers.push(m);
+    for (let i = 0; i < 20; i++) {
+      const m = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ color: 0xfff1a0, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+      m.visible = false; m.userData = { from: new THREE.Vector3(), dir: new THREE.Vector3(), len: 0, d: 0, streak: 1, speed: 1 }; scene.add(m); this.tracers.push(m);
     }
-    this.ti = 0;
+    this.ti = 0; this.tn = 0;
+    this.gun = null; // the gun firing right now (set by the game around a shot): picks the tracer, flash and impact style
+    this.onImpact = null; // (pos, wood): the sound of a bullet hitting the ground or a wall
     this.flash = new THREE.PointLight(0xffc860, 0, 9, 2);
     scene.add(this.flash);
-    this.flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), new THREE.MeshBasicMaterial({ color: 0xffe27a }));
+    const ft = flashTexture();
+    this.flashMesh = ft ? new THREE.Sprite(new THREE.SpriteMaterial({ map: ft, color: 0xffe0a8, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }))
+      : new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), new THREE.MeshBasicMaterial({ color: 0xffe27a }));
     this.flashMesh.visible = false; scene.add(this.flashMesh);
     this.flashT = 0;
+    // bullet holes: small dark scorches in the ground that fade out
+    this.holes = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x1a1510, transparent: true, opacity: 0.75, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), MAXH);
+    this.holes.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.holes.frustumCulled = false; this.holes.count = 0; scene.add(this.holes);
+    this.holeList = []; for (let i = 0; i < MAXH; i++) this.holeList.push({ on: false, p: new THREE.Vector3(), s: 0.05, a: 0, life: 0 });
+    this.hi = 0;
     // casings: per kind an instanced body (and for shells a brass head)
     const M = gunMaterials(), cyl = (r, l, z) => new THREE.CylinderGeometry(r, r, l, 8).rotateX(Math.PI / 2).translate(0, 0, z);
     this.cases = {};
@@ -109,16 +123,33 @@ export class Effects {
     }
   }
   smoke(pos, color = 0x7ad35a) { this.burst(pos, 18, color, { speed: 1.6, up: 2, life: 0.9, size: 0.35, grow: 1.4, grav: -1.5, jitter: 0.2 }); }
+  // a glowing streak that flies from the muzzle to where the bullet stopped
   tracer(from, to) {
-    const m = this.tracers[this.ti]; this.ti = (this.ti + 1) % this.tracers.length;
-    const len = from.distanceTo(to);
-    m.position.copy(from); m.lookAt(to); m.scale.set(0.035, 0.035, len);
-    m.visible = true; m.userData.t = 0.07; m.material.opacity = 0.9;
+    const S = TRACER[this.gun] || TRACER.turret;
+    if (S.every && this.tn++ % S.every) return;
+    const len = from.distanceTo(to); if (len < 0.5) return;
+    const m = this.tracers[this.ti], u = m.userData; this.ti = (this.ti + 1) % this.tracers.length;
+    u.from.copy(from); u.dir.subVectors(to, from).divideScalar(len); u.len = len; u.d = 0; u.streak = Math.min(S.len, len); u.speed = S.speed; u.w = S.w;
+    m.position.copy(from); m.lookAt(to); m.scale.set(S.w, S.w, 0.001);
+    m.material.color.setHex(S.col); m.material.opacity = 0.95; m.visible = true;
   }
   muzzle(pos) {
     this.flash.position.copy(pos); this.flash.intensity = 6; this.flash.color.set(0xffc860); this.flash.distance = 9;
-    this.flashMesh.position.copy(pos); this.flashMesh.rotation.set(Math.random() * 3, Math.random() * 3, 0); this.flashMesh.visible = !this.lightOnly;
+    const F = this.flashMesh, s = (FLASH[this.gun] || FLASH.turret) * (0.8 + Math.random() * 0.4);
+    F.position.copy(pos); F.visible = !this.lightOnly;
+    if (F.isSprite) { F.scale.set(s, s, s); F.material.rotation = Math.random() * Math.PI * 2; } else F.rotation.set(Math.random() * 3, Math.random() * 3, 0);
     this.flashT = 0.05;
+  }
+  // a bullet stopped by the ground (dust, chips and a hole) or a wall (splinters); p: the pellet (one sound a shot)
+  impact(pos, wood, p = 0) {
+    if (wood) { this.burst(pos, 6, 0x8a5a36, { speed: 3.2, life: 0.45, size: 0.05, grav: 10, jitter: 0.3 }); this.burst(pos, 2, 0xb8a080, { speed: 0.6, life: 0.5, size: 0.08, grow: 1.6, grav: -0.4 }); }
+    else {
+      this.burst(pos, 4, 0x6e5e44, { speed: 3.4, up: 2.2, life: 0.5, size: 0.045, grav: 12, jitter: 0.3 }); // chips of dirt
+      this.burst(pos, p ? 1 : 3, 0xb4a27c, { speed: 0.9, up: 1.6, life: 0.45, size: 0.05, grow: 1.6, grav: -0.6, jitter: 0.15 }); // a dust puff
+      const H = this.holeList[this.hi]; this.hi = (this.hi + 1) % MAXH;
+      H.on = true; H.p.set(pos.x, (this.ground ? this.ground.height(pos.x, pos.z) : pos.y) + 0.02, pos.z); H.s = 0.035 + Math.random() * 0.025; H.a = Math.random() * 6; H.life = 8;
+    }
+    if (p === 0 && this.onImpact) this.onImpact(pos, wood);
   }
   update(dt) {
     let n = 0;
@@ -134,7 +165,22 @@ export class Effects {
     this.pm.count = n;
     this.pm.instanceMatrix.needsUpdate = true;
     if (this.pm.instanceColor) this.pm.instanceColor.needsUpdate = true;
-    for (const m of this.tracers) if (m.visible) { m.userData.t -= dt; m.material.opacity = Math.max(0, m.userData.t / 0.07) * 0.9; if (m.userData.t <= 0) m.visible = false; }
+    for (const m of this.tracers) {
+      if (!m.visible) continue;
+      const u = m.userData; u.d += u.speed * dt;
+      if (u.d - u.streak >= u.len) { m.visible = false; continue; } // the whole streak has reached the end
+      const head = Math.min(u.d, u.len), tail = Math.max(0, u.d - u.streak);
+      m.position.copy(u.from).addScaledVector(u.dir, tail); m.scale.z = Math.max(0.001, head - tail);
+      m.material.opacity = 0.95 * (u.d > u.len ? Math.max(0, 1 - (u.d - u.len) / u.streak) : 1);
+    }
+    n = 0;
+    for (const H of this.holeList) {
+      if (!H.on) continue;
+      H.life -= dt; if (H.life <= 0) { H.on = false; continue; }
+      const s = H.s * Math.min(1, H.life * 0.5);
+      _m.compose(H.p, _q.setFromAxisAngle(_up, H.a), _s.set(s, 1, s)); this.holes.setMatrixAt(n++, _m);
+    }
+    this.holes.count = n; if (n) this.holes.instanceMatrix.needsUpdate = true;
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) { this.flash.intensity = 0; this.flashMesh.visible = false; } }
     this.updateCases(dt);
     n = 0;
@@ -181,5 +227,5 @@ export class Effects {
   }
   // particles are unlit: dim them at night so dust and smoke do not glow (sparks stay bright enough)
   setLight(k) { this.pm.material.color.setScalar(k); }
-  clear() { for (const S of this.splatList) S.on = false; this.splats.count = 0; for (const m of this.rings) m.visible = false; for (const P of this.parts) P.on = false; for (const m of this.tracers) m.visible = false; this.pm.count = 0; for (const K of Object.values(this.cases)) { for (const c of K.list) c.on = false; for (const m of K.meshes) m.count = 0; } }
+  clear() { for (const S of this.splatList) S.on = false; this.splats.count = 0; for (const m of this.rings) m.visible = false; for (const P of this.parts) P.on = false; for (const m of this.tracers) m.visible = false; for (const H of this.holeList) H.on = false; this.holes.count = 0; this.pm.count = 0; for (const K of Object.values(this.cases)) { for (const c of K.list) c.on = false; for (const m of K.meshes) m.count = 0; } }
 }
