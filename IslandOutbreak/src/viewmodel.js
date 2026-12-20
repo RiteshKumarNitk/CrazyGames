@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildGunModel, gunMaterials, flashTexture } from './gunModels.js';
+import { outfitColors } from './survivorModel.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
@@ -116,7 +117,8 @@ function smokeTexture() {
 }
 
 // ------------------------------------------------------------------ gloved hands and sleeves
-let SLEEVE = null;
+// the sleeves and gloves take the colours of the avatar's outfit (setOutfit); one pair of materials for every gun
+let SLEEVE = null, GLOVE = null;
 const HANDS = {};
 function handGeo(side) {
   if (HANDS[side]) return HANDS[side];
@@ -150,7 +152,8 @@ function handGeo(side) {
 function buildHand(side) {
   const M = gunMaterials(), G = handGeo(side), g = new THREE.Group();
   SLEEVE ||= new THREE.MeshStandardMaterial({ color: 0x4b5235, roughness: 0.95, metalness: 0 });
-  g.add(new THREE.Mesh(G.glove, M.glove), new THREE.Mesh(G.sleeve, SLEEVE));
+  GLOVE ||= M.glove.clone();
+  g.add(new THREE.Mesh(G.glove, GLOVE), new THREE.Mesh(G.sleeve, SLEEVE));
   return g;
 }
 
@@ -200,6 +203,14 @@ export class ViewModel {
       u.v.set((Math.random() - 0.5) * 0.05, 0.05 + Math.random() * 0.06, -0.04 - Math.random() * 0.05);
       sp.material.rotation = Math.random() * 6; sp.visible = true;
     }
+  }
+  // the outfit: sleeve colour (camo base, or bare arms for a T-shirt) and gloves (tactical, fingerless or none)
+  setOutfit(avatar) {
+    const c = outfitColors(avatar), M = gunMaterials();
+    SLEEVE ||= new THREE.MeshStandardMaterial({ color: 0x4b5235, roughness: 0.95, metalness: 0 });
+    GLOVE ||= M.glove.clone();
+    SLEEVE.color.setHex(c.sleeve); SLEEVE.roughness = c.bareSleeve ? 0.7 : 0.95;
+    GLOVE.color.setHex(c.glove);
   }
   setAspect(a) { this.cam.aspect = a; this.cam.updateProjectionMatrix(); }
   model(id) {

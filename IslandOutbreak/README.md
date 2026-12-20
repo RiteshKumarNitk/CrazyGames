@@ -41,10 +41,11 @@ Done:
   closes the door, L locks or unlocks it. The roof hides while you are inside. Walls block players,
   zombies, bullets and the camera. Zombies push an unlocked door open; they bash a locked door
   (400 HP) until it breaks. Hold E at a broken door for 2.5 s to repair it.
-- Avatar: a low-poly survivor built from parts. Build, skin, hair, hair colour, face, top, colours,
-  trousers, shoes, hat and extra (backpack, glasses, scarf). Random button. Saved.
+- Avatar: a low-poly military survivor built from parts. Build, skin, hair, hair colour, face, top, camo,
+  trousers, boots, gloves, vest, backpack, hat and extra, plus six ready-made outfits. Random button. Saved.
+  See "Player character" below.
 - Coins: 5 per kill (+2 for a headshot) and 10 x wave number for each cleared wave.
-- Shop: 6 permanent upgrades (damage, magazine, reload, health, speed, door strength) and 8 outfits.
+- Shop: 6 permanent upgrades (damage, magazine, reload, health, speed, door strength) and 23 outfit pieces.
   Outfits can be tried on in the avatar editor before buying.
 - Main page: the menu on the left, your avatar standing at the first safehouse on the right
   (drag to turn the camera). Play, My Avatar, Shop, How to play. Pause (Esc or P), game-over
@@ -153,11 +154,56 @@ weather only changes how things look and sound.
 | Light shafts | off | 5 | 8 |
 | Fallen bodies kept | 4 | 10 | 10 |
 
+## Player character (`src/survivorModel.js`, `src/player.js`)
+Looks only: movement, aiming, shooting, health, damage, weapons, zombies and waves are unchanged
+(`npm test` replays 600 frames of walking, strafing, sprinting, jumping and wading against the old
+movement code and expects zero drift).
+
+**Model.** About 1.8 m tall, flat shaded like the island. Combat shirt with rolled sleeves, chest rig or
+plate carrier with magazine pouches, shoulder straps, belt with utility pouches and a knife, drop-leg
+holster, knee pads, cargo pockets, laced boots with soles, gloves, and a face with eyes, brows, nose,
+ears and mouth. Each bone is one merged, vertex-coloured mesh (11 meshes, one shared material), cached
+per look, so dressing up and rebuilding the avatar is cheap.
+
+**Rig.** root (feet) > body > hips > legs > knees, and body > spine > head and arms > elbows > fists.
+The gun sits on `gunMount` in front of the chest. Both arms reach it with two-bone IK: the firing hand
+on the grip, the support hand on the foregrip, the pump or under the pistol, or wherever the reload
+takes it (`GunAnimator.left`, shared with the first-person view). The test checks that both fists stay
+within about 1 cm of the gun for every gun in the hip, aim, sprint and reload holds.
+
+**Animation layers**, each a smoothed weight so poses blend instead of snapping:
+| Layer | What it does |
+|---|---|
+| Breathing | chest rises, gun drifts a little; on the main page the head looks around |
+| Walk / run / sprint | stride from the real velocity (forward, backward, sideways), knees fold on the swing, step bounce, lean into sprint and strafe, hips and chest counter-twist |
+| Jump and landing | one knee up going up, legs reach coming down; a landing spring bends the knees |
+| Holds | per gun: hip, aim (rifle and shotgun to the cheek, pistol in both hands), sprint (long guns across the chest, pistol down), reload (gun tilted up), lowered, relaxed (main page) |
+| Recoil | a spring kicks the gun back and up, harder for the shotgun and rifle |
+| Reload | the gun's moving parts plus the support hand's path (pouch, magazine, charging handle, shells into the shotgun) |
+| Switching | the old gun goes down, the new one comes up (the new gun is live at once) |
+| Hurt | a flinch to a random side |
+| Death | knees buckle, then a fall onto the back; in first person the view drops to the ground and tips over, and the hands go |
+Crouching is not part of the game's movement, so there is no crouch pose.
+
+**Cameras.** Third person: same controls, distance and shoulder offset. The height follows smoothly
+through jumps and steps (the aim stays exact). Hills behind the player now push the camera in like
+walls do; it pulls in at once and eases back out. If it is squeezed closer than 1 m, the avatar is
+hidden so the back of the head does not fill the screen. First person: the existing hands and gun, a
+small dip on landing, no extra shake. The sleeves and gloves take the outfit's colours.
+
+**Outfits.** New slots: camo (woodland, desert, urban, tiger stripe, night), vest (chest rig, plate
+carrier), backpack (day pack, rucksack, radio pack), gloves (fingerless, tactical, none), vest colour,
+plus new options: combat shirt, field jacket, combat trousers, boonie hat, headset, scar, face paint,
+shemagh, goggles. Ready-made outfits: Island survivor, Scavenger, Hunter (survival); Ranger, Desert
+patrol, Night ops (military). An outfit only dresses you; the pieces you do not own appear in the
+editor's existing buy bar and are bought with coins through `buyOutfit` in `src/shop.js` like any other
+outfit (no new currency). Saves from before keep their look; the old backpack extra becomes the day pack.
+
 ## Files
-- `src/main.js` game flow, waves, HUD, input. `src/player.js` survivor and camera.
+- `src/main.js` game flow, waves, HUD, input. `src/player.js` movement, the avatar's animation layers and IK, and the cameras.
 - `src/zombies.js` zombie types, AI, spawning, spitter acid; per-type gaits, hit flinch and stagger, attack
   wind-up, death falls, and the corpses that sink away after (looks only, the AI is untouched). `src/waves.js` wave table. `src/cards.js` upgrade cards.
-- `src/pickups.js` pickups, supply crates, grenades. `src/characters.js` puts the gun models in the avatar's hand.
+- `src/pickups.js` pickups, supply crates, grenades. `src/characters.js` the old box rig and hand gun (tests only).
 - `src/gunModels.js` the detailed gun models (cached, merged geometry; slide, pump, magazine and charging
   handle as moving parts) and their shared metal and polymer materials.
 - `src/viewmodel.js` the first-person hands and gun (poses, sway, recoil, reload, switching, scope) and the
@@ -168,7 +214,7 @@ weather only changes how things look and sound.
 - `src/env/` the island environment: props, lamps and fires, weather, wind, sun and light shafts, graphics presets (see above).
 - `src/minimap.js` minimap and full map. `src/effects.js` particles, tracers, muzzle flash and smoke, casings.
 - `src/houses.js` safehouses: placement, models, doors, collision, bullet and camera rays, zombie paths.
-- `src/survivorModel.js` avatar options and the survivor model. `src/shop.js` upgrades, outfits, coins.
+- `src/survivorModel.js` avatar options, ready-made outfits and the survivor model and rig. `src/shop.js` upgrades, outfits, coins.
 - `src/menu.js` the main page and its panels (armory, loadout, upgrades, camp, missions, daily, settings).
 - `src/modes.js` modes and daily challenge. `src/missions.js` missions. `src/camp.js` camp upgrades and models.
 - `src/ground.js` ground height and water depth (cabin floors included).

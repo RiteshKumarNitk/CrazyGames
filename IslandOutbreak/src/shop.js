@@ -10,16 +10,33 @@ export const UPGRADES = [
 ];
 export const upgradeCost = (u, lvl) => Math.round((u.base * Math.pow(1.6, lvl)) / 10) * 10;
 
-// outfits unlock avatar options; everything not listed here is free
+// outfits unlock avatar options (see AVATAR in survivorModel.js); everything not listed here is free.
+// Ids are kept in save.owned, so an id never changes once shipped (new pieces are only added).
 export const OUTFITS = [
   { id: 'hoodie', slot: 'top', value: 'hoodie', name: 'Hoodie', price: 150 },
-  { id: 'vest', slot: 'top', value: 'vest', name: 'Tactical vest', price: 400 },
+  { id: 'vest', slot: 'top', value: 'vest', name: 'Sleeveless vest', price: 400 },
   { id: 'cargo', slot: 'pants', value: 'cargo', name: 'Cargo trousers', price: 120 },
   { id: 'beanie', slot: 'hat', value: 'beanie', name: 'Beanie', price: 100 },
   { id: 'bandana', slot: 'hat', value: 'bandana', name: 'Bandana', price: 120 },
   { id: 'helmet', slot: 'hat', value: 'helmet', name: 'Army helmet', price: 500 },
   { id: 'glasses', slot: 'extra', value: 'glasses', name: 'Glasses', price: 80 },
   { id: 'scarf', slot: 'extra', value: 'scarf', name: 'Red scarf', price: 150 },
+  // the military survivor update
+  { id: 'field', slot: 'top', value: 'field', name: 'Field jacket', price: 200 },
+  { id: 'camoWood', slot: 'camo', value: 'woodland', name: 'Woodland camo', price: 250 },
+  { id: 'camoDesert', slot: 'camo', value: 'desert', name: 'Desert camo', price: 250 },
+  { id: 'camoUrban', slot: 'camo', value: 'urban', name: 'Urban camo', price: 300 },
+  { id: 'camoTiger', slot: 'camo', value: 'tiger', name: 'Tiger stripe camo', price: 400 },
+  { id: 'camoNight', slot: 'camo', value: 'night', name: 'Night ops camo', price: 600 },
+  { id: 'plate', slot: 'vest', value: 'plate', name: 'Plate carrier', price: 450 },
+  { id: 'rucksack', slot: 'pack', value: 'rucksack', name: 'Rucksack', price: 300 },
+  { id: 'radio', slot: 'pack', value: 'radio', name: 'Radio pack', price: 500 },
+  { id: 'tacGloves', slot: 'gloves', value: 'tactical', name: 'Tactical gloves', price: 120 },
+  { id: 'boonie', slot: 'hat', value: 'boonie', name: 'Boonie hat', price: 150 },
+  { id: 'headset', slot: 'hat', value: 'headset', name: 'Headset', price: 250 },
+  { id: 'facePaint', slot: 'face', value: 'paint', name: 'Face paint', price: 100 },
+  { id: 'shemagh', slot: 'extra', value: 'shemagh', name: 'Shemagh', price: 180 },
+  { id: 'goggles', slot: 'extra', value: 'goggles', name: 'Goggles', price: 150 },
 ];
 // guns unlock for good; one of them is carried as the primary next to the pistol
 export const GUN_UNLOCKS = [

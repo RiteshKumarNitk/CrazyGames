@@ -115,6 +115,7 @@ async function boot() {
   player = new Player(scene, ground, houses, save.avatar);
   setGunEnvironment(renderer);
   vm = new ViewModel();
+  player.onAvatar = (a) => vm.setOutfit(a); vm.setOutfit(player.rig.avatar); // first-person sleeves and gloves match the outfit
   fx.ground = ground;
   vm.onEject = (kind, anchor) => { // first person: the casing appears where the port is on screen
     camera.updateMatrixWorld();
@@ -786,7 +787,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   time += dt;
-  if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title') vm.render(renderer); return; } // debug: hold this moment
+  if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead') vm.render(renderer); return; } // debug: hold this moment
   if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1; for (let i = 0; i < n; i++) update(dt); }
   else if (state === 'title') titleCam(dt);
   if (DEMO && state === 'cards') pickCard(Math.floor(Math.random() * offer.length));
@@ -802,7 +803,7 @@ function loop(now) {
   if (fx) fx.update(dt);
   cullVeg(dt, camera.position);
   renderer.render(scene, camera);
-  if (player && player.view === 'first' && state !== 'title') vm.render(renderer); // hands and gun on top
+  if (player && player.view === 'first' && state !== 'title' && state !== 'dead') vm.render(renderer); // hands and gun on top (not once killed: the view falls to the ground)
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').classList.remove('show'); }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
   if (DEBUG) { loop.n = (loop.n || 0) + 1; loop.t = (loop.t || 0) + dt; if (loop.t > 1) { $('fps').textContent = `${Math.round(loop.n / loop.t)} fps \u00B7 ${zombies.length} z \u00B7 ${renderer.info.render.calls} calls`; loop.n = 0; loop.t = 0; } }
@@ -826,6 +827,7 @@ function titleCam(dt) {
 function update(dt) {
   [scene.fog.near, scene.fog.far] = dayNight.fog();
   const inp = { mx: (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), mz: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), sprint: !!(keys.ShiftLeft || keys.ShiftRight), jump: !!keys.Space };
+  player.aiming = aiming && state === 'play'; // the avatar shoulders the gun (looks only)
   if (state === 'play') {
     if (DEMO) demoBot(inp);
     player.speedMul = run.speedBase * (adrenalineOn() ? 1.35 : 1);

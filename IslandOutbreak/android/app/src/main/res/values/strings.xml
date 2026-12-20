@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Island Outbreak</string>
+    <string name="title_activity_main">Island Outbreak</string>
+    <string name="package_name">com.islandoutbreak.game</string>
+    <string name="custom_url_scheme">com.islandoutbreak.game</string>
+</resources>

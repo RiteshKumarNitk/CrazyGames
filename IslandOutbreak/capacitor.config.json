@@ -1,0 +1,8 @@
+{
+  "appId": "com.islandoutbreak.game",
+  "appName": "Island Outbreak",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#15181a"
+  }
+}

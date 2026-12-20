@@ -213,6 +213,77 @@ check(spent === expect, `coins spent match the price list (${spent})`);
 const o1 = OUTFITS[0]; check(buyOutfit(sv, o1.id).ok && owns(sv, o1.slot, o1.value) && !buyOutfit(sv, o1.id).ok, 'outfit bought once, then owned');
 const w = new Weapon('pistol', m); check(w.G.mag > 12 && w.G.dmg > 34 && w.G.reload < 1.1 && w.ammo === w.G.mag, `upgraded pistol (${w.G.mag} rounds, ${w.G.dmg.toFixed(0)} dmg, ${w.G.reload.toFixed(2)} s reload)`);
 
+// ---------------------------------------------------------------- player character (model, outfits, animation)
+{
+  const oldSave = cleanAvatar({ build: 'broad', skin: 1, hair: 'short', hairColor: 1, face: 'stubble', top: 'jacket', topColor: 0, pants: 'jeans', pantsColor: 0, shoes: 0, hat: 'cap', extra: 'backpack' });
+  check(oldSave.top === 'jacket' && oldSave.hat === 'cap' && oldSave.pack === 'daypack' && oldSave.extra === 'none' && oldSave.vest === 'chestrig', 'old saves keep their look; the old backpack becomes the day pack');
+  const ids = new Set(OUTFITS.map((o) => o.id));
+  check(ids.size === OUTFITS.length && OUTFITS.every((o) => AVATAR[o.slot] && AVATAR[o.slot].options.some((x) => x.id === o.value) && o.price > 0), `every outfit in the shop is a real avatar option (${OUTFITS.length} pieces)`);
+  const fresh = {}; initShop(fresh);
+  check(Object.keys(DEFAULT_AVATAR).every((k) => owns(fresh, k, DEFAULT_AVATAR[k])), 'the starting survivor look is free');
+  const { PRESETS } = await import('../src/survivorModel.js');
+  check(PRESETS.length >= 6 && PRESETS.every((p) => { const c = cleanAvatar({ ...DEFAULT_AVATAR, ...p.look }); return Object.keys(p.look).every((k) => c[k] === p.look[k]); }), `ready-made outfits use real options (${PRESETS.map((p) => p.id).join(', ')})`);
+  const ra = buildSurvivorRig(DEFAULT_AVATAR), rb = buildSurvivorRig(DEFAULT_AVATAR);
+  check(ra.meshes.length === rb.meshes.length && ra.meshes.every((x, i) => x.geometry === rb.meshes[i].geometry) && ra.meshes.length <= 12, `rigs of one look share cached geometry (${ra.meshes.length} meshes, one material)`);
+
+  // the animation layer never changes movement: same inputs, same path as the movement code alone
+  const hills = { height: (x, z) => Math.sin(x * 0.3) * 0.6 + Math.cos(z * 0.21) * 0.4, wading: (x) => x > 30, walkable: (x, z) => Math.abs(z) < 60, ray: () => -1 };
+  const PL = new Player(new THREE.Scene(), hills, null, DEFAULT_AVATAR); PL.spawn(0, 0, 0.4);
+  const ref = { pos: PL.pos.clone(), vel: new THREE.Vector3(), yaw: 0.4, onGround: true, speedMul: 1 };
+  const refStep = (S, dt, inp, G) => { // copied from the movement code before the character upgrade
+    const fx = Math.sin(S.yaw), fz = Math.cos(S.yaw), rx = -fz, rz = fx;
+    let mx = inp.mx, mz = inp.mz; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    const wading = G.wading(S.pos.x, S.pos.z);
+    const speed = (inp.sprint && mz > 0.2 && !wading ? 8.2 : 5.2) * (wading ? 0.55 : 1) * S.speedMul;
+    const wx = (fx * mz + rx * mx) * speed, wz = (fz * mz + rz * mx) * speed, k = S.onGround ? 14 : 3;
+    S.vel.x += (wx - S.vel.x) * Math.min(1, k * dt); S.vel.z += (wz - S.vel.z) * Math.min(1, k * dt);
+    const nx = S.pos.x + S.vel.x * dt; if (G.walkable(nx, S.pos.z)) S.pos.x = nx; else S.vel.x = 0;
+    const nz = S.pos.z + S.vel.z * dt; if (G.walkable(S.pos.x, nz)) S.pos.z = nz; else S.vel.z = 0;
+    if (inp.jump && S.onGround) { S.vel.y = 7.5; S.onGround = false; }
+    S.vel.y -= 22 * dt; S.pos.y += S.vel.y * dt;
+    const h = G.height(S.pos.x, S.pos.z);
+    if (S.pos.y <= h) { S.pos.y = h; S.vel.y = 0; S.onGround = true; } else if (S.onGround && S.pos.y - h < 0.6 && S.vel.y <= 0) S.pos.y = h; else S.onGround = false;
+  };
+  let worst = 0;
+  for (let i = 0; i < 600; i++) {
+    const inp = { mx: i % 200 < 60 ? 1 : i % 200 < 90 ? -0.5 : 0, mz: i % 150 < 100 ? 1 : -1, sprint: i % 300 > 150, jump: i % 97 === 0 };
+    PL.aiming = i % 40 < 15; if (i % 50 === 0) PL.recoil = 1;
+    PL.update(1 / 60, inp); refStep(ref, 1 / 60, inp, hills);
+    worst = Math.max(worst, PL.pos.distanceTo(ref.pos));
+  }
+  check(worst < 1e-9, `movement is unchanged by the animation layer (600 frames, walk, strafe, sprint, jump, wading; drift ${worst})`);
+
+  // both fists stay on the gun in every hold, for every gun, and through a reload
+  const flat = { height: () => 0, wading: () => false, walkable: () => true, ray: () => -1 };
+  const P2 = new Player(new THREE.Scene(), flat, null, DEFAULT_AVATAR); P2.spawn(0, 0, 0);
+  const gripErr = (left) => {
+    P2.rig.root.updateMatrixWorld(true);
+    const want = left ? P2.M.root.localToWorld(P2.anim.left.clone().add(new THREE.Vector3(P2.gunId === 'pistol' ? -0.03 : 0, P2.gunId === 'pistol' ? -0.02 : 0, 0))) : P2.M.root.localToWorld(new THREE.Vector3(0, -0.012, 0.005));
+    return (left ? P2.rig.handL : P2.rig.hand).getWorldPosition(new THREE.Vector3()).distanceTo(want);
+  };
+  const report = [];
+  let gripBad = 0;
+  for (const id of GUN_IDS) {
+    P2.setGun(id);
+    for (const mode of ['hip', 'aim', 'sprint', 'reload']) {
+      const W = new Weapon(id);
+      W.ammo = 0; if (mode === 'reload') W.reloadT = W.G.reload * 0.45;
+      const wv = { reloading: mode === 'reload', reloadT: W.reloadT, G: W.G, ammo: W.ammo, reserve: 99 };
+      P2.spawn(0, 0, 0); P2.aiming = mode === 'aim'; P2.pitch = 0.2;
+      for (let i = 0; i < 70; i++) { P2.anim.update(1 / 60, mode === 'reload' ? wv : null); P2.update(1 / 60, { mx: 0, mz: mode === 'sprint' ? 1 : 0, sprint: mode === 'sprint' }); }
+      const r = gripErr(false), l = id === 'pistol' && mode === 'sprint' ? 0 : gripErr(true);
+      report.push(`${id}/${mode} ${(r * 100).toFixed(1)}/${(l * 100).toFixed(1)}`);
+      if (r > 0.02 || l > (mode === 'reload' ? 0.08 : 0.05)) gripBad++;
+    }
+  }
+  check(gripBad === 0, `fists on the gun (cm, firing/support hand): ${report.join(', ')}`);
+  P2.setGun('rifle'); for (let i = 0; i < 30; i++) P2.update(1 / 60, { mx: 0, mz: 0 });
+  P2.hp = 0; for (let i = 0; i < 90; i++) P2.update(1 / 60, { mx: 0, mz: 0 });
+  const fell = P2.deathT > 1.4 && P2.rig.body.rotation.x < -1.3;
+  P2.spawn(0, 0, 0); P2.update(1 / 60, { mx: 0, mz: 0 });
+  check(fell && P2.deathT === 0 && P2.rig.body.rotation.x > -0.3, 'killed: the survivor falls; a new run stands them up again');
+}
+
 // ---------------------------------------------------------------- zombie types (Milestone 2)
 let rigs = 0, rigBad = 0;
 for (const k of KINDS) for (let v = 0; v < VARIANTS; v++) { try { const r = buildZombieRig(v, TYPES[k].scale, k); if (!r.root || !r.head) rigBad++; rigs++; } catch (e) { rigBad++; console.log(`  ${k} ${v}: ${e.message}`); } }

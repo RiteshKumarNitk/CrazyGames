@@ -10,8 +10,13 @@
     "test": "node tools/sim-test.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1",
     "esbuild": "^0.28.2",
     "three": "^0.187.0"
   },
-  "type": "module"
+  "type": "module",
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1"
+  }
 }

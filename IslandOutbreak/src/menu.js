@@ -1,7 +1,7 @@
 // Main page: the home menu and its panels (Survivor, Loadout, Armory, Upgrades, Camp, Missions, Daily, Settings).
 // Plain DOM, rebuilt on every change (the lists are small). Buying and equipping go through shop.js and camp.js,
 // so the rules and the save stay exactly as they were.
-import { AVATAR, cleanAvatar, randomAvatar } from './survivorModel.js';
+import { AVATAR, PRESETS, cleanAvatar, randomAvatar } from './survivorModel.js';
 import { CAMP, campCost, buyCamp } from './camp.js';
 import { UPGRADES, OUTFITS, GUN_UNLOCKS, upgradeCost, buyUpgrade, buyOutfit, buyGun, equipGun, outfitFor, owns, mods } from './shop.js';
 import { missionText } from './missions.js';
@@ -91,20 +91,34 @@ export class HomeMenu {
 
 // ------------------------------------------------------------------ survivor (avatar editor)
 export const AVATAR_TABS = [
+  { id: 'looks', name: 'Outfits', keys: [] },
   { id: 'body', name: 'Body', keys: ['build', 'skin'] },
   { id: 'hair', name: 'Hair and face', keys: ['hair', 'hairColor', 'face'] },
-  { id: 'clothes', name: 'Clothes', keys: ['top', 'topColor', 'pants', 'pantsColor', 'shoes'] },
-  { id: 'gear', name: 'Gear', keys: ['hat', 'extra'] },
+  { id: 'clothes', name: 'Clothes', keys: ['top', 'topColor', 'camo', 'pants', 'pantsColor', 'shoes', 'gloves'] },
+  { id: 'gear', name: 'Gear', keys: ['vest', 'vestColor', 'pack', 'hat', 'extra'] },
 ];
+// a ready-made outfit changes the clothes and gear only, never the body, hair or face
+const LOOK_KEYS = ['top', 'topColor', 'camo', 'pants', 'pantsColor', 'shoes', 'gloves', 'vest', 'vestColor', 'pack', 'hat', 'extra'];
+const lookPieces = (look) => LOOK_KEYS.map((k) => outfitFor(k, look[k])).filter(Boolean);
 
 // ctx: { save, sfx, onPreview(avatar), onSave(), onClose(), toast(text) }
 export class AvatarEditor {
-  constructor(root, ctx) { this.root = root; this.ctx = ctx; this.tab = 'body'; this.draft = null; onButton(root, (b) => this.click(b)); }
+  constructor(root, ctx) { this.root = root; this.ctx = ctx; this.tab = 'looks'; this.draft = null; onButton(root, (b) => this.click(b)); }
   open() { this.draft = { ...this.ctx.save.avatar }; this.render(); }
   unowned() { return OUTFITS.filter((o) => this.draft[o.slot] === o.value && !this.ctx.save.owned.includes(o.id)); }
   render() {
     const S = this.ctx.save, tab = AVATAR_TABS.find((t) => t.id === this.tab);
     let h = `${head('Survivor', S)}<div class="tabs">${AVATAR_TABS.map((t) => `<button data-tab="${t.id}" class="${t.id === this.tab ? 'on' : ''}">${t.name}</button>`).join('')}</div><div class="opts">`;
+    if (tab.id === 'looks') for (const group of ['Survival', 'Military']) {
+      h += `<div><div class="optLbl">${group}</div><div class="chips">`;
+      h += PRESETS.filter((p) => p.group === group).map((p) => {
+        const wearing = LOOK_KEYS.every((k) => this.draft[k] === p.look[k]);
+        const cost = lookPieces(p.look).filter((o) => !S.owned.includes(o.id)).reduce((a, o) => a + o.price, 0);
+        return `<button class="chip${wearing ? ' on' : ''}${cost ? ' lock' : ''}" data-look="${p.id}">${esc(p.name)}${cost ? `<i>${cost}</i>` : ''}</button>`;
+      }).join('');
+      h += '</div></div>';
+    }
+    if (tab.id === 'looks') h += `<p class="optNote">An outfit dresses you in a set of pieces. Try it on, then buy the pieces you do not own yet.</p>`;
     for (const k of tab.keys) {
       const spec = AVATAR[k];
       h += `<div><div class="optLbl">${spec.label}</div><div class="chips">`;
@@ -125,6 +139,7 @@ export class AvatarEditor {
     if (!this.draft) return;
     const S = this.ctx.save, sfx = this.ctx.sfx, d = b.dataset;
     if (d.tab) { this.tab = d.tab; sfx.repair(); this.render(); return; }
+    if (d.look) { const p = PRESETS.find((x) => x.id === d.look); if (p) { for (const k of LOOK_KEYS) this.draft[k] = p.look[k]; sfx.repair(); this.ctx.onPreview(this.draft); this.render(); } return; }
     if (d.k) { const k = d.k; this.draft[k] = AVATAR[k].colors ? +d.v : d.v; sfx.repair(); this.ctx.onPreview(this.draft); this.render(); return; }
     if (d.act === 'random') { this.draft = cleanAvatar(randomAvatar()); sfx.repair(); this.ctx.onPreview(this.draft); this.render(); }
     if (d.act === 'buyAll') {
