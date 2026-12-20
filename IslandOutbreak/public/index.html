@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Island Outbreak</title>
 <link rel="icon" href="data:,">
-<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
+<!-- the CrazyGames SDK on the web only: the iOS and Android apps (Capacitor) run offline with local saves and no ads -->
+<script>if (!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) && location.protocol !== 'capacitor:') document.write('<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"><\/script>');</script>
 <style>
 /* ---------------------------------------------------------------- tokens */
 @property --s{syntax:'<length>';inherits:true;initial-value:9px}
@@ -586,6 +587,8 @@ body.touch #topL{left:max(env(safe-area-inset-left),2vw)}
 #rotate span{color:var(--dim);line-height:1.45}
 @keyframes turn{0%,20%{transform:rotate(0)}55%,100%{transform:rotate(-90deg)}}
 @media (orientation:portrait){body.touch #rotate{display:flex}}
+/* a message never covers the pause menu or a panel over the game */
+body:has(#pause:not(.hidden)) #toast{opacity:0}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }

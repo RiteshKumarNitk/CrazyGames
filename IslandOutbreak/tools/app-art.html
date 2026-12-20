@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Island Outbreak app art</title>
+<!--
+  The app icon and the launch screen, drawn here so they can be made again at any size. Open this page in a
+  browser: it shows both; window.art(kind, size) returns a PNG data URL ('icon' square, 'splash' square with the
+  picture kept in the middle so it survives cropping to any screen). tools/README in IOS.md says how they were
+  exported. Original artwork: a blood-orange moon over the island, a palm, and a hand reaching out of the sand.
+-->
+<style>body{background:#222;color:#ddd;font:14px sans-serif;margin:20px}canvas{max-width:45vw;margin:8px;border:1px solid #444}</style>
+</head>
+<body>
+<script>
+const C = { char: '#15181a', night: '#1d2b2c', moonHi: '#ffb45a', moon: '#ff8c1a', moonLo: '#c9420f', bone: '#e8e3d3', sil: '#0b0f0f' };
+
+function palm(g, x, y, h, lean) {
+  // a curved trunk, then fronds hanging from the crown
+  g.strokeStyle = C.sil; g.lineCap = 'round';
+  g.lineWidth = h * 0.055;
+  g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + lean * 0.3, y - h * 0.55, x + lean, y - h); g.stroke();
+  const cx = x + lean, cy = y - h;
+  g.fillStyle = C.sil;
+  for (let i = 0; i < 7; i++) {
+    const a = -Math.PI * 0.95 + (i / 6) * Math.PI * 0.9 + (i % 2 ? 0.08 : -0.05), L = h * (0.48 + (i % 3) * 0.06);
+    const ex = cx + Math.cos(a) * L, ey = cy + Math.sin(a) * L * 0.55 + L * 0.35;
+    g.beginPath(); g.moveTo(cx, cy);
+    g.quadraticCurveTo(cx + Math.cos(a) * L * 0.55, cy + Math.sin(a) * L * 0.6 - h * 0.08, ex, ey);
+    g.quadraticCurveTo(cx + Math.cos(a) * L * 0.5, cy + Math.sin(a) * L * 0.45 + h * 0.03, cx, cy + h * 0.02);
+    g.fill();
+  }
+}
+function hand(g, x, y, s) {
+  // a forearm and an open hand reaching up out of the ground, fingers bent like claws
+  g.fillStyle = C.sil; g.strokeStyle = C.sil; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath();
+  g.moveTo(x - s * 0.16, y); g.lineTo(x - s * 0.13, y - s * 0.62); g.lineTo(x + s * 0.13, y - s * 0.66); g.lineTo(x + s * 0.17, y); g.closePath(); g.fill();
+  g.beginPath(); g.ellipse(x, y - s * 0.74, s * 0.19, s * 0.15, -0.15, 0, Math.PI * 2); g.fill();
+  const fingers = [[-0.17, -0.8, -0.32, -1.02, -0.27, -1.16], [-0.07, -0.86, -0.12, -1.12, -0.04, -1.26], [0.04, -0.87, 0.06, -1.15, 0.15, -1.25], [0.14, -0.83, 0.23, -1.06, 0.31, -1.12], [0.17, -0.7, 0.33, -0.76, 0.4, -0.86]];
+  g.lineWidth = s * 0.075;
+  for (const [ax, ay, bx, by, cx, cy] of fingers) { g.beginPath(); g.moveTo(x + ax * s, y + ay * s); g.lineTo(x + bx * s, y + by * s); g.lineTo(x + cx * s, y + cy * s); g.stroke(); }
+}
+// the scene in a square of side S: moon, sea, island, palms, the hand
+function scene(g, S, { title = false } = {}) {
+  const sky = g.createLinearGradient(0, 0, 0, S); sky.addColorStop(0, '#0e1415'); sky.addColorStop(0.55, C.night); sky.addColorStop(1, '#2a1a14');
+  g.fillStyle = sky; g.fillRect(0, 0, S, S);
+  // moon with a soft halo
+  const mx = S * 0.5, my = S * (title ? 0.43 : 0.38), mr = S * (title ? 0.085 : 0.27);
+  const halo = g.createRadialGradient(mx, my, mr * 0.9, mx, my, mr * 2.2); halo.addColorStop(0, 'rgba(255,140,26,0.35)'); halo.addColorStop(1, 'rgba(255,140,26,0)');
+  g.fillStyle = halo; g.fillRect(0, 0, S, S);
+  const moon = g.createRadialGradient(mx - mr * 0.3, my - mr * 0.35, mr * 0.1, mx, my, mr); moon.addColorStop(0, C.moonHi); moon.addColorStop(0.55, C.moon); moon.addColorStop(1, C.moonLo);
+  g.fillStyle = moon; g.beginPath(); g.arc(mx, my, mr, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(120,40,10,0.28)'; for (const [dx, dy, r] of [[-0.3, 0.1, 0.16], [0.25, -0.2, 0.1], [0.1, 0.35, 0.12]]) { g.beginPath(); g.arc(mx + dx * mr, my + dy * mr, r * mr, 0, Math.PI * 2); g.fill(); }
+  // the sea: a darker band with the moon's reflection
+  const seaY = S * (title ? 0.535 : 0.66);
+  g.fillStyle = '#101819'; g.fillRect(0, seaY, S, S - seaY);
+  g.fillStyle = 'rgba(255,140,26,0.45)';
+  for (let i = 0; i < 6; i++) { const w = mr * (1.1 - i * 0.15), yy = seaY + S * 0.012 + i * S * 0.016; g.fillRect(mx - w / 2, yy, w, S * 0.006); }
+  // the island: a low hill with two palms, the hand in front
+  const iy = S * (title ? 0.565 : 0.74);
+  g.fillStyle = C.sil; g.beginPath(); g.moveTo(-S * 0.05, S); g.lineTo(-S * 0.05, iy + S * 0.03);
+  g.bezierCurveTo(S * 0.2, iy - S * 0.07, S * 0.62, iy - S * 0.09, S * 1.05, iy + S * 0.04); g.lineTo(S * 1.05, S); g.closePath(); g.fill();
+  if (title) { palm(g, S * 0.36, iy - S * 0.012, S * 0.13, -S * 0.03); palm(g, S * 0.64, iy - S * 0.018, S * 0.105, S * 0.025); hand(g, S * 0.5, iy - S * 0.03, S * 0.055); }
+  else { palm(g, S * 0.24, iy + S * 0.01, S * 0.42, -S * 0.06); hand(g, S * 0.66, iy - S * 0.03, S * 0.22); }
+  if (title) { // the name, in the game's display face, kept inside the band 30..70% of the height, which every screen shape keeps
+    g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    g.font = `700 ${Math.round(S * 0.042)}px Bahnschrift, "DIN Condensed", "Roboto Condensed", "Arial Narrow", sans-serif`;
+    g.fillStyle = C.bone; g.fillText('ISLAND OUTBREAK', S * 0.5, S * 0.65);
+    g.fillStyle = C.moon; g.fillRect(S * 0.445, S * 0.664, S * 0.11, S * 0.004);
+  }
+}
+window.art = (kind, S) => {
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'); scene(g, S, { title: kind === 'splash' }); document.body.appendChild(c);
+  return c.toDataURL('image/png');
+};
+if (!navigator.webdriver) { window.art('icon', 1024); window.art('splash', 1366); }
+</script>
+</body>
+</html>

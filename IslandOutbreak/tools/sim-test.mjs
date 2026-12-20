@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { Track, ISLAND1, CAMP } from '../src/island/track.js';
 import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
-import { Zombie, findSpawn, spawnOk, SPAWN_GAP, TYPES, Acid, ZOMBIE_MODS } from '../src/zombies.js';
+import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS } from '../src/zombies.js';
 import { buildZombieRig, KINDS, VARIANTS } from '../src/zombieModel.js';
 import { waveSpec, isNight, isBoss, INTRO } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
@@ -768,6 +768,20 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
     let far = null; for (let k = 0; k < 360 && !far; k++) { const a = k * 0.0175, x = home.x + Math.sin(a) * 82, z = home.z + Math.cos(a) * 82; if (spawnOk(gB, x, z, houses)) far = { x, z }; }
     const t3 = findSpawn(gB, P2, cam, 30, 58, houses, null, [far]), t0 = findSpawn(gB, P2, cam, 30, 58, houses, null, []);
     check(far && t3 && t3.tier === 3 && t3.x === far.x && t0 === null, `a walled-off ring falls back to the arena's spawn points (tier ${t3 && t3.tier}); with none left it waits instead of placing a zombie badly`); }
+}
+
+// ---------------------------------------------------------------- performance: zombie pose updates by distance
+{
+  const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0); p.maxHp = p.hp = 1e9;
+  const at = (d) => { const z = new Zombie('walker', scene); z.place(CAMP.x + d, CAMP.z, ground); z.rise = 0; z.speedMul = 0; z.poses = 0; return z; };
+  const zs = [10, 30, 55].map(at), walk0 = zs.map((z) => z.walkT);
+  for (let i = 0; i < 90; i++) for (const z of zs) z.update(1 / 60, p, zs, ground, () => {}, null, null, null);
+  const rate = zs.map((z, i) => (z.walkT - walk0[i]) / 1.5);
+  check(zs[0].poses === 90 && zs[1].poses === 45 && zs[2].poses === 30 && Math.abs(rate[2] - rate[0]) < 0.35 * rate[0], `zombies past ${ANIM_NEAR} m pose every 2nd frame, past ${ANIM_FAR} m every 3rd, and still move at the same pace (${zs.map((z) => z.poses).join('/')} poses in 90 frames)`);
+  check(zs[0].rig.headMeshes[1].visible && !zs[2].rig.headMeshes[1].visible, 'a far zombie skips its jaw mesh (one draw call less each)');
+  const z = zs[2]; z.poses = 0; z.fl.vx = 2; for (let i = 0; i < 6; i++) z.update(1 / 60, p, zs, ground, () => {}, null, null, null);
+  check(z.poses === 6, 'a far zombie that is hit flinches at the full frame rate');
+  for (const q of zs) q.dispose && q.dispose();
 }
 
 // ---------------------------------------------------------------- phone controls (src/touch.js, no browser needed)

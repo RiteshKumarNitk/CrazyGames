@@ -29,7 +29,7 @@ export class Sfx {
     this.L = makeListener(); this._s = {}; this.music = null; this.amb = null; this.beatT = 0; this.weatherLv = [0, 0]; this.night = 0; this.indoor = false;
   }
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended' && !this.paused) this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running' && this.ctx.state !== 'closed' && !this.paused) this.ctx.resume(); return; } // iOS: 'suspended' or 'interrupted' (a call, the app in the background) until a tap
     try {
       const c = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       this.limiter = c.createDynamicsCompressor(); // keeps a grenade in a crowd from clipping

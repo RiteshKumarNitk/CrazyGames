@@ -46,6 +46,8 @@ export const TYPES = {
 // set by the game: night makes them faster
 export const ZOMBIE_MODS = { speed: 1 };
 
+export const ANIM_NEAR = 24, ANIM_FAR = 40; // zombie pose updates: every frame nearer than ANIM_NEAR, every 2nd, then every 3rd
+const _tg = { x: 0, z: 0 };
 const _v = new THREE.Vector3(), _o = new THREE.Vector3(), _w = new THREE.Vector3(), _c = new THREE.Color(), _fl = { x: 0, z: 0 };
 // is the straight way from a to b shut by a solid thing or deep water? (sampled every 0.6 m)
 export function wayBlocked(ground, a, b, r) {
@@ -73,7 +75,7 @@ export class Zombie {
     this.fuse = -1; this.boomT = -1; this.exploded = false;
     this.phase = 1; this.slamT = 0; this.slamCool = 3; this.slamAnim = 0; this.rockT = 2; this.throwAnim = 0; this.summonT = 6;
     // looks only: smoothed movement, flinch springs, stagger, hit flash, attack blend, death style
-    this.moveK = 0; this.breath = Math.random() * 6; this.fl = { x: 0, vx: 0, z: 0, vz: 0, h: 0, vh: 0 };
+    this.moveK = 0; this.breath = Math.random() * 6; this.fl = { x: 0, vx: 0, z: 0, vz: 0, h: 0, vh: 0 }; this.animAcc = 0; this.animN = 0; this.poses = 0;
     this.stagT = 0; this.stagS = 1; this.flashT = 0; this.flashHead = false; this.flashing = false; this.atkK = 0;
     this.stepSign = 1; this.fxT = Math.random(); this.shownPhase = 1; this.glowState = 0;
     if (this.T.boss) ZMAT.glow.boss.color.setHex(BOSS_GLOW[0]);
@@ -172,7 +174,7 @@ export class Zombie {
       if (this.losT <= 0) {
         this.losT = 0.3 + Math.random() * 0.15;
         const tx = this.pos.x + gx, tz = this.pos.z + gz;
-        this.viaField = Math.hypot(gx, gz) > 2.5 && Math.hypot(tx - NV.gx, tz - NV.gz) < 4 && wayBlocked(ground, this.pos, { x: tx, z: tz }, zr);
+        _tg.x = tx; _tg.z = tz; this.viaField = Math.hypot(gx, gz) > 2.5 && Math.hypot(tx - NV.gx, tz - NV.gz) < 4 && wayBlocked(ground, this.pos, _tg, zr);
       }
       if (this.viaField) { const f = NV.dir(this.pos.x, this.pos.z, _fl); if (f) { const L = Math.hypot(gx, gz); gx = f.x * L; gz = f.z * L; } }
     }
@@ -280,7 +282,13 @@ export class Zombie {
         else if (dist < T.reach * (this.size / T.scale) + 0.35 && !(houses && houses.segBlocked(this.pos, player.pos))) onAttack(this, T.dmg);
       }
     }
-    this.animate(dt, dist, atDoor, living);
+    // far away the pose is worked out less often (the time adds up, so it moves at the same pace); never while it
+    // attacks, flinches, staggers or is the boss, and never more than 70 ms at once (the flinch springs stay steady)
+    const F = this.fl, busy = T.boss || this.swing > 0 || this.stagT > 0 || Math.abs(F.x) + Math.abs(F.z) + Math.abs(F.h) + Math.abs(F.vx) + Math.abs(F.vz) + Math.abs(F.vh) > 0.02;
+    const every = busy || dist < ANIM_NEAR ? 1 : dist < ANIM_FAR ? 2 : 3;
+    this.animAcc += dt; this.animN++;
+    if (this.animN >= every || this.animAcc >= 0.07) { this.animate(this.animAcc, dist, atDoor, living); this.animAcc = 0; this.animN = 0; this.poses++; }
+    R.headMeshes[1].visible = dist < 28; // the jaw: too small to see further off (one draw call less)
     R.root.position.copy(this.pos);
     R.root.rotation.y = this.face;
   }

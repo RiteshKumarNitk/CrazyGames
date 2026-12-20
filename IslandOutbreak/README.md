@@ -63,12 +63,20 @@ Done:
   Med Station (heals inside the cabin), Workbench (more starting grenades), Radio (closer supply drops,
   more grenades in them).
 
-Next: phone controls, ads, build zip (5).
+Next: ads, build zip (5). Phone controls and the iOS project are in (see below and IOS.md).
 
 ## Controls (desktop)
 WASD move, mouse aim (click the game to lock the mouse), left-click shoot, right-click zoom,
 R reload, Shift sprint, Space jump, M map, E door (hold to repair), L lock, 1 / 2 / Q / wheel switch gun,
 G grenade, Esc or P pause.
+
+## Controls (phones and tablets)
+Landscape only (portrait shows a "turn your phone" card). Left thumb: the joystick (push to the rim to
+sprint). Right thumb: drag anywhere to look; Fire (hold, and drag on it to aim while firing), Aim, Reload,
+Jump; Grenade, Switch and a Sprint toggle beside them; Use and Lock appear at a door; Pause at the top;
+tap the minimap for the map. Every finger works at once. Settings (on a touch device): look sensitivity,
+button size and opacity, stick on the left or right, fixed or under-your-thumb joystick. `?touch` forces the
+phone controls on a computer (for testing with a touch screen or DevTools).
 
 ## Build and run (PowerShell, CMD, Git Bash, macOS, Linux)
 ```
@@ -90,7 +98,12 @@ npm test                    # runs the real game modules without drawing: ground
                             # graphics presets, the weather picker, lamp flicker, the prop kit, fog limits,
                             # and that props stay off safehouses, doorways and water; every sound recipe
                             # (checked against a stand-in for Web Audio), 3D placement, reload sounds lined
-                            # up with the animation, voice caps in a crowd, the music, pooled tracers
+                            # up with the animation, voice caps in a crowd, the music, pooled tracers;
+                            # collision (trunks, turned boxes, narrow gaps without jitter, shapes from built
+                            # props, the shore), the flow field round the real forest, spawns all over the
+                            # island and their fallbacks, a full wave spawning in full and reaching the player,
+                            # the arena checks, zombie pose updates by distance, and the phone controls
+                            # (stick, look, three fingers at once, buttons that never turn the camera)
 ```
 Debug links: `?debug=1` shows fps, zombie count and draw calls. `?debug=1&demo=1` lets a bot play.
 Add `&prewarm=20` to fast-forward 20 seconds of play before the first frame, `&sim=4` to run 4 updates
@@ -245,6 +258,42 @@ waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in 
   Settings > Camera shake); the ammo counter ticks with each round, shakes on a dry fire, and the weapon
   panel slides in on a switch. Reduced motion is respected.
 
+## Phones, collision, zombie paths, arena and performance
+Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, economy, upgrades, saves).
+- **Phone controls** (`src/touch.js`, touch HUD in `public/index.html`): Touch Events with one control per
+  finger (iOS Safari, WKWebView and Android). Safe areas (notch, Dynamic Island, home bar) come from
+  `env(safe-area-inset-*)`; the page cannot scroll or zoom. On phones the HUD moves: health at the bottom
+  centre, the gun and ammo by the map. New settings are saved with defaults, so old saves load as they were.
+- **Collision** (`src/collision.js`): solid shapes kept apart from the meshes in a 4 m grid: tree trunks
+  (circles sized per tree type; leaves are never solid), and boxes or circles made from every part of a
+  built prop or landmark that reaches between knee and head height (vehicles, checkpoint booths, barriers,
+  sandbags, crates, tents, fences, rocks, ruins, lamp posts). Litter, roofs and lamp heads are not solid.
+  The player and the zombies are pushed out of shapes in three passes (no jitter in corners) and never into
+  deep water; houses keep their own walls and doors. There are no stairs or upper floors in the game.
+  `window.__dbg.solidsView(x, z, r)` draws the shapes near a point.
+- **Zombie paths** (`src/nav.js`): one flow field (1 m cells, 144 m across) round the player, or round the
+  door of the house the player is in, rebuilt when the goal moves 1.5 m (at most 4 times a second, about
+  2 ms). A zombie that sees its goal walks straight at it as before; one whose way is shut by a trunk, a
+  vehicle or water follows the field. A zombie trying to walk but stuck in one place for 8 s more than 20 m
+  away rises again at a fresh spawn point.
+- **Spawns** (`findSpawn` in `src/zombies.js`): dry, out of houses and solid things, 1.6 m from other
+  zombies, joined to the player by the field, preferably out of view. Fallbacks in order: a wider ring, the
+  arena's checked spawn points, the nearest free spot. If all fail the zombie stays queued and is tried
+  again, so a wave always spawns its full count.
+- **Arena** (`src/arena.js`): the ground round the home safehouse is measured, not redrawn (open ground in
+  the 5..25 m ring, a clear doorway, approach directions, cover, spawn points per compass sector), and the
+  tests fail if it falls short of `ARENA_RULES`. The game logs the numbers as `[arena]` with `?debug`.
+- **Performance**: zombies past 24 m work out their pose every 2nd frame, past 40 m every 3rd (never while
+  attacking, flinching or as the boss), and skip the jaw mesh past 28 m. With Graphics on Auto the
+  resolution follows the frame rate (down after 2 s under 26 fps, back up after 5 s over 50 fps, between the
+  preset's own resolution and 0.75); a chosen preset (Low, Medium, High) keeps its resolution. Auto picks
+  Low on phones and tablets. Measured in a software renderer: about 200 draw calls with no zombies and 12
+  more per zombie in view (phones keep at most 20 zombies alive). Frame rates on real phones have not been
+  measured: see IOS.md.
+- **Apps**: inside the iOS or Android app the CrazyGames SDK is not loaded (no network, no ads; saves stay
+  in local storage); the run pauses and saves when the app goes to the background, and sound comes back on
+  the next tap. iOS project, icons and the release checklist: [IOS.md](IOS.md).
+
 ## Files
 - `src/main.js` game flow, waves, HUD, input. `src/player.js` movement, the avatar's animation layers and IK, and the cameras.
 - `src/zombies.js` zombie types, AI, spawning, spitter acid; per-type gaits, hit flinch and stagger, attack
@@ -268,3 +317,5 @@ waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in 
 - `src/sfx.js` the sound engine (bank, voices, buses, ambience); `src/audio/` sound recipes, 3D placement, reload foley and the music (see above).
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the CrazyGames SDK wrapper copied from Island Rush (own save key).
+- `src/touch.js` phone controls. `src/collision.js` solid shapes. `src/nav.js` zombie flow field. `src/arena.js` the play area checks.
+- `ios/` the Capacitor iOS project, `android/` the Android one. `tools/app-art.html` draws the app icon and launch screen.

@@ -4,5 +4,11 @@
   "webDir": "dist",
   "android": {
     "backgroundColor": "#15181a"
+  },
+  "ios": {
+    "backgroundColor": "#15181a",
+    "contentInset": "never",
+    "scrollEnabled": false,
+    "allowsLinkPreview": false
   }
 }

@@ -94,6 +94,8 @@ async function boot() {
 
   renderer = new THREE.WebGLRenderer({ antialias: gfx.aa, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx.pixel));
+  RES.cap = RES.pr = Math.min(window.devicePixelRatio || 1, gfx.pixel); RES.floor = Math.min(RES.cap, 0.75);
+  RES.on = (save.gfx || 'auto') === 'auto' && !(DEBUG && (params.has('gfx') || params.has('fixedres'))); // a chosen preset keeps its resolution
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = QUALITY.shadows; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -196,7 +198,7 @@ async function boot() {
     // for checking zombies by eye: no waves, no dying, zombies placed in front of the player, time stepped by hand
     calm: () => { run.breakT = 1e9; player.maxHp = player.hp = 1e9; },
     spawn: (kind, d = 8, side = 0) => { const f = Math.sin(player.yaw), g = Math.cos(player.yaw), z = new Zombie(kind, scene); z.place(player.pos.x + f * d - g * side, player.pos.z + g * d + f * side, ground); z.rise = 0; zombies.push(z); return z; },
-    get zombies() { return zombies; }, get ground() { return ground; }, get run() { return run; }, get arena() { return arena; }, wave: (n) => startWave(n),
+    get zombies() { return zombies; }, get ground() { return ground; }, get run() { return run; }, get renderer() { return renderer; }, res: RES, get arena() { return arena; }, wave: (n) => startWave(n),
     // collision shapes within r metres drawn as orange outlines at knee height (and again at head height)
     solidsView: (cx, cz, r = 40) => { const S = ground.solids, v = []; for (const o of S.S) { if (Math.hypot(o.x - cx, o.z - cz) > r) continue; const y = ground.height(o.x, o.z); const pts = []; if (o.k === 0) for (let i = 0; i <= 16; i++) { const a = (i / 16) * 6.283; pts.push([o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r]); } else for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) { const lu = u * o.hx, lw = w * o.hz; pts.push([o.x + lu * o.c + lw * o.s, o.z - lu * o.s + lw * o.c]); } for (const h of [0.5, 1.6]) for (let i = 1; i < pts.length; i++) v.push(pts[i - 1][0], y + h, pts[i - 1][1], pts[i][0], y + h, pts[i][1]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xff7a00, depthTest: false })); m.renderOrder = 999; scene.add(m); return m; },
     spots: () => env && env.props && env.props.spots, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
@@ -727,9 +729,9 @@ function zombieAttack(z, dmg) {
 // a zombie opened, hit or broke a door
 function zombieDoor(H, broke, kind) {
   const c = H.doorCenter(), d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z), near = d < 30;
-  if (kind === 'open' && near) { sfx.door(true); if (houses.houseOf(player.pos.x, player.pos.z) === H) toast('They opened the door! Lock it with L'); }
+  if (kind === 'open' && near) { sfx.door(true); if (houses.houseOf(player.pos.x, player.pos.z) === H) toast(touch ? 'They opened the door! Tap Lock' : 'They opened the door! Lock it with L'); }
   if (kind === 'hit' && near) { sfx.thud(0.6 * (1 - d / 30)); if (!broke) shake = Math.max(shake, 0.12); }
-  if (broke && near) { sfx.breakDoor(); toast('The door broke! Hold E at the door to repair it', 2.6); }
+  if (broke && near) { sfx.breakDoor(); toast(touch ? 'The door broke! Hold Use at the door to repair it' : 'The door broke! Hold E at the door to repair it', 2.6); }
 }
 
 // ------------------------------------------------------------------ doors: E open / close (hold to repair), L lock / unlock
@@ -742,7 +744,7 @@ function useDoor() {
 }
 function lockDoor() {
   const H = houses.doorNear(player.pos); if (!H) return;
-  if (H.broken) { sfx.deny(); toast('The door is broken. Hold E to repair it'); return; }
+  if (H.broken) { sfx.deny(); toast(touch ? 'The door is broken. Hold Use to repair it' : 'The door is broken. Hold E to repair it'); return; }
   if (H.open) { if (!houses.doorwayClear(H, bodies())) { sfx.deny(); toast('Something is in the doorway'); return; } H.open = false; sfx.door(false); }
   H.locked = !H.locked; sfx.lock(H.locked); toast(H.locked ? 'Door locked' : 'Door unlocked', 1.2);
 }
@@ -816,10 +818,22 @@ function demoBot(inp) {
 }
 
 // ------------------------------------------------------------------ loop
+// Auto graphics: the resolution follows the frame rate, down a step after 2 s of slow frames (under 26 fps), back
+// up after 5 s of quick ones (over 50 fps), between the preset's own resolution and 0.75. Only while playing.
+const RES = { on: false, pr: 1, cap: 1, floor: 0.75, slow: 0, fast: 0, changes: 0 };
+function adaptRes(dt) {
+  if (!RES.on || state !== 'play' || document.hidden) return;
+  if (dt > 1 / 26) { RES.slow += dt; RES.fast = 0; } else if (dt < 1 / 50) { RES.fast += dt; RES.slow = Math.max(0, RES.slow - dt); } else { RES.slow = Math.max(0, RES.slow - dt * 0.5); RES.fast = 0; }
+  let p = RES.pr;
+  if (RES.slow > 2 && p > RES.floor) p = Math.max(RES.floor, p - 0.125);
+  else if (RES.fast > 5 && p < RES.cap) p = Math.min(RES.cap, p + 0.125);
+  if (p !== RES.pr) { RES.pr = p; RES.slow = RES.fast = 0; RES.changes++; renderer.setPixelRatio(p); renderer.setSize(window.innerWidth, window.innerHeight); }
+}
 function loop(now) {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
   time += dt;
+  adaptRes(Math.min(0.5, raw)); // the real frame time (dt is capped for the game)
   if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead') vm.render(renderer); return; } // debug: hold this moment
   if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1; for (let i = 0; i < n; i++) update(dt); }
   else if (state === 'title') titleCam(dt);
@@ -840,7 +854,7 @@ function loop(now) {
   if (player && player.view === 'first' && state !== 'title' && state !== 'dead') vm.render(renderer); // hands and gun on top (not once killed: the view falls to the ground)
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').classList.remove('show'); }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
-  if (DEBUG) { loop.n = (loop.n || 0) + 1; loop.t = (loop.t || 0) + dt; if (loop.t > 1) { $('fps').textContent = `${Math.round(loop.n / loop.t)} fps \u00B7 ${zombies.length} z \u00B7 ${renderer.info.render.calls} calls`; loop.n = 0; loop.t = 0; } }
+  if (DEBUG) { loop.n = (loop.n || 0) + 1; loop.t = (loop.t || 0) + dt; if (loop.t > 1) { $('fps').textContent = `${Math.round(loop.n / loop.t)} fps \u00B7 ${zombies.length} z \u00B7 ${renderer.info.render.calls} calls \u00B7 res ${renderer.getPixelRatio()}`; loop.n = 0; loop.t = 0; } }
 }
 // the listener sits at the player's head (the camera on the main page) and faces the camera's way; the music
 // follows the fight: calm, a wave (more with zombies close), the boss, silence once killed
@@ -1039,8 +1053,9 @@ function bindInput() {
     document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
   }
   // the app or tab goes to the background: pause the run and the sound; coming back leaves it paused
+  window.addEventListener('pagehide', () => Platform.save(save));
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { if (state === 'play' && !DEMO) pauseGame(); sfx.suspend(true); }
+    if (document.hidden) { if (state === 'play' && !DEMO) pauseGame(); sfx.suspend(true); Platform.save(save); } // a phone may close a background app: keep coins and settings
     else { if (state !== 'pause') sfx.suspend(false); last = performance.now(); }
   });
   window.addEventListener('keydown', (e) => {
@@ -1087,6 +1102,7 @@ function bindInput() {
   const click = (id, fn) => $(id).addEventListener('click', (e) => { e.preventDefault(); sfx.init(); fn(); });
   // the browser only lets sound start after a gesture
   window.addEventListener('pointerdown', () => sfx.init(), { capture: true });
+  window.addEventListener('touchend', () => sfx.init(), { capture: true, passive: true }); // iOS lets sound start on the end of a tap
   click('howBack', () => openPanel('home'));
   $('sheetBack').addEventListener('click', () => openPanel('home'));
   click('btnResume', resumeGame);
