@@ -2,8 +2,9 @@
 // Plain DOM, rebuilt on every change (the lists are small). Buying and equipping go through shop.js and camp.js,
 // so the rules and the save stay exactly as they were.
 import { AVATAR, PRESETS, cleanAvatar, randomAvatar } from './survivorModel.js';
+import { DIFFICULTY, CLASSES } from './gameplay.js';
 import { CAMP, campCost, buyCamp } from './camp.js';
-import { UPGRADES, OUTFITS, GUN_UNLOCKS, upgradeCost, buyUpgrade, buyOutfit, buyGun, equipGun, outfitFor, owns, mods } from './shop.js';
+import { UPGRADES, OUTFITS, GUN_UNLOCKS, upgradeCost, buyUpgrade, buyOutfit, buyGun, equipGun, outfitFor, owns, mods, GUN_SKINS, skinUnlocked, missionsCompleted } from './shop.js';
 import { missionText } from './missions.js';
 import { dailyMods, initDaily, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD } from './modes.js';
 import { WEAPON_ORDER, WEAPON_INFO, RARITY_NAMES, CATEGORIES, gunStats } from './armory.js';
@@ -125,13 +126,14 @@ export class AvatarEditor {
       if (spec.colors) h += spec.colors.map((c, i) => `<button class="sw${this.draft[k] === i ? ' on' : ''}" data-k="${k}" data-v="${i}" style="background:${hex(c)}" aria-label="${spec.label} ${i + 1}"></button>`).join('');
       else h += spec.options.map((o) => {
         const lock = !owns(S, k, o.id), of = outfitFor(k, o.id);
-        return `<button class="chip${this.draft[k] === o.id ? ' on' : ''}${lock ? ' lock' : ''}" data-k="${k}" data-v="${o.id}">${esc(o.name)}${lock ? `<i>${of.price}</i>` : ''}</button>`;
+        return `<button class="chip${this.draft[k] === o.id ? ' on' : ''}${lock ? ' lock' : ''}" data-k="${k}" data-v="${o.id}">${esc(o.name)}${lock ? `<i>${of.missions ? `${of.missions} missions` : of.price}</i>` : ''}</button>`;
       }).join('');
       h += '</div></div>';
     }
     h += '</div>';
-    const need = this.unowned(), cost = need.reduce((a, o) => a + o.price, 0);
-    h += need.length ? `<div class="buyBar"><span>Trying on ${need.map((o) => esc(o.name)).join(', ')}</span><button class="btn small primary" data-act="buyAll" ${S.coins < cost ? 'disabled' : ''}>Buy ${coin(cost)}</button></div>` : '';
+    const need = this.unowned(), cost = need.reduce((a, o) => a + o.price, 0), earned = need.filter((o) => o.missions);
+    if (earned.length) h += `<div class="buyBar"><span>${earned.map((o) => `${esc(o.name)} unlocks after ${o.missions} missions (${missionsCompleted(S)} done)`).join('. ')}</span></div>`;
+    else h += need.length ? `<div class="buyBar"><span>Trying on ${need.map((o) => esc(o.name)).join(', ')}</span><button class="btn small primary" data-act="buyAll" ${S.coins < cost ? 'disabled' : ''}>Buy ${coin(cost)}</button></div>` : '';
     h += `<div class="pFoot"><button class="btn small ghost" data-act="random">Random</button><button class="btn small primary" data-act="done">Save look</button></div>`;
     this.root.innerHTML = h;
   }
@@ -244,8 +246,8 @@ export class UpgradesPanel {
     if (this.tab === 'outfits') {
       for (const o of OUTFITS) {
         const have = S.owned.includes(o.id), worn = S.avatar[o.slot] === o.value;
-        h += `<div class="item">${ICON.survivor}<div class="iTxt"><b>${esc(o.name)}</b><span>${{ top: 'Top', pants: 'Trousers', hat: 'Hat', extra: 'Extra' }[o.slot]}</span></div>
-          ${have ? `<button class="btn small" data-wear="${o.id}" ${worn ? 'disabled' : ''}>${worn ? 'Wearing' : 'Wear'}</button>` : `<button class="btn small primary" data-buy="${o.id}" ${S.coins < o.price ? 'disabled' : ''}>${coin(o.price)}</button>`}</div>`;
+        h += `<div class="item">${ICON.survivor}<div class="iTxt"><b>${esc(o.name)}</b><span>${{ top: 'Top', pants: 'Trousers', hat: 'Hat', extra: 'Extra', hair: 'Hair', face: 'Face', camo: 'Camo', vest: 'Vest', pack: 'Backpack', gloves: 'Gloves' }[o.slot] || ''}</span></div>
+          ${have ? `<button class="btn small" data-wear="${o.id}" ${worn ? 'disabled' : ''}>${worn ? 'Wearing' : 'Wear'}</button>` : o.missions ? `<button class="btn small" disabled>${missionsCompleted(S)} / ${o.missions} missions</button>` : `<button class="btn small primary" data-buy="${o.id}" ${S.coins < o.price ? 'disabled' : ''}>${coin(o.price)}</button>`}</div>`;
       }
     } else {
       if (this.tab === 'survivor') h += '<p class="pIntro">Upgrades stay for good. Tough Skin adds armor on top of your health.</p>';
@@ -328,7 +330,15 @@ export class SettingsPanel {
     const S = this.ctx.save, seg = (key, opts) => `<div class="seg">${opts.map(([v, name]) => `<button data-set="${key}" data-v="${v}" class="${String(S[key]) === String(v) ? 'on' : ''}">${name}</button>`).join('')}</div>`;
     let h = this.ctx.compact ? '' : `${head('Settings', S)}<div class="list">`;
     h += `<div class="set"><b>Camera</b>${seg('view', [['first', 'First person'], ['third', 'Over the shoulder']])}</div>`;
-    const pct = (key, name) => `<div class="set"><b>${name}</b><output>${Math.round(S[key] * 100)}%</output><input type="range" min="0" max="100" step="5" value="${Math.round(S[key] * 100)}" data-range="${key}" data-unit="%" aria-label="${name}"></div>`;
+    // gameplay: difficulty and class are chosen before a run; the defaults are the game as it always was
+    if (!this.ctx.compact) {
+      h += `<div class="set"><b>Difficulty</b>${seg('difficulty', Object.entries(DIFFICULTY).map(([k, d]) => [k, d.name]))}<span>Easy: zombies have less health and hit softer, and pay 20% less. Hard: tougher, faster and harder-hitting, and pay 35% more. The daily challenge is always Normal.</span></div>`;
+      h += `<div class="set"><b>Class</b>${seg('cls', Object.entries(CLASSES).map(([k, c]) => [k, c.name]))}<span>${CLASSES[S.cls] ? CLASSES[S.cls].desc : ''}</span></div>`;
+      const skins = GUN_SKINS.filter((k) => skinUnlocked(S, k.id)), locked = GUN_SKINS.filter((k) => !skinUnlocked(S, k.id));
+      h += `<div class="set"><b>Gun skin</b>${seg('gunSkin', skins.map((k) => [k.id, k.name]))}<span>${locked.length ? `Earn more by reaching a wave: ${locked.map((k) => `${k.name} at wave ${k.wave}`).join(', ')}.` : 'Every skin earned.'}</span></div>`;
+      h += `<div class="set"><b>Cover</b>${seg('cover', [[false, 'Off'], [true, 'On']])}<span>On: trunks, vehicles and barricades stop your bullets (and hide zombies behind them).</span></div>`;
+    }
+    h += `<div class="set"><b>Flashlight battery</b>${seg('battery', [[false, 'Off'], [true, 'On']])}<span>On: the flashlight runs down at night (F switches it) and charges in a house or between waves.</span></div>`;    const pct = (key, name) => `<div class="set"><b>${name}</b><output>${Math.round(S[key] * 100)}%</output><input type="range" min="0" max="100" step="5" value="${Math.round(S[key] * 100)}" data-range="${key}" data-unit="%" aria-label="${name}"></div>`;
     h += `<div class="set"><b>Sound</b>${seg('sound', [[true, 'On'], [false, 'Muted']])}</div>`;
     h += pct('vol', 'Master volume') + pct('musicVol', 'Music') + pct('sfxVol', 'Sound effects') + pct('ambVol', 'Ambience');
     h += `<div class="set"><b>Mouse sensitivity</b><output>${S.sens.toFixed(2)}x</output><input type="range" min="20" max="250" step="5" value="${Math.round(S.sens * 100)}" data-range="sens" aria-label="Mouse sensitivity"></div>`;
@@ -337,6 +347,9 @@ export class SettingsPanel {
       h += pct('tSize', 'Button size') + pct('tOpacity', 'Button opacity');
       h += `<div class="set"><b>Controls</b>${seg('tLeft', [[false, 'Stick left'], [true, 'Stick right']])}</div>`;
       h += `<div class="set"><b>Joystick</b>${seg('tFloat', [[false, 'Fixed'], [true, 'Under your thumb']])}</div>`;
+      h += `<div class="set"><b>Aim help</b>${seg('aimAssist', [[true, 'On'], [false, 'Off']])}<span>While you fire, aim or look, the view leans gently toward the zombie nearest the crosshair.</span></div>`;
+      h += `<div class="set"><b>Auto-fire</b>${seg('autoFire', [[false, 'Off'], [true, 'On']])}<span>Fires on its own while a zombie is under the crosshair.</span></div>`;
+      h += `<div class="set"><b>Vibration</b>${seg('haptics', [[true, 'On'], [false, 'Off']])}<span>A short buzz when you are hit, for headshot kills, melee hits and blasts nearby.</span></div>`;
     }
     h += `<div class="set"><b>Camera shake</b>${seg('shake', [[true, 'On'], [false, 'Off']])}</div>`;
     h += `<div class="set"><b>Blood</b>${seg('blood', [[true, 'On'], [false, 'Off']])}</div>`;

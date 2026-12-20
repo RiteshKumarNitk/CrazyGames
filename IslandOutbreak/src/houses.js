@@ -17,6 +17,14 @@ const LOCKED_MAT = new THREE.MeshBasicMaterial({ color: 0xff3b2e });
 const OPEN_MAT = new THREE.MeshBasicMaterial({ color: 0x4bd65a });
 const LAMP_MAT = new THREE.MeshBasicMaterial({ color: 0xffd98a });
 
+// one axis of a ray-box test (slab method) on the shared span S (t0..t1): narrows it; false when the ray misses
+const S = { t0: 0, t1: 0 };
+function slab(o, d, lo, hi) {
+  if (Math.abs(d) < 1e-9) return o >= lo && o <= hi;
+  let a = (lo - o) / d, c = (hi - o) / d; if (a > c) { const t = a; a = c; c = t; }
+  if (a > S.t0) S.t0 = a; if (c < S.t1) S.t1 = c; return S.t0 <= S.t1;
+}
+
 export class House {
   constructor(id, cx, cz, rot, floorY, minG, outsideY) {
     this.id = id; this.cx = cx; this.cz = cz; this.rot = rot; this.floorY = floorY; this.minG = minG; this.outsideY = outsideY;
@@ -210,43 +218,38 @@ export class Houses {
   // push a circle (radius r, feet at y, ~1.7 m tall) out of every wall it overlaps; returns true on contact
   collide(p, r, y) {
     let hit = false;
-    for (let it = 0; it < 2; it++) for (const b of this.boxes(true, p.x, p.z, 4)) {
-      if (y > b.y1 - 0.05 || y + 1.7 < b.y0) continue;
-      if (p.x < b.x0 - r || p.x > b.x1 + r || p.z < b.z0 - r || p.z > b.z1 + r) continue;
+    const push = (b) => { // every zombie, every frame: plain loops, no generator
+      if (y > b.y1 - 0.05 || y + 1.7 < b.y0) return;
+      if (p.x < b.x0 - r || p.x > b.x1 + r || p.z < b.z0 - r || p.z > b.z1 + r) return;
       const pl = p.x - (b.x0 - r), pr = b.x1 + r - p.x, pb = p.z - (b.z0 - r), pf = b.z1 + r - p.z, m = Math.min(pl, pr, pb, pf);
       if (m === pl) p.x = b.x0 - r; else if (m === pr) p.x = b.x1 + r; else if (m === pb) p.z = b.z0 - r; else p.z = b.z1 + r;
       hit = true;
+    };
+    for (let it = 0; it < 2; it++) for (const h of this.list) {
+      if (p.x < h.outer.x0 - 4 || p.x > h.outer.x1 + 4 || p.z < h.outer.z0 - 4 || p.z > h.outer.z1 + 4) continue;
+      for (const b of h.walls) push(b); const c = h.closedBox(); if (c) push(c); for (const b of h.furniture) push(b);
     }
     return hit;
   }
   // 3D ray against walls, closed doors and furniture: distance to the first hit or -1
   rayHit(o, d, t0, maxT) {
     let best = -1;
-    for (const b of this.boxes(true)) {
-      let tmin = t0, tmax = best > 0 ? best : maxT;
-      const ax = [[o.x, d.x, b.x0, b.x1], [o.y, d.y, b.y0, b.y1], [o.z, d.z, b.z0, b.z1]];
-      let ok = true;
-      for (const [oo, dd, lo, hi] of ax) {
-        if (Math.abs(dd) < 1e-9) { if (oo < lo || oo > hi) { ok = false; break; } continue; }
-        let a = (lo - oo) / dd, c = (hi - oo) / dd; if (a > c) [a, c] = [c, a];
-        tmin = Math.max(tmin, a); tmax = Math.min(tmax, c); if (tmin > tmax) { ok = false; break; }
-      }
-      if (ok) best = tmin;
-    }
+    const test = (b) => { // no arrays per box: this runs for every acid glob and shot, every frame
+      S.t0 = t0; S.t1 = best > 0 ? best : maxT;
+      if (slab(o.x, d.x, b.x0, b.x1) && slab(o.y, d.y, b.y0, b.y1) && slab(o.z, d.z, b.z0, b.z1)) best = S.t0;
+    };
+    for (const h of this.list) { for (const b of h.walls) test(b); const c = h.closedBox(); if (c) test(c); for (const b of h.furniture) test(b); }
     return best;
   }
   // is the straight line between two feet positions cut by a wall or closed door (melee through walls)?
   segBlocked(a, b) {
     const d = { x: b.x - a.x, y: 0, z: b.z - a.z }, len = Math.hypot(d.x, d.z); if (len < 1e-6) return false;
     d.x /= len; d.z /= len;
-    for (const box of this.boxes(false, a.x, a.z, len + 2)) {
-      let tmin = 0, tmax = len, ok = true;
-      for (const [oo, dd, lo, hi] of [[a.x, d.x, box.x0, box.x1], [a.z, d.z, box.z0, box.z1]]) {
-        if (Math.abs(dd) < 1e-9) { if (oo < lo || oo > hi) { ok = false; break; } continue; }
-        let p = (lo - oo) / dd, q = (hi - oo) / dd; if (p > q) [p, q] = [q, p];
-        tmin = Math.max(tmin, p); tmax = Math.min(tmax, q); if (tmin > tmax) { ok = false; break; }
-      }
-      if (ok) return true;
+    const range = len + 2, hit = (box) => { S.t0 = 0; S.t1 = len; return slab(a.x, d.x, box.x0, box.x1) && slab(a.z, d.z, box.z0, box.z1); };
+    for (const h of this.list) {
+      if (a.x < h.outer.x0 - range || a.x > h.outer.x1 + range || a.z < h.outer.z0 - range || a.z > h.outer.z1 + range) continue;
+      for (const box of h.walls) if (hit(box)) return true;
+      const c = h.closedBox(); if (c && hit(c)) return true;
     }
     return false;
   }

@@ -68,14 +68,17 @@ Next: ads, build zip (5). Phone controls and the iOS project are in (see below a
 ## Controls (desktop)
 WASD move, mouse aim (click the game to lock the mouse), left-click shoot, right-click zoom,
 R reload, Shift sprint, Space jump, M map, E door (hold to repair), L lock, 1 / 2 / Q / wheel switch gun,
-G grenade, Esc or P pause.
+G grenade, V knife, C or left Ctrl dodge roll, B barricade (between waves), X flare (at night),
+F flashlight, Esc or P pause.
 
 ## Controls (phones and tablets)
 Landscape only (portrait shows a "turn your phone" card). Left thumb: the joystick (push to the rim to
 sprint). Right thumb: drag anywhere to look; Fire (hold, and drag on it to aim while firing), Aim, Reload,
-Jump; Grenade, Switch and a Sprint toggle beside them; Use and Lock appear at a door; Pause at the top;
+Jump; Grenade, Switch and a Sprint toggle beside them; Knife and Roll by the fire button; Use and Lock appear
+at a door; Build (between waves), Flare and Light (at night) appear beside them when they can be used; Pause at the top;
 tap the minimap for the map. Every finger works at once. Settings (on a touch device): look sensitivity,
-button size and opacity, stick on the left or right, fixed or under-your-thumb joystick. `?touch` forces the
+button size and opacity, stick on the left or right, fixed or under-your-thumb joystick, Aim help (on),
+Auto-fire (off) and Vibration (on). `?touch` forces the
 phone controls on a computer (for testing with a touch screen or DevTools).
 
 ## Build and run (PowerShell, CMD, Git Bash, macOS, Linux)
@@ -103,7 +106,11 @@ npm test                    # runs the real game modules without drawing: ground
                             # props, the shore), the flow field round the real forest, spawns all over the
                             # island and their fallbacks, a full wave spawning in full and reaching the player,
                             # the arena checks, zombie pose updates by distance, and the phone controls
-                            # (stick, look, three fingers at once, buttons that never turn the camera)
+                            # (stick, look, three fingers at once, buttons that never turn the camera);
+                            # the zombie rig pool and warm-up, far-tree stand-ins, the trail grid; difficulty,
+                            # classes, flashlight battery, knife reach, the roll, cover rays, barricades (solid,
+                            # nav detour, breaking), flare lure, the objective schedule, haptics; crawlers,
+                            # lost arms, the 12 zombie looks, mission outfits, gun skins and the emotes
 ```
 Debug links: `?debug=1` shows fps, zombie count and draw calls. `?debug=1&demo=1` lets a bot play.
 Add `&prewarm=20` to fast-forward 20 seconds of play before the first frame, `&sim=4` to run 4 updates
@@ -120,7 +127,9 @@ the main page camera, and `&panel=camp` opens the Camp panel. `&dead=7` shows th
 `&pause=1` the pause screen. `&gun=rifle` starts a run with that gun, `&view=first` or `&view=third`
 picks the camera (first person is the default; Settings > Camera changes it). Settings > Blood off turns
 blood into dust. With `?debug=1`, `window.__dbg` can place zombies (`spawn('brute', 6)`), hit them (`hit(z, 50, true)`),
-stop the waves (`calm()`), step time by hand (`step(10)`) and hold a frame (`frozen = true`).
+stop the waves (`calm()`), step time by hand (`step(10)`) and hold a frame (`frozen = true`). For the
+gameplay extras: `melee()`, `roll()`, `build()`, `flare()`, `torch()`, `objDone()`, `gp()` (barricades,
+flares, objective, haptics), `blobs()` and `sfx()`. `&cls=medic` (or `engineer`, `scout`) starts a run as that class.
 For the environment: `&weather=storm` (or `clear`, `mist`, `fog`, `rain`, `dust`) holds one weather for a
 run, `&gfx=high` (or `low`, `medium`) overrides the graphics setting, and `window.__dbg` has
 `weather('fog')`, `tod(0.5)` (time of day: 0 day, 0.5 sunset, 1 night), `cam([x, y, z], [x, y, z])` for a
@@ -290,9 +299,59 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
   Low on phones and tablets. Measured in a software renderer: about 200 draw calls with no zombies and 12
   more per zombie in view (phones keep at most 20 zombies alive). Frame rates on real phones have not been
   measured: see IOS.md.
+- **Zombie draw calls and pool** (`src/zombieModel.js`): each zombie is one skinned mesh (one draw call),
+  built from a shared geometry per type and look. A zombie that is gone hands its rig back to a pool and the
+  next one of that look reuses it. Every type and look (6 types, 12 looks) is built before play, one per frame
+  on the main page and, if Play comes first, every 3rd frame between waves; the shaders are compiled once.
+- **Sound memory**: phones and tablets keep 2 takes of each sound instead of up to 4 (measured: about 8.2 MB
+  of decoded sound against 10.8 MB on a computer).
+- **Blob shadows**: soft round shadows under zombies, corpses and (when the preset draws no real shadows)
+  the player, all in one instanced draw call.
+- **Far trees**: past 140 m each tree is drawn as a 30-42 triangle stand-in (canopy spindle and trunk, the
+  same size and colours), saving 40 000-120 000 triangles a frame in wide views.
+- **Start-up**: the trail is finished with an 8 m grid instead of a full scan (same result). Load stages are
+  logged as `[load]` with `?debug`; in headless Chrome on a PC, loading went from about 1.4 s to 0.8 s.
+- **Less garbage per frame**: house walls are tested with plain loops (no arrays or generators per box), every
+  zombie gets all its fields at birth, and the zombie spacing loop is indexed, so a crowd makes far less work
+  for the garbage collector.
+- **Frame rate overlay**: Settings > Frame rate > Shown shows fps, draw calls, zombies and resolution while you
+  play (on any device, without `?debug`).
 - **Apps**: inside the iOS or Android app the CrazyGames SDK is not loaded (no network, no ads; saves stay
   in local storage); the run pauses and saves when the app goes to the background, and sound comes back on
   the next tap. iOS project, icons and the release checklist: [IOS.md](IOS.md).
+
+## Gameplay and character extras (`src/gameplay.js`, `src/haptics.js`)
+Everything that changes the balance is a setting, and the defaults keep the game as it was: Difficulty
+Normal, Class None, Cover off, Flashlight battery off. Old saves load with these defaults.
+- **Difficulty** (Settings): Easy (zombie health x0.75, damage x0.7, speed x0.92, coins x0.8), Normal, Hard
+  (x1.3, x1.3, x1.08, coins x1.35). The daily challenge always runs at Normal.
+- **Classes** (Settings): Medic (medkits heal 50 more, slow healing after 4 s without a hit), Engineer
+  (barricades cost half and are 1.5x tougher, door repair twice as fast), Scout (8% faster, the roll is ready
+  sooner).
+- **Knife** (V, or the knife button): a short swing in front (2.1 m, 55 damage, knock-back and a stagger),
+  not through walls, every 0.7 s.
+- **Dodge roll** (C or left Ctrl, or the roll button): a quick roll the way you are moving, with a short window
+  where bites miss; every 1.2 s. A long fall while running ends in a landing roll.
+- **Barricades** (B between waves, 25 coins, up to 3): a plank wall in front of you. It is solid, zombies path
+  round it or claw through it, and blasts damage it.
+- **Night**: one flare (X) per night wave, up to 3; a burning flare draws zombies near it away from you for
+  12 s. With Flashlight battery on, the flashlight (F) runs down at night and charges in a house or between
+  waves; it dims and flickers when low.
+- **Wave objectives**: on waves 3, 7, 11 and every 4th after (not boss waves) a supply cache or a radio appears
+  on the map: hold Use at a cache for 2.5 s, or stay within 5 m of a radio for 15 s, for bonus coins.
+- **Cover** (Settings): when on, trunks, vehicles and barricades stop bullets.
+- **Phones**: Aim help leans the view gently toward the zombie nearest the crosshair while you fire, aim or
+  look; Auto-fire (off by default) fires while a zombie is under the crosshair; Vibration buzzes on hits taken,
+  headshot kills, knife hits, blasts and barricade events (the native Haptics plugin in the apps,
+  `navigator.vibrate` in a browser, at most one buzz per 70 ms).
+- **Injuries**: below 35% health the survivor limps, breathes harder, leans and gets grimier; in first person the
+  camera drops low through a roll.
+- **Emotes**: Wave, Salute and Cheer buttons on the main page.
+- **Customization**: Mohawk and Afro hair, Goatee and Bandage faces, a Beret; the Mohawk and Beret outfits
+  are earned with 3 and 8 missions; gun skins Tan, Woodland and Gold are earned by reaching waves 5, 10 and 20.
+- **Zombies**: a heavy leg hit can leave a walker or runner crawling (slower, never charges); a heavy body hit
+  or a big killing blow can tear an arm off. Brutes and the boss never lose limbs. Walkers now have 12 looks,
+  including hazmat suits and army fatigues.
 
 ## Files
 - `src/main.js` game flow, waves, HUD, input. `src/player.js` movement, the avatar's animation layers and IK, and the cameras.
@@ -317,5 +376,7 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
 - `src/sfx.js` the sound engine (bank, voices, buses, ambience); `src/audio/` sound recipes, 3D placement, reload foley and the music (see above).
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the CrazyGames SDK wrapper copied from Island Rush (own save key).
+- `src/gameplay.js` difficulty, classes, aim help, knife, flashlight battery, barricades, flares and wave
+  objectives. `src/haptics.js` vibration.
 - `src/touch.js` phone controls. `src/collision.js` solid shapes. `src/nav.js` zombie flow field. `src/arena.js` the play area checks.
 - `ios/` the Capacitor iOS project, `android/` the Android one. `tools/app-art.html` draws the app icon and launch screen.

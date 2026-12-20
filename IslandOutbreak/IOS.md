@@ -19,6 +19,7 @@ yet: that needs a Mac with Xcode. Nothing has been submitted anywhere.
 | Icon | `AppIcon-512@2x.png`, 1024 x 1024, no alpha channel (original art from `tools/app-art.html`) |
 | Launch screen | `LaunchScreen.storyboard` shows `Splash` (2732 x 2732, the picture kept inside the middle band so any screen shape crops it cleanly) on the game's charcoal |
 | Web view | no bounce scrolling, no link previews, background `#15181a` |
+| Plugins | `@capacitor/haptics` 8.0.2 (vibration on hits, headshot kills, knife hits and blasts; Settings > Vibration turns it off). It needs no permission or Info.plist entry. `npx cap sync` adds it to the native projects. |
 | Export compliance | `ITSAppUsesNonExemptEncryption = NO` (the app build sends nothing over the network). Check this again if networking, ads or analytics are ever added. |
 
 Inside the app the page does not load the CrazyGames SDK (it checks for Capacitor first), so the game runs
@@ -40,7 +41,8 @@ Android: after this work, run `npx cap sync android` too. The Android copy of th
 - **Background and foreground**: leaving the app pauses the run, suspends the sound and saves; coming back leaves the pause menu up.
 - **Saves**: local storage in the app's web view (`islandOutbreak.save`, the same format as the web). iOS may clear web storage when the device is very short of space. If that matters, a later step is moving saves to `@capacitor/preferences`; that is not done here.
 - **Offline**: everything is in the app; no network requests at all.
-- **Memory**: the sound bank is about 11 MB of decoded audio, the island and props are built at start. If iOS ends the web view's process under memory pressure, the page reloads: the save written on the way to the background is kept, the run in progress is lost. Auto graphics picks Low on phones; Low draws half the trees, no shadows and no lamp lights.
+- **Vibration**: through the native Haptics plugin (light, medium or heavy impacts). If the plugin is missing it falls back to `navigator.vibrate`, which iOS Safari and WKWebView do not support, so on iOS the plugin is required.
+- **Memory**: the sound bank is about 8 MB of decoded audio on phones and tablets (2 takes of each sound; 11 MB on a computer), the island and props are built at start. If iOS ends the web view's process under memory pressure, the page reloads: the save written on the way to the background is kept, the run in progress is lost. Auto graphics picks Low on phones; Low draws half the trees, no shadows and no lamp lights.
 - **Performance**: not measured on any iPhone or iPad. The numbers in the README come from a software renderer on a PC and only compare settings with each other. Test on the oldest device you want to support with 20 zombies on screen, at night, in a storm.
 
 ## Release checklist (none of this is done or verified)

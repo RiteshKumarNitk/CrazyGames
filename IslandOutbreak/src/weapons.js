@@ -41,7 +41,8 @@ export class Weapon {
     }
   }
   // fires from the camera centre; returns a list of hits for the game to apply
-  // ctx: { cam, ground, zombies, muzzle (Vector3), fx, sfx, houses, t0 (where hits start counting, metres from the camera) }
+  // ctx: { cam, ground, zombies, muzzle (Vector3), fx, sfx, houses, solids (cover mode only: trunks, cars and barricades
+  // stop bullets), t0 (where hits start counting, metres from the camera) }
   fire(ctx) {
     if (this.cool > 0 || this.reloading) return null;
     if (this.ammo <= 0) { ctx.sfx.empty(); this.cool = 0.25; this.startReload(ctx.sfx); return null; }
@@ -62,6 +63,7 @@ export class Weapon {
       const take = on.slice(0, 1 + this.G.pierce), far = take.length ? take[take.length - 1].t : this.G.range;
       let tg = ctx.ground.ray(_o, d, t0, far), wood = false;
       if (ctx.houses) { const tw = ctx.houses.rayHit(_o, d, t0, tg > 0 ? tg : far); if (tw > 0) { tg = tw; wood = true; } }
+      if (ctx.solids) { const ts = ctx.solids.rayHit(_o, d, t0, tg > 0 ? tg : far, ctx.ground); if (ts > 0) { tg = ts; wood = true; } }
       const got = tg > 0 ? take.filter((h) => h.t < tg) : take;
       let end;
       if (tg > 0) { end = _hit.copy(_o).addScaledVector(d, tg); if (p < 3 || Math.random() < 0.3) ctx.fx.impact(end, wood, p); } // looks and sound only
@@ -71,7 +73,7 @@ export class Weapon {
       const F = this.G.falloff;
       got.forEach((h, i) => {
         const fall = F ? Math.max(0.3, Math.min(1, 1 - (0.7 * (h.t - t0 - F[0])) / (F[1] - F[0]))) : 1;
-        hits.push({ z: h.z, head: h.head, dmg: this.G.dmg * (h.head ? this.G.head : 1) * Math.pow(0.75, i) * fall, point: _o.clone().addScaledVector(d, h.t), dir: d.clone() });
+        hits.push({ z: h.z, head: h.head, cy: h.cy, dmg: this.G.dmg * (h.head ? this.G.head : 1) * Math.pow(0.75, i) * fall, point: _o.clone().addScaledVector(d, h.t), dir: d.clone() });
       });
     }
     if (this.ammo === 0) this.startReload(ctx.sfx);

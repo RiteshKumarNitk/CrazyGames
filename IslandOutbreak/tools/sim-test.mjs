@@ -40,6 +40,13 @@ import { stickVector, lookScale, TouchControls, LAYOUT_DEFAULTS } from '../src/t
 import { takeZombieRig, releaseZombieRig, poolStats, zombieWarmer } from '../src/zombieModel.js';
 import { makePlants } from '../src/island/trees.js';
 import { getTrail } from '../src/island/course.js';
+import { DIFFICULTY, applyDifficulty, CLASSES, aimTarget, assistStep, MELEE, meleeTargets, BATTERY, batteryStep, torchLevel, BARRICADE, Barricades, FLARE, lureFor, objectiveWave, objectiveKind, objectiveReward } from '../src/gameplay.js';
+import { Haptics } from '../src/haptics.js';
+import { syncUnlocks, missionsCompleted, GUN_SKINS, skinUnlocked } from '../src/shop.js';
+import { setGunSkin, gunMaterials } from '../src/gunModels.js';
+import { EMOTES } from '../src/player.js';
+import { baseRules } from '../src/modes.js';
+import { ROLL } from '../src/player.js';
 
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };
@@ -228,7 +235,7 @@ const w = new Weapon('pistol', m); check(w.G.mag > 12 && w.G.dmg > 34 && w.G.rel
   const oldSave = cleanAvatar({ build: 'broad', skin: 1, hair: 'short', hairColor: 1, face: 'stubble', top: 'jacket', topColor: 0, pants: 'jeans', pantsColor: 0, shoes: 0, hat: 'cap', extra: 'backpack' });
   check(oldSave.top === 'jacket' && oldSave.hat === 'cap' && oldSave.pack === 'daypack' && oldSave.extra === 'none' && oldSave.vest === 'chestrig', 'old saves keep their look; the old backpack becomes the day pack');
   const ids = new Set(OUTFITS.map((o) => o.id));
-  check(ids.size === OUTFITS.length && OUTFITS.every((o) => AVATAR[o.slot] && AVATAR[o.slot].options.some((x) => x.id === o.value) && o.price > 0), `every outfit in the shop is a real avatar option (${OUTFITS.length} pieces)`);
+  check(ids.size === OUTFITS.length && OUTFITS.every((o) => AVATAR[o.slot] && AVATAR[o.slot].options.some((x) => x.id === o.value) && (o.missions > 0 ? o.price === 0 : o.price > 0)), `every outfit in the shop is a real avatar option (bought, or earned by missions) (${OUTFITS.length} pieces)`);
   const fresh = {}; initShop(fresh);
   check(Object.keys(DEFAULT_AVATAR).every((k) => owns(fresh, k, DEFAULT_AVATAR[k])), 'the starting survivor look is free');
   const { PRESETS } = await import('../src/survivorModel.js');
@@ -828,7 +835,7 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   const q0 = b.rest.find((r) => r[0] === b.armL)[2]; check(b.armL.quaternion.equals(q0) && b.mesh.material[0] === b.defaults[0], 'a reused rig is back in its rest pose with its own skin (no left-over flash or arm swing)');
   releaseZombieRig(b);
   const W = zombieWarmer(['walker']); let steps = 0; while (W.step()) steps++;
-  check(W.done() && steps === 7, 'the warm-up builds the walker looks one per frame before play (' + (steps + 1) + ' steps)');
+  check(W.done() && steps === VARIANTS - 1, 'the warm-up builds the walker looks one per frame before play (' + (steps + 1) + ' steps)');
 }
 {
   const P = makePlants(); let ok = true, worst = '';
@@ -849,6 +856,122 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
     if (bd > 40 * 40) continue; near++; if (g.idx[gj * g.gw + gi] === best) same++;
   }
   check(near > 300 && same === near, 'start-up: the bucketed trail grid finds the same nearest road sample as a full scan (' + same + '/' + near + ' cells near the road)');
+}
+
+// ---------------------------------------------------------------- gameplay extras (src/gameplay.js, src/haptics.js)
+{
+  const N = applyDifficulty(rulesFor('classic'), 'normal'), B0 = rulesFor('classic');
+  check(N.zombieHp === B0.zombieHp && N.zombieSpeed === B0.zombieSpeed && N.coinMul === B0.coinMul && N.zombieDmg === 1, 'difficulty Normal leaves every rule as it was');
+  const H = applyDifficulty(rulesFor('classic'), 'hard'), E = applyDifficulty(rulesFor('classic'), 'easy'), Dd = applyDifficulty(rulesFor('daily'), 'hard'), J = applyDifficulty(rulesFor('classic'), 'nonsense');
+  check(H.zombieHp > 1 && H.zombieDmg > 1 && H.coinMul > 1 && E.zombieHp < 1 && E.zombieDmg < 1 && E.coinMul < 1 && Dd.difficulty === 'normal' && Dd.zombieDmg === 1 && J.difficulty === 'normal', 'Hard is tougher and pays more, Easy softer and pays less; the daily and unknown values stay Normal');
+  check(waveSpec(8, rng(3), H).hpMul > waveSpec(8, rng(3), N).hpMul, 'Hard zombies get more health through the wave table');
+  check(CLASSES.none && !CLASSES.none.speed && !CLASSES.none.med && CLASSES.medic.med === 50 && CLASSES.engineer.buildCost === 0.5 && CLASSES.scout.speed > 1, 'classes: None changes nothing; Medic, Engineer and Scout each have their perk');
+}
+{
+  let c = 1; for (let i = 0; i < 160 * 10; i++) c = batteryStep(c, 0.1, { on: true, night: true, inHouse: false, resting: false });
+  const flat = c; for (let i = 0; i < 25 * 10; i++) c = batteryStep(c, 0.1, { on: true, night: true, inHouse: true, resting: false });
+  let d = 0.5; for (let i = 0; i < 100; i++) d = batteryStep(d, 0.1, { on: true, night: false, inHouse: false, resting: false });
+  check(flat === 0 && c === 1 && d === 0.5 && torchLevel(0, 1) === 0 && torchLevel(0.8, 1) === 1 && torchLevel(0.05, 1) < 1, 'flashlight battery: flat after about 150 s of night, full after 20 s in a house, no drain by day, flickers when low');
+}
+{
+  const fake = (x, z, kind = 'walker') => ({ alive: true, rise: 0, pos: new THREE.Vector3(x, 0, z), T: TYPES[kind], size: TYPES[kind].scale });
+  const pos = new THREE.Vector3(0, 0, 0), zs = [fake(0, 1.5), fake(0, -1.5), fake(1.2, 1.2), fake(0, 4)];
+  const got = meleeTargets(pos, 0, zs).map((h) => zs.indexOf(h.z));
+  check(got.includes(0) && got.includes(2) && !got.includes(1) && !got.includes(3), 'melee reaches the zombies in front within about 2 m, not behind you or further off');
+  const z = new Zombie('walker', scene); z.place(CAMP.x, CAMP.z + 1.6, ground); z.rise = 0; z.face = Math.PI;
+  const hp = z.hp; z.damage(MELEE.dmg, new THREE.Vector3(0, 0, 1)); z.knock.addScaledVector(new THREE.Vector3(0, 0, 1), MELEE.knock * z.T.knock);
+  check(hp - z.hp === MELEE.dmg && z.knock.z > 5 && z.alive, `a slash takes ${MELEE.dmg} off a walker and shoves it back (it takes ${Math.ceil(hp / MELEE.dmg)} slashes to drop one)`);
+  z.dispose();
+}
+{
+  const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0);
+  for (let i = 0; i < 10; i++) p.update(1 / 60, { mx: 0, mz: 0 });
+  const x0 = p.pos.clone(); check(p.roll(0, 1) && p.safe && !p.roll(0, 1), 'a dodge roll starts, keeps you safe at first, and cannot be chained');
+  for (let i = 0; i < Math.round(ROLL.time * 60) + 2; i++) p.update(1 / 60, { mx: 0, mz: 0 });
+  const moved = p.pos.distanceTo(x0); check(moved > 2.5 && moved < 6 && !p.safe && !p.rolling && p.rollCool > 0, `the roll carries you ${moved.toFixed(1)} m forward, then cools down`);
+  p.hp = 20; for (let i = 0; i < 120; i++) p.update(1 / 60, { mx: 0, mz: 1 });
+  check(p.inj > 0.9 && p.grime > 0.3 && p.mat && p.mat.color.g < 0.9, 'badly hurt: the survivor limps, breathes hard and gets dirty and bloody (looks only)');
+  const sp = p.speed; p.hp = 100; for (let i = 0; i < 120; i++) p.update(1 / 60, { mx: 0, mz: 1 });
+  check(Math.abs(p.speed - sp) < 0.05, 'the limp never changes how fast you move');
+}
+{
+  const C = new Colliders(ground.B), x = CAMP.x + 30, z = CAMP.z + 30;
+  const id = C.addBox(x, z, 1.2, 0.2, 0.3, 'barricade'), id2 = C.addCircle(x + 6, z, 0.5, 'tree');
+  const o = { x: x - 5 * Math.sin(0.3), y: ground.height(x, z) + 1, z: z - 5 * Math.cos(0.3) }, d = new THREE.Vector3(Math.sin(0.3), 0, Math.cos(0.3));
+  const t = C.rayHit(o, d, 0, 20, ground), over = C.rayHit({ ...o, y: o.y + 2 }, d, 0, 20, ground);
+  check(Math.abs(t - 4.8) < 0.05 && over < 0, `cover: a bullet at chest height stops at a barricade (${t.toFixed(2)} m), one over its top flies on`);
+  check(C.remove(id) && !C.blocked(x, z, 0.3) && C.rayHit(o, d, 0, 20, ground) < 0 && C.blocked(x + 6, z, 0.3) && !C.remove(id), 'a shape taken away no longer blocks or stops bullets; the rest stay');
+  const W = new Weapon('rifle'), cam2 = new THREE.PerspectiveCamera(); cam2.position.set(o.x, o.y, o.z); cam2.lookAt(o.x + d.x, o.y, o.z + d.z);
+  const zz = new Zombie('walker', scene); zz.place(x + d.x * 3, z + d.z * 3, ground); zz.rise = 0; zz.face = 0.3 + Math.PI;
+  C.addBox(x, z, 1.2, 0.2, 0.3, 'barricade');
+  const ctx = (solids) => ({ cam: cam2, ground, zombies: [zz], muzzle: cam2.position.clone(), fx, sfx, houses: null, solids, t0: 0.2 });
+  const open = W.fire(ctx(null)); W.cool = 0; const cover = W.fire(ctx(C));
+  check(open && open.length === 1 && cover && cover.length === 0, 'cover mode on: the barricade takes the bullet; cover off (the default): it hits the zombie behind as before');
+  zz.dispose();
+}
+{
+  const gN = new Ground(track); gN.solids = new Colliders(gN.B); const nav = new NavField(gN, null);
+  const x = CAMP.x + 20, z = CAMP.z - 10, Bs = new Barricades(scene, gN.solids, nav);
+  nav.setGoal(x, z + 6, true); const before = nav.cost(x, z - 3);
+  const b = Bs.add({ x, z, yaw: 0 }, gN); nav.setGoal(x, z + 6, true); const after = nav.cost(x, z - 3);
+  check(before > 0 && after > before && gN.solids.blocked(x, z, 0.3), `zombies path round a barricade (${before} m to the goal, ${after} m with it in the way)`);
+  check(Bs.gap(b, x, z - 0.5, 0.4) < 0 && Bs.gap(b, x, z - 2, 0.4) > 0, 'a zombie pressed against a barricade is touching it; one 2 m away is not');
+  let broke = false; for (let i = 0; i < 100 && !broke; i++) broke = Bs.hit(b, 10);
+  nav.setGoal(x, z + 6, true);
+  check(broke && Bs.list.length === 0 && !gN.solids.blocked(x, z, 0.3) && nav.cost(x, z - 3) === before, `after ${BARRICADE.hp / 10} walker-sized blows it breaks and the way is open again`);
+  const H = new Barricades(scene, gN.solids, nav), spot = H.spot(x, z, 0, gN, null, []);
+  check(spot && Math.abs(Math.hypot(spot.x - x, spot.z - z) - BARRICADE.dist) < 1e-6 && H.spot(0, 790, 0, gN, null, []) === null, 'a barricade goes 2.4 m ahead on dry land, never out at sea');
+}
+{
+  const fl = { x: 0, z: 20 }, pl = { pos: new THREE.Vector3(0, 0, 0) }, z = (x, zz, kind = 'walker') => ({ alive: true, pos: new THREE.Vector3(x, 0, zz), T: TYPES[kind] });
+  check(lureFor(z(0, 30), fl, pl) === fl && lureFor(z(0, 3), fl, pl) === null && lureFor(z(0, 60), fl, pl) === null && lureFor(z(0, 30, 'boss'), fl, pl) === null && lureFor(z(0, 30), null, pl) === null,
+    'a flare draws zombies within 32 m of it, but not one already on you, not the boss, and not once it is out');
+  const waves = []; for (let n = 1; n <= 30; n++) if (objectiveWave(n, n % 10 === 0)) waves.push(n + objectiveKind(n)[0]);
+  check(waves.join(',') === '3c,7r,11c,15r,19c,23r,27c' && objectiveReward('cache', 7) === 48, 'bonus objectives come on waves 3, 7, 11... (never a boss wave), cache and radio in turn: ' + waves.join(' '));
+}
+{
+  const Hp = new Haptics(); check(!Hp.setup(false) && !Hp.fire('hurt', 1000), 'haptics: nothing on a computer');
+  const buzz = []; globalThis.navigator ??= {}; const old = globalThis.navigator.vibrate; Object.defineProperty(globalThis.navigator, 'vibrate', { value: (p) => buzz.push(p), configurable: true, writable: true });
+  const Hp2 = new Haptics(); Hp2.setup(true); Hp2.fire('hurt', 1000); Hp2.fire('kill', 1030); Hp2.fire('blast', 1100); Hp2.on = false; Hp2.fire('hurt', 2000);
+  check(buzz.length === 2 && buzz[0] === 25 && Array.isArray(buzz[1]), 'haptics on a phone browser: vibrate, at most one buzz every 70 ms, and none when turned off');
+  Object.defineProperty(globalThis.navigator, 'vibrate', { value: old, configurable: true, writable: true });
+}
+
+// ---------------------------------------------------------------- character: zombies' wounds, looks, unlocks, emotes
+{
+  const rnd = Math.random; Math.random = () => 0.1; // every chance comes up
+  const z = new Zombie('walker', scene); z.place(CAMP.x + 5, CAMP.z, ground); z.rise = 0;
+  z.damage(z.maxHp * 0.35, new THREE.Vector3(0, 0, 1), false, 0.55);
+  check(z.crawl && z.alive, 'a heavy shot to the legs leaves a walker crawling');
+  const pl = { pos: new THREE.Vector3(CAMP.x - 15, 0, CAMP.z), vel: new THREE.Vector3(), hp: 100 }; pl.pos.y = ground.height(pl.pos.x, pl.pos.z);
+  const x0 = z.pos.clone(); for (let i = 0; i < 60; i++) z.update(1 / 30, pl, [z], ground, () => {}, null, null, null);
+  const head = z.headPoint(new THREE.Vector3()).y - z.pos.y, crawlSpeed = z.pos.distanceTo(x0) / 2;
+  check(head < 0.6 && crawlSpeed < TYPES.walker.speed * 0.6 && crawlSpeed > 0.1, `a crawler moves at ${crawlSpeed.toFixed(2)} m/s (a walker: about ${TYPES.walker.speed}) with its head ${head.toFixed(2)} m off the ground`);
+  z.damage(z.maxHp * 0.4, new THREE.Vector3(0, 0, 1), false, 1.25);
+  check(z.armLost && (z.rig.armL.scale.x < 0.01 || z.rig.armR.scale.x < 0.01), 'a heavy body shot tears an arm off');
+  const B = new Zombie('brute', scene); B.place(CAMP.x + 8, CAMP.z, ground); B.rise = 0; B.damage(B.maxHp * 0.5, null, false, 0.55); B.damage(B.maxHp * 0.4, null, false, 1.2);
+  check(!B.crawl && !B.armLost, 'brutes (and the boss) never lose a limb or crawl');
+  Math.random = rnd;
+  const rig = z.rig, key = rig.key; z.dispose(); B.dispose();
+  let back = null; for (let i = 0; i < 40 && !back; i++) { const t = new Zombie('walker', scene); if (t.rig === rig) back = t; else t.dispose(); }
+  check(back && back.rig.armL.scale.x === 1 && back.rig.armR.scale.x === 1 && !back.crawl, 'a pooled rig comes back with both arms, and the new zombie walks');
+  if (back) back.dispose();
+  const looks = new Set(); for (let v = 8; v < VARIANTS; v++) looks.add(buildZombieRig(v, 1, 'walker').key);
+  check(VARIANTS === 12 && looks.size === 4, 'walkers have 12 looks now (hazmat crews and soldiers among them)');
+}
+{
+  const sv = { owned: [], mLevel: {}, best: 0 };
+  check(missionsCompleted(sv) === 0 && syncUnlocks(sv).length === 0, 'no missions done: nothing unlocked');
+  sv.mLevel = { kills: 2, heads: 1 }; const got = syncUnlocks(sv).map((o) => o.id);
+  check(got.join() === 'mohawk' && sv.owned.includes('mohawk') && !sv.owned.includes('beret') && buyOutfit(sv, 'beret').reason === 'locked', '3 missions done unlock the mohawk; the beret waits for 8 and cannot be bought');
+  sv.best = 10; check(skinUnlocked(sv, 'standard') && skinUnlocked(sv, 'woodland') && !skinUnlocked(sv, 'gold'), 'gun skins unlock by best wave: Woodland at 10, Gold at 20');
+  const M = gunMaterials(), c0 = M.metal.color.getHex(); setGunSkin('gold'); const gold = M.metal.color.getHex(); setGunSkin('standard');
+  check(gold !== c0 && M.metal.color.getHex() === c0 && setGunSkin('nope') === 'standard', 'a gun skin recolours every gun; Standard puts the original colours back');
+  let ok = true; for (const hair of ['mohawk', 'afro']) for (const face of ['goatee', 'bandage']) for (const hat of ['none', 'beret', 'helmet']) { try { disposeRig(buildSurvivorRig({ ...DEFAULT_AVATAR, hair, face, hat })); } catch (e) { ok = false; } }
+  check(ok && cleanAvatar({ hair: 'mohawk', face: 'bandage', hat: 'beret' }).hair === 'mohawk', 'new hair (mohawk, afro), faces (goatee, bandage) and the beret build with any hat');
+  const p = new Player(scene, ground); p.setEmote('wave'); for (let i = 0; i < 30; i++) p.idle(1 / 30, true); const mid = !!p.emote;
+  for (let i = 0; i < 90; i++) p.idle(1 / 30, true);
+  check(EMOTES.length === 3 && mid && p.emote === null, 'main-page emotes (wave, salute, cheer) play once and end');
 }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

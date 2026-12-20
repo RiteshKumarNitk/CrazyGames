@@ -13,9 +13,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 export const AVATAR = {
   build: { label: 'Body', options: [{ id: 'broad', name: 'Broad' }, { id: 'slim', name: 'Slim' }] },
   skin: { label: 'Skin', colors: [0xf3d2b3, 0xe8b98f, 0xc98f62, 0xa8704a, 0x7d4f32, 0x5a3622] },
-  hair: { label: 'Hair', options: [{ id: 'short', name: 'Short' }, { id: 'buzz', name: 'Buzz' }, { id: 'long', name: 'Long' }, { id: 'ponytail', name: 'Ponytail' }, { id: 'curly', name: 'Curly' }, { id: 'bald', name: 'Bald' }] },
+  hair: { label: 'Hair', options: [{ id: 'short', name: 'Short' }, { id: 'buzz', name: 'Buzz' }, { id: 'long', name: 'Long' }, { id: 'ponytail', name: 'Ponytail' }, { id: 'curly', name: 'Curly' }, { id: 'mohawk', name: 'Mohawk' }, { id: 'afro', name: 'Afro' }, { id: 'bald', name: 'Bald' }] },
   hairColor: { label: 'Hair colour', colors: [0x1e1a17, 0x3e2a1c, 0x6a4428, 0xc9a25a, 0x9a3c1e, 0x9a9a9a] },
-  face: { label: 'Face', options: [{ id: 'none', name: 'Clean' }, { id: 'stubble', name: 'Stubble' }, { id: 'beard', name: 'Beard' }, { id: 'moustache', name: 'Moustache' }, { id: 'scar', name: 'Scar' }, { id: 'paint', name: 'Face paint' }] },
+  face: { label: 'Face', options: [{ id: 'none', name: 'Clean' }, { id: 'stubble', name: 'Stubble' }, { id: 'beard', name: 'Beard' }, { id: 'moustache', name: 'Moustache' }, { id: 'scar', name: 'Scar' }, { id: 'paint', name: 'Face paint' }, { id: 'goatee', name: 'Goatee' }, { id: 'bandage', name: 'Bandage' }] },
   top: { label: 'Top', options: [{ id: 'combat', name: 'Combat shirt' }, { id: 'tshirt', name: 'T-shirt' }, { id: 'jacket', name: 'Jacket' }, { id: 'hoodie', name: 'Hoodie' }, { id: 'field', name: 'Field jacket' }, { id: 'vest', name: 'Sleeveless' }] },
   topColor: { label: 'Top colour', colors: [0xe8742e, 0x2f6fb0, 0x3f7a3a, 0xb8302a, 0x3a3a40, 0xe8e2d0, 0x7a4fa0, 0xd8b030, 0x56603a, 0xa08a62, 0x7a6548, 0x26282a, 0x8a8a62] },
   camo: { label: 'Camo', options: [{ id: 'none', name: 'Plain' }, { id: 'woodland', name: 'Woodland' }, { id: 'desert', name: 'Desert' }, { id: 'urban', name: 'Urban' }, { id: 'tiger', name: 'Tiger stripe' }, { id: 'night', name: 'Night ops' }] },
@@ -26,7 +26,7 @@ export const AVATAR = {
   vest: { label: 'Vest', options: [{ id: 'chestrig', name: 'Chest rig' }, { id: 'plate', name: 'Plate carrier' }, { id: 'none', name: 'None' }] },
   vestColor: { label: 'Vest colour', colors: [0x4b5634, 0x7a6548, 0x2a2c2e, 0xa58c64, 0x5a5e62] },
   pack: { label: 'Backpack', options: [{ id: 'daypack', name: 'Day pack' }, { id: 'rucksack', name: 'Rucksack' }, { id: 'radio', name: 'Radio pack' }, { id: 'none', name: 'None' }] },
-  hat: { label: 'Hat', options: [{ id: 'none', name: 'None' }, { id: 'cap', name: 'Cap' }, { id: 'beanie', name: 'Beanie' }, { id: 'bandana', name: 'Bandana' }, { id: 'boonie', name: 'Boonie hat' }, { id: 'helmet', name: 'Army helmet' }, { id: 'headset', name: 'Headset' }] },
+  hat: { label: 'Hat', options: [{ id: 'none', name: 'None' }, { id: 'cap', name: 'Cap' }, { id: 'beanie', name: 'Beanie' }, { id: 'bandana', name: 'Bandana' }, { id: 'boonie', name: 'Boonie hat' }, { id: 'helmet', name: 'Army helmet' }, { id: 'beret', name: 'Beret' }, { id: 'headset', name: 'Headset' }] },
   extra: { label: 'Extra', options: [{ id: 'none', name: 'None' }, { id: 'glasses', name: 'Glasses' }, { id: 'scarf', name: 'Scarf' }, { id: 'shemagh', name: 'Shemagh' }, { id: 'goggles', name: 'Goggles' }] },
 };
 // new players start as the island survivor; saves from before keep their own look and get the new
@@ -246,18 +246,23 @@ function makeGeometry(A) {
   const hairMix = (k) => new THREE.Color(hairC).lerp(new THREE.Color(skin), k).getHex();
   if (A.face === 'stubble') Hd.push(paint(at(box(0.155, 0.065, 0.06), 0, 0.05, 0.07), hairMix(0.55), 0.04));
   if (A.face === 'beard') { Hd.push(paint(at(box(0.165, 0.1, 0.075), 0, 0.045, 0.065), hairC)); Hd.push(paint(at(box(0.08, 0.05, 0.05), 0, -0.01, 0.09), hairC)); }
-  if (A.face === 'moustache' || A.face === 'beard') Hd.push(paint(at(box(0.065, 0.016, 0.016), 0, 0.088, 0.112), hairC));
+  if (A.face === 'goatee') Hd.push(paint(at(box(0.055, 0.065, 0.045), 0, 0.01, 0.1), hairC));
+  if (A.face === 'bandage') Hd.push(paint(at(box(0.05, 0.034, 0.008), -0.062, 0.1, 0.108, 0, 0, 0.3), 0xe8e2d0, 0), paint(at(box(0.034, 0.05, 0.008), -0.062, 0.1, 0.109, 0, 0, 0.3), 0xd8d0bc, 0));
+  if (A.face === 'moustache' || A.face === 'beard' || A.face === 'goatee') Hd.push(paint(at(box(0.065, 0.016, 0.016), 0, 0.088, 0.112), hairC));
   if (A.face === 'scar') Hd.push(paint(at(box(0.008, 0.06, 0.006), 0.068, 0.12, 0.095, 0, 0, 0.35), shade(skin, 1.25), 0));
   if (A.face === 'paint') for (const x of [-0.05, 0.05]) Hd.push(paint(at(box(0.05, 0.016, 0.01), x, 0.125, 0.105), 0x2a3020, 0), paint(at(box(0.04, 0.012, 0.01), x * 1.1, 0.1, 0.1), 0x3a4430, 0));
   if (['short', 'curly', 'long', 'ponytail'].includes(A.hair)) Hd.push(paint(at(new THREE.IcosahedronGeometry(0.128, 1).scale(0.98, 1.0, 1.02), 0, 0.158, -0.012), hairC, 0.02));
   if (A.hair === 'short' && !hatOn) Hd.push(paint(at(box(0.16, 0.035, 0.05), 0, 0.235, 0.075, -0.25), hairC)); // fringe
   if (A.hair === 'buzz' && !hatOn) Hd.push(paint(at(new THREE.SphereGeometry(0.125, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.42), 0, 0.15, 0.005), hairMix(0.3)));
   if (A.hair === 'curly') for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2; Hd.push(paint(at(new THREE.IcosahedronGeometry(0.04, 0), Math.sin(a) * 0.1, 0.24, Math.cos(a) * 0.09 - 0.02), hairC)); }
+  if (A.hair === 'mohawk') { Hd.push(paint(at(new THREE.SphereGeometry(0.125, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.42), 0, 0.15, 0.005), hairMix(0.25))); if (!hatOn) for (let k = 0; k < 5; k++) Hd.push(paint(at(box(0.035, 0.075 - Math.abs(k - 1.5) * 0.008, 0.05), 0, 0.27 - Math.abs(k - 1.5) * 0.012, 0.09 - k * 0.05, -0.2 + k * 0.12), hairC)); }
+  if (A.hair === 'afro') Hd.push(paint(at(new THREE.IcosahedronGeometry(hatOn ? 0.135 : 0.17, 1).scale(1.05, 0.95, 1.05), 0, hatOn ? 0.16 : 0.2, -0.02), hairC, 0.03));
   if (A.hair === 'long') Hd.push(paint(at(box(0.23, 0.24, 0.07), 0, 0.04, -0.1), hairC));
   if (A.hair === 'ponytail') Hd.push(paint(at(limb(0.035, 0.022, 0.2), 0, 0.18, -0.13, -0.5), hairC));
   const capC = camo ? camo[0] : topBase;
   if (A.hat === 'cap') { Hd.push(paint(at(new THREE.SphereGeometry(0.133, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.48), 0, 0.165, 0.0), capC)); Hd.push(paint(at(box(0.17, 0.016, 0.11), 0, 0.185, 0.15), shade(capC, 0.72))); }
   if (A.hat === 'beanie') { Hd.push(paint(at(new THREE.SphereGeometry(0.135, 9, 5, 0, Math.PI * 2, 0, Math.PI * 0.55), 0, 0.155, 0), 0x3a4a5a)); Hd.push(paint(at(cyl(0.137, 0.137, 0.045, 9), 0, 0.185, 0), 0x2e3c4a)); }
+  if (A.hat === 'beret') { const bc = camo ? camo[0] : 0x6a1e22; Hd.push(paint(at(cyl(0.14, 0.13, 0.04, 10).scale(1, 1, 1.05), -0.02, 0.24, -0.005, 0, 0, 0.22), bc), paint(at(cyl(0.128, 0.128, 0.022, 10), 0, 0.205, 0), shade(bc, 0.6))); }
   if (A.hat === 'bandana') Hd.push(paint(at(cyl(0.128, 0.128, 0.045, 9), 0, 0.2, 0), 0xb8302a));
   if (A.hat === 'boonie') { const bc = camo || 0x6b6a4c; Hd.push(paint(at(cyl(0.12, 0.132, 0.1, 9), 0, 0.225, 0), bc), paint(at(cyl(0.22, 0.22, 0.012, 12), 0, 0.18, 0), bc), paint(at(cyl(0.134, 0.134, 0.02, 9), 0, 0.19, 0), shade(camo ? camo[2] : 0x6b6a4c, 0.7))); }
   if (A.hat === 'helmet') { const hc = camo || 0x4e5a3a; Hd.push(paint(at(new THREE.SphereGeometry(0.15, 10, 5, 0, Math.PI * 2, 0, Math.PI * 0.52), 0, 0.15, -0.005), hc), paint(at(cyl(0.155, 0.158, 0.03, 10), 0, 0.155, -0.005), shade(camo ? camo[2] : 0x4e5a3a, 0.8)), paint(at(box(0.05, 0.035, 0.03), 0, 0.27, 0.12), 0x2a2a28)); } // NVG mount

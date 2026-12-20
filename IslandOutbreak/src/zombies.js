@@ -78,6 +78,13 @@ export class Zombie {
     this.moveK = 0; this.breath = Math.random() * 6; this.fl = { x: 0, vx: 0, z: 0, vz: 0, h: 0, vh: 0 }; this.animAcc = 0; this.animN = 0; this.poses = 0;
     this.stagT = 0; this.stagS = 1; this.flashT = 0; this.flashHead = false; this.flashing = false; this.atkK = 0;
     this.stepSign = 1; this.fxT = Math.random(); this.shownPhase = 1; this.glowState = 0;
+    // every field the zombie ever gets, set here with the value its first use expects, so all zombies share one
+    // shape and the numbers written each frame stay in place (fields added later meant garbage every frame)
+    this.losT = 0; this.viaField = false; this.stuckT = 0; this.detourT = 0; this.detour = 0; this.pushT = 0;
+    this.ax = NaN; this.az = NaN; this.stillT = 0; this.lost = false; this.relocated = 0;
+    this.hitDone = false; this.doorSwing = null; this.spitDone = false; this.spat = false; this.thrown = false;
+    this.crawl = false; this.armLost = false; this.dstyle = null; this.dside = 1; this.impacted = false; this.slideV = 0;
+    this.released = false; this.stepT = null; this.beepT = 0; this.atkSnd = false; this.lured = false; // the last four: main.js
     if (this.T.boss) ZMAT.glow.boss.color.setHex(BOSS_GLOW[0]);
   }
   place(x, z, ground) {
@@ -99,14 +106,15 @@ export class Zombie {
       if (b < 0 && c > 0) continue;
       const disc = b * b - c; if (disc < 0) continue;
       const t = b - Math.sqrt(disc);
-      if (t > 0 && t < maxT && (!best || t < best.t)) best = { t, head, z: this };
+      if (t > 0 && t < maxT && (!best || t < best.t)) best = { t, head, z: this, cy };
     }
     return best;
   }
-  // head: a headshot (only changes how the hit looks)
-  damage(n, dir, head = false) {
+  // head: a headshot (only changes how the hit looks); cy: the height of the hit volume (low: the legs)
+  damage(n, dir, head = false, cy = -1) {
     if (!this.alive) return false;
     this.hp -= n; this.hitT = 0.12;
+    this.wound(n, head, cy);
     if (dir) this.knock.addScaledVector(dir, 2.2 * this.T.knock).setY(0);
     this.react(n, dir, head);
     if (this.hp <= 0) {
@@ -117,6 +125,24 @@ export class Zombie {
       return true;
     }
     return false;
+  }
+  // gore (looks, plus a crawler is slower): a heavy hit to the legs can leave a walker or runner crawling, a heavy hit
+  // to the body can tear an arm off, and so can a big killing blow. Never the boss or a brute.
+  wound(n, head, cy) {
+    const T = this.T; if (T.boss || T.doorDmg || this.rise > 0) return;
+    const big = n / this.maxHp;
+    if (this.hp > 0) {
+      if (cy >= 0 && cy < 0.9 && !this.crawl && (this.type === 'walker' || this.type === 'runner') && big >= 0.3 && Math.random() < 0.6) { this.crawl = true; this.chargeT = 0; }
+      else if (cy >= 0.9 && !head && big >= 0.35 && Math.random() < 0.35) this.loseArm();
+    } else if (!head && big >= 0.6 && Math.random() < 0.35) this.loseArm();
+  }
+  loseArm() {
+    if (this.armLost === 'LR') return;
+    const side = this.armLost ? (this.armLost === 'L' ? 'R' : 'L') : Math.random() < 0.5 ? 'L' : 'R';
+    this.armLost = (this.armLost || '') + side;
+    (side === 'L' ? this.rig.armL : this.rig.armR).scale.setScalar(1e-4); // the arm's bones fold to nothing at the shoulder
+    if (FX) { const p = this.part(1.41, _v), fx = Math.cos(this.face) * (side === 'L' ? 1 : -1) * 0.25 * this.size, fz = -Math.sin(this.face) * (side === 'L' ? 1 : -1) * 0.25 * this.size; p.x += fx; p.z += fz;
+      FX.burst(p, 12, FX.blood === false ? 0x6b5a3e : 0x6a1010, { speed: 3, up: 1, life: 0.6, size: 0.08, grav: 9 }); FX.burst(p, 3, 0x3a3428, { speed: 2.2, up: 2, life: 0.9, size: 0.14, grav: 12 }); }
   }
   // a hit: the body flinches away from it (springs), a big one staggers, the skin flashes
   react(n, dir, head) {
@@ -184,13 +210,13 @@ export class Zombie {
     const gd = Math.hypot(gx, gz);
     let want = 0, sx = 0, sz = 0;
     if (living && !atDoor && !hold && (!direct ? gd > 0.05 : dist > T.reach * 0.8)) {
-      want = T.speed * this.speedMul * ZOMBIE_MODS.speed;
+      want = T.speed * this.speedMul * ZOMBIE_MODS.speed * (this.crawl ? 0.42 : 1);
       sx = gx / gd; sz = gz / gd;
       if (this.detourT > 0) { const c = Math.cos(1.3 * this.detour), s = Math.sin(1.3 * this.detour), tx = sx * c - sz * s; sz = sx * s + sz * c; sx = tx; }
     }
     // brute: a charge in a straight line when the player is in the open at mid range
     if (T.boss) this.bossAI(dt, dist, clear, living, ev, () => { want = 0; }, (m) => { want *= m; });
-    if (T.charge && (!T.boss || this.phase === 3)) {
+    if (T.charge && (!T.boss || this.phase === 3) && !this.crawl) {
       this.chargeCool -= dt;
       if (this.chargeT <= 0 && this.chargeCool <= 0 && clear && dist > T.charge.min && dist < T.charge.max) { this.chargeT = T.charge.time; this.chargeCool = T.charge.cool; ev && ev.roar && ev.roar(this); }
       if (this.chargeT > 0) { this.chargeT -= dt; if (want > 0) want *= T.charge.speed; }
@@ -221,8 +247,8 @@ export class Zombie {
       }
     }
     // keep a little space from other zombies
-    for (const o of others) {
-      if (o === this || !o.alive) continue;
+    for (let i = 0; i < others.length; i++) { // indexed: this runs n² times a frame
+      const o = others[i]; if (o === this || !o.alive) continue;
       const ox = this.pos.x - o.pos.x, oz = this.pos.z - o.pos.z, d2 = ox * ox + oz * oz, r = T.radius + o.T.radius;
       if (d2 < r * r && d2 > 1e-6) { const d = Math.sqrt(d2), push = (r - d) / r; sx += (ox / d) * push * 1.5; sz += (oz / d) * push * 1.5; }
     }
@@ -416,6 +442,16 @@ export class Zombie {
     R.head.rotation.set(-0.15 + Math.sin(this.walkT * 0.31) * 0.08 - sa * 0.6 + lookUp + F.h + 0.04 * br * still, Math.sin(this.walkT * 0.23) * 0.2 + this.twitch * 0.5, R.tilt + this.twitch);
     const close = living && dist < 6;
     R.jaw.rotation.x = this.spitAnim > 0 ? 0.75 : charging ? 0.75 : strike > 0.2 ? 0.7 : 0.25 + Math.abs(Math.sin(time * (close ? 9 : 2.5) + this.id)) * (close ? 0.35 : 0.15);
+    // a crawler drags itself along on its arms, the legs trailing, looking up at you
+    if (this.crawl) {
+      const cw = this.walkT * 0.9;
+      R.body.position.set(0, 0.02, -0.5); R.body.rotation.set(1.25, 0, Math.sin(cw) * 0.06);
+      R.spine.rotation.x = 0.1 + 0.25 * strike;
+      R.legL.rotation.set(0.04 + Math.sin(cw) * 0.06, 0, 0.12); R.legR.rotation.set(0.08 - Math.sin(cw) * 0.06, 0, -0.1); R.kneeL.rotation.x = 0.12; R.kneeR.rotation.x = 0.2;
+      R.armL.rotation.set(-2.35 + Math.sin(cw) * 0.55 * m - 0.4 * strike, 0, -0.25); R.armR.rotation.set(-2.35 - Math.sin(cw) * 0.55 * m - 0.4 * strike, 0, 0.25);
+      R.elbowL.rotation.x = -0.25 - Math.max(0, Math.cos(cw)) * 0.7 * m; R.elbowR.rotation.x = -0.25 - Math.max(0, -Math.cos(cw)) * 0.7 * m;
+      R.head.rotation.x = -1.0 + F.h;
+    }
     this.hitT = Math.max(0, this.hitT - dt);
     this.updateFlash(dt);
   }
@@ -482,6 +518,7 @@ export class Zombie {
   // world point at height cy (rig units) on the body's centre line; above the hip it follows the hunch
   part(cy, out) {
     const s = this.size, lean = this.rig.spine.rotation.x, fx = Math.sin(this.face), fz = Math.cos(this.face);
+    if (this.crawl && this.alive) { const [f, u] = cy > 1.5 ? [0.97, 0.42] : cy >= 0.9 ? [0.62, 0.34] : [0, 0.15]; return out.set(this.pos.x + fx * f * s, this.pos.y + u * s, this.pos.z + fz * f * s); } // lying low
     let fwd = 0, up = cy;
     if (cy > SPINE_Y) { fwd = Math.sin(lean) * (cy - SPINE_Y); up = SPINE_Y + Math.cos(lean) * (cy - SPINE_Y); }
     return out.set(this.pos.x + fx * fwd * s, this.pos.y + this.rig.body.position.y + up * s, this.pos.z + fz * fwd * s);

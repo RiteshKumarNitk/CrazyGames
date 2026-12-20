@@ -151,6 +151,10 @@ kbd{font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:
 body.touch .touchNote{display:block}
 .dragHint{position:fixed;right:max(3vw,env(safe-area-inset-right));bottom:3vh;color:var(--dim);font-size:.82em;display:flex;align-items:center;gap:.5em}
 .dragHint::before{content:"";width:2.4em;height:1px;background:var(--edge2)}
+.emotes{position:fixed;right:max(3vw,env(safe-area-inset-right));bottom:calc(3vh + 2.2em);display:flex;gap:.4em}
+.emotes button{font:600 .78em var(--display);letter-spacing:.04em;color:var(--bone);background:#15181aa8;border:1px solid var(--edge2);border-radius:999px;padding:.4em .9em;cursor:pointer}
+.emotes button:hover,.emotes button:focus-visible{border-color:var(--orange);color:var(--orange-hi)}
+#title.sheet .emotes,.emotes.hidden{visibility:hidden}
 
 /* ---------------------------------------------------------------- panels (docked on the left, or a wide sheet) */
 .panel{--c:16px;display:flex;flex-direction:column;gap:1.4vh;min-height:0;max-height:100%;padding:2vh 1.4em 1.8vh;
@@ -554,7 +558,7 @@ body.touch.playing #touchUI.on{display:block}
 .tBtn[data-t=melee]{right:calc(var(--R0) + 166 * var(--u));bottom:calc(var(--B0) + 136 * var(--u))}
 .tBtn[data-t=roll]{right:calc(var(--R0) + 86 * var(--u));bottom:calc(var(--B0) + 160 * var(--u))}
 .tBtn[data-t=build],.tBtn[data-t=flare]{right:calc(var(--R0) + 298 * var(--u));bottom:calc(var(--B0) + 74 * var(--u));background:#5a4a2ad0}
-.tBtn[data-t=flare]{background:#6a2a22d0}
+.tBtn[data-t=flare]{bottom:calc(var(--B0) + 206 * var(--u));background:#6a2a22d0}
 .tBtn[data-t=light]{right:calc(var(--R0) + 298 * var(--u));bottom:calc(var(--B0) + 140 * var(--u));background:#2a3a4ad0}
 .tBtn.top{width:44px;height:44px;left:50%;top:calc(max(var(--st),6px) + 6px);margin-left:-22px;border-radius:10px}
 .tBtn.top span{display:none}
@@ -681,11 +685,12 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
     <section id="panelHow" class="panel hidden">
       <div class="pHead"><button class="back" id="howBack" aria-label="Back"></button><h2>How to play</h2></div>
       <div class="how">
-        <div class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim</span><span><b>Click</b>Shoot</span><span><b>Right-click</b>Zoom</span><span><b>R</b>Reload</span><span><b>Shift</b>Sprint</span><span><b>Space</b>Jump</span><span><b>M</b>Map</span><span><b>E</b>Door</span><span><b>L</b>Lock</span><span><b>1 / 2 / Q</b>Switch gun</span><span><b>G</b>Grenade</span><span><b>Esc</b>Pause</span></div>
+        <div class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim</span><span><b>Click</b>Shoot</span><span><b>Right-click</b>Zoom</span><span><b>R</b>Reload</span><span><b>Shift</b>Sprint</span><span><b>Space</b>Jump</span><span><b>M</b>Map</span><span><b>E</b>Door</span><span><b>L</b>Lock</span><span><b>1 / 2 / Q</b>Switch gun</span><span><b>G</b>Grenade</span><span><b>V</b>Knife</span><span><b>C</b>Dodge roll</span><span><b>B</b>Barricade</span><span><b>X</b>Flare</span><span><b>F</b>Flashlight</span><span><b>Esc</b>Pause</span></div>
         <p>Zombies come in <b>waves</b>. Clear a wave for bonus coins. Every kill pays too, and headshots pay more.</p>
         <p>Cabins around the island are <b>safehouses</b>. Walk in, press <b>E</b> to shut the door and <b>L</b> to lock it. Zombies push unlocked doors open and bash locked ones until they break. Hold <b>E</b> at a broken door to repair it.</p>
         <p><b>Armor</b> is the extra health from Tough Skin upgrades and Vitality cards. It sits on top of your health and goes first when you are hit.</p>
         <p>After every wave a <b>supply drop</b> parachutes in. Follow the beam for a free gun and grenades. Zombies drop ammo, medkits and grenades.</p>
+        <p>Between waves, <b>B</b> puts up a <b>barricade</b> (25 coins, up to 3). Zombies walk round it or tear it down. <b>V</b> slashes with the knife and knocks them back; <b>C</b> rolls out of harm's way. Night waves bring a <b>flare</b>: throw it with <b>X</b> to draw the dead away for 12 s. Some waves hide a <b>bonus</b>: open a supply cache or guard a radio for extra coins.</p>
         <p>Every 10th wave a <b>boss</b> rises. Aim for its head, and jump or run when it raises its arms.</p>
         <p><b>Missions</b> pay coins and come back harder. <b>Camp</b> upgrades build a turret, a med station and more at your first cabin. <b>Endless Nights</b> unlocks at wave 6, and the <b>Daily</b> challenge changes every day.</p>
       </div>
@@ -693,6 +698,7 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
   </div>
   <div class="sheetBack hidden" id="sheetBack"></div><section id="panelArmory" class="panel sheet hidden"></section>
   <div class="dragHint">Drag to turn the camera</div>
+  <div class="emotes" id="emotes" aria-label="Emotes"><button data-emote="wave">Wave</button><button data-emote="salute">Salute</button><button data-emote="cheer">Cheer</button></div>
 </div>
 
 <div class="overlay hidden" id="pause">

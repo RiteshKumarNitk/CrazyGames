@@ -49,6 +49,9 @@ export function gunMaterials() {
   };
   return MAT;
 }
+// gun skins: the colour of the metal and the polymer (one set of materials, so every gun, first and third person, follows)
+const SKIN = { standard: [0x3a3e44, 0x24272a, 0.75], tan: [0x6e6450, 0x9c8a66, 0.6], woodland: [0x3e4632, 0x4b5634, 0.6], gold: [0xc9a24e, 0x2a2622, 1] };
+export function setGunSkin(id) { const M = gunMaterials(), k = SKIN[id] || SKIN.standard; M.metal.color.setHex(k[0]); M.poly.color.setHex(k[1]); M.metal.metalness = k[2]; M.metal.roughness = id === 'gold' ? 0.3 : 0.5; return SKIN[id] ? id : 'standard'; }
 // metal needs something to reflect: a soft room, prefiltered once; only gun materials use it
 export function setGunEnvironment(renderer) {
   if (!renderer || ENV) return;

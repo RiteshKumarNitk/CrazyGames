@@ -37,7 +37,21 @@ export const OUTFITS = [
   { id: 'facePaint', slot: 'face', value: 'paint', name: 'Face paint', price: 100 },
   { id: 'shemagh', slot: 'extra', value: 'shemagh', name: 'Shemagh', price: 180 },
   { id: 'goggles', slot: 'extra', value: 'goggles', name: 'Goggles', price: 150 },
+  // earned, not bought: they unlock after this many missions are completed
+  { id: 'mohawk', slot: 'hair', value: 'mohawk', name: 'Mohawk', price: 0, missions: 3 },
+  { id: 'beret', slot: 'hat', value: 'beret', name: 'Beret', price: 0, missions: 8 },
 ];
+// how many missions have been completed in all (every level of every mission)
+export const missionsCompleted = (save) => Object.values(save.mLevel || {}).reduce((a, n) => a + (Number.isFinite(n) ? n : 0), 0);
+// hands out the outfits earned by missions; returns the ones that just unlocked
+export function syncUnlocks(save) {
+  const n = missionsCompleted(save), got = [];
+  for (const o of OUTFITS) if (o.missions && n >= o.missions && !save.owned.includes(o.id)) { save.owned.push(o.id); got.push(o); }
+  return got;
+}
+// gun skins: earned by the best wave reached; Standard is the look the guns always had
+export const GUN_SKINS = [{ id: 'standard', name: 'Standard', wave: 0 }, { id: 'tan', name: 'Desert tan', wave: 5 }, { id: 'woodland', name: 'Woodland', wave: 10 }, { id: 'gold', name: 'Gold', wave: 20 }];
+export const skinUnlocked = (save, id) => { const k = GUN_SKINS.find((s) => s.id === id); return !!k && (save.best || 0) >= k.wave; };
 // guns unlock for good; one of them is carried as the primary next to the pistol
 export const GUN_UNLOCKS = [
   { id: 'shotgun', name: 'Shotgun', desc: '9 pellets. Brutal up close, weak far away.', price: 300 },
@@ -67,6 +81,7 @@ export function buyUpgrade(save, id) {
 export function buyOutfit(save, id) {
   const o = OUTFITS.find((x) => x.id === id); if (!o) return { ok: false, reason: 'unknown' };
   if (save.owned.includes(id)) return { ok: false, reason: 'owned' };
+  if (o.missions) return { ok: false, reason: 'locked' }; // earned by missions only
   if (save.coins < o.price) return { ok: false, reason: 'coins' };
   save.coins -= o.price; save.owned.push(id); return { ok: true };
 }

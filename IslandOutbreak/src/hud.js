@@ -62,7 +62,7 @@ export class Hud {
   grenades(n, max) { if (this.v.nades === n) return; this.v.nades = n; this.html('nades', `${Array.from({ length: max }, (_, i) => ICON.grenade.replace('<svg', `<svg class="${i < n ? 'on' : ''}"`)).join('')}<kbd>G</kbd>`); }
   drop(crate, angle, dist) {
     this.cls('dropT', 'hidden', !crate);
-    if (crate) { const a = Math.round(angle * 50) / 50; if (this.v.dropA !== a) { this.v.dropA = a; this.el.dropArrow.style.transform = `rotate(${-a}rad)`; } this.text('dropD', `Supply drop ${Math.round(dist)} m`); }
+    if (crate) { const a = Math.round(angle * 50) / 50; if (this.v.dropA !== a) { this.v.dropA = a; this.el.dropArrow.style.transform = `rotate(${-a}rad)`; } this.text('dropD', `${crate.label || 'Supply drop'} ${Math.round(dist)} m`); }
   }
   boss(z) {
     this.cls('bossBar', 'hidden', !z);

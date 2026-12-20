@@ -17,7 +17,7 @@ const _c = new THREE.Color(), _d = new THREE.Color(), _grey = new THREE.Color();
 export class DayNight {
   constructor({ scene, sun, hemi, sky, renderer, camera, far }) {
     Object.assign(this, { scene, sun, hemi, sky, renderer, camera });
-    this.dayFar = far; this.k = 0; this.target = 0;
+    this.dayFar = far; this.k = 0; this.target = 0; this.torchK = 1;
     this.sunOff = DAY.off.clone(); // where the sun (or moon) light comes from, relative to the player
     this.e = 0; this.sunUp = 1; // eased k, and how much direct sunlight there is (0 at night)
     // weather inputs (written by the weather system): fog distance factor, fog tint, light factors, overcast, flash
@@ -110,7 +110,7 @@ export class DayNight {
     const clear = 1 - oc;
     this.moon.material.opacity = Math.max(0, e * 1.4 - 0.4) * (0.25 + 0.75 * clear); this.moon.visible = e > 0.3;
     this.stars.material.opacity = Math.max(0, e * 1.3 - 0.3) * clear; this.stars.visible = e > 0.25 && clear > 0.05;
-    this.torch.intensity = e > 0.35 ? 55 * Math.min(1, (e - 0.35) * 3) : 0;
+    this.torch.intensity = (e > 0.35 ? 55 * Math.min(1, (e - 0.35) * 3) : 0) * this.torchK; // torchK: switched off or the battery (the game sets it)
   }
   // fog distances for the current light and weather (the game sets them every frame)
   fog() {

@@ -20,7 +20,7 @@ const BRUISE = new THREE.Color(0x5e5868), ROT = new THREE.Color(0x4e5a3a), WOUND
 const BLOOD = new THREE.Color(0x5c1414), ACID = new THREE.Color(0x7aa82a);
 const BONE = 0xbcae8c, CAVITY = 0x2a1715, NAIL = 0x3a3428, HAIR = [0x2a2420, 0x3e362c, 0x5a5448];
 const CHITIN = 0x3a3442, PLATE = 0x4a4a46, STRIPE = 0xd8d8d0;
-export const VARIANTS = 8;
+export const VARIANTS = 12; // looks per type; walkers 8-9 wear hazmat suits, 10-11 army fatigues
 export const SPINE_Y = 0.95; // hip height where the upper body bends
 export const LEG = { hip: 0.93, thigh: 0.44, shin: 0.49 }; // rig units: the knee sits 0.44 below the hip
 export const ARM = { upper: 0.3 };
@@ -100,8 +100,9 @@ function buildVariant(v, kind = 'walker') {
   const r = rng(1000 + v * 7919 + KINDS.indexOf(kind) * 104729);
   const P = painters(r, v, kind);
   const boss = kind === 'boss', brute = kind === 'brute', heavy = brute || boss, bloat = kind === 'bloater', spit = kind === 'spitter', run = kind === 'runner';
-  const shirt = run ? HOODIE[Math.floor(r() * HOODIE.length)] : spit ? 0x9aaea6 : brute ? [0x4a4232, 0x3e4434, 0x4e3a2c][v % 3] : SHIRT[Math.floor(r() * SHIRT.length)];
-  const pants = run ? [0x2a2c30, 0x34363e][v % 2] : spit ? 0x8a9e98 : PANTS[Math.floor(r() * PANTS.length)];
+  let shirt = run ? HOODIE[Math.floor(r() * HOODIE.length)] : spit ? 0x9aaea6 : brute ? [0x4a4232, 0x3e4434, 0x4e3a2c][v % 3] : SHIRT[Math.floor(r() * SHIRT.length)];
+  let pants = run ? [0x2a2c30, 0x34363e][v % 2] : spit ? 0x8a9e98 : PANTS[Math.floor(r() * PANTS.length)];
+  if (kind === 'walker' && v >= 8) { const army = v >= 10; shirt = army ? [0x4e5634, 0x5a5a3e][v % 2] : [0xc8b43a, 0xd0c8b8][v % 2]; pants = army ? 0x434d2f : shirt; } // the clean-up crews and the soldiers sent in
   const ribs = v % 2 === 0 && kind === 'walker', bareArm = v % 3 === 0 ? 'L' : v % 3 === 1 ? 'R' : '', tornLeg = r() < 0.6 ? (r() < 0.5 ? 'L' : 'R') : '', bareFoot = r() < 0.5 ? 'L' : 'R';
   const J = { jitter: 0.012, rand: r };
   const skin = (g, wounds = true) => shape(g, { ...J, color: P.skinFn(wounds) });
