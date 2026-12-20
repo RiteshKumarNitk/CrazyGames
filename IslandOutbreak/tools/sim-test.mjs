@@ -12,6 +12,8 @@ import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
 import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
 import { Pickups, Grenades, FUSE } from '../src/pickups.js';
 import { buildGun } from '../src/characters.js';
+import { buildGunModel, GUN_IDS } from '../src/gunModels.js';
+import { GunAnimator, ViewModel } from '../src/viewmodel.js';
 import { rulesFor, dailyMods, nightAt, initDaily, finishDaily, DAILY_GOAL, DAILY_REWARD, DAILY_MODS } from '../src/modes.js';
 import { initMissions, track as trackMission, MISSIONS } from '../src/missions.js';
 import { Camp, initCamp, buyCamp, campCost } from '../src/camp.js';
@@ -19,6 +21,15 @@ import { Effects } from '../src/effects.js';
 import { Houses } from '../src/houses.js';
 import { AVATAR, DEFAULT_AVATAR, cleanAvatar, randomAvatar, buildSurvivorRig, disposeRig } from '../src/survivorModel.js';
 import { initShop, buyUpgrade, buyOutfit, buyGun, equipGun, mods, owns, UPGRADES, OUTFITS, upgradeCost, GUN_UNLOCKS } from '../src/shop.js';
+import { gunStats, WEAPON_ORDER, WEAPON_INFO } from '../src/armory.js';
+import { levelOf, profileXp, levelNeed } from '../src/profile.js';
+import { GFX, resolveGfx } from '../src/env/quality.js';
+import { pickWeather, WEATHER } from '../src/env/weather.js';
+import { flickerAt } from '../src/env/lights.js';
+import * as KIT from '../src/env/kit.js';
+import { buildProps } from '../src/env/props.js';
+import { DayNight } from '../src/daynight.js';
+import { rng } from '../src/island/util.js';
 
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };
@@ -285,6 +296,32 @@ check(g2.G.rate < 0.2 && g2.G.head === 2.5, `cards change the gun (rate ${g2.G.r
 
 // ---------------------------------------------------------------- guns (Milestone 3)
 check(Object.keys(GUNS).every((id) => { const g = buildGun(id); return g.userData.muzzle; }), 'every gun has a model with a muzzle');
+// detailed models: cached geometry, moving parts, and animations that only read the weapon
+check(Object.keys(GUNS).every((id) => GUN_IDS.includes(id)), 'every gun id has a detailed model');
+{
+  const a = buildGunModel('smg'), b = buildGunModel('smg'); let same = true;
+  a.root.traverse((o) => { if (o.isMesh && !b.root.children.concat(...b.root.children.map((c) => c.children)).some((m) => m.geometry === o.geometry)) same = false; });
+  check(same, 'a second model of a gun reuses the cached geometry');
+  const need = { pistol: ['slide', 'mag'], shotgun: ['pump', 'shell'], smg: ['mag', 'bolt'], rifle: ['mag', 'bolt'] };
+  check(Object.entries(need).every(([id, parts]) => { const M = buildGunModel(id); return parts.every((k) => M.parts[k]) && M.anchors.muzzle && M.anchors.eject && M.anchors.sight && M.anchors.support; }), 'every gun has its moving parts and anchors (slide, pump, mag, bolt, sights)');
+}
+{
+  let ok = true, ejected = 0;
+  for (const id of Object.keys(GUNS)) {
+    const w = new Weapon(id), before = JSON.stringify(w.G), A = new GunAnimator(buildGunModel(id)); A.onEject = () => ejected++;
+    A.fire(w.ammo); for (let i = 0; i < 30; i++) A.update(1 / 60, w);
+    w.ammo = 0; w.startReload(null); let moved = false;
+    while (w.reloading) { w.update(1 / 60); A.update(1 / 60, w); const m = A.M.parts.mag || A.M.parts.pump; if (m && m.position.distanceTo(A.rest.mag || A.rest.pump) > 0.01) moved = true; }
+    A.update(0.5, w);
+    const back = ['slide', 'pump', 'mag', 'bolt'].every((k) => !A.M.parts[k] || A.M.parts[k].position.distanceTo(A.rest[k]) < 1e-6);
+    if (!moved || !back || JSON.stringify(w.G) !== before || w.ammo !== w.G.mag) ok = false;
+  }
+  check(ok && ejected === 4, `fire and reload animations play and settle back, the gun's numbers untouched (${ejected} casings)`);
+  const vm = new ViewModel(); vm.setGun('pistol', true); const w = new Weapon('pistol');
+  for (const id of ['pistol', 'shotgun', 'smg', 'rifle']) { vm.setGun(id); for (let i = 0; i < 40; i++) vm.update(1 / 60, { w, aiming: false, speed: 5, onGround: true, walkT: i * 0.1 }); }
+  vm.update(1 / 60, { w, aiming: true, speed: 0, onGround: true }); for (let i = 0; i < 60; i++) vm.update(1 / 60, { w, aiming: true, speed: 0, onGround: true });
+  check(vm.cur.id === 'rifle' && vm.scoped, 'first-person view switches through every gun and the rifle aims through its scope');
+}
 const lineUp = (dists) => { const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0); p.placeCamera(cam); cam.updateMatrixWorld();
   const f = cam.getWorldDirection(new THREE.Vector3()); const zs = dists.map((d) => { const z = new Zombie('walker', scene); z.place(cam.position.x + f.x * d, cam.position.z + f.z * d, ground); z.rise = 0; return z; });
   aimAt(p, cam, zs[0].center(new THREE.Vector3())); p.placeCamera(cam); cam.updateMatrixWorld(); return { p, zs, done: () => zs.forEach((z) => z.dispose()) }; };
@@ -398,6 +435,65 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   check(!near.alive && far.alive && kills === 1, 'the camp turret shoots zombies in range only');
   cp.refresh({ turret: 0 }); check(!cp.turret && cp.group.children.length === 0, 'camp pieces go when their level is 0');
   near.dispose(); far.dispose(); }
+
+// armory stats and the player's level (main page only; nothing new is saved)
+{ check(WEAPON_ORDER.every((id) => GUNS[id] && WEAPON_INFO[id]) && WEAPON_ORDER.length === Object.keys(GUNS).length, 'every gun has armory info');
+  const all = WEAPON_ORDER.map((id) => gunStats(id));
+  check(all.every((st) => st.length === 5 && st.every((x) => x.k > 0 && x.k <= 1)), 'armory stat bars stay between 0 and 1');
+  const k = (id, stat) => gunStats(id).find((x) => x.id === stat).k;
+  check(k('smg', 'rate') > k('pistol', 'rate') && k('rifle', 'acc') > k('shotgun', 'acc') && k('shotgun', 'dmg') > k('smg', 'dmg'), 'armory bars rank the guns sensibly');
+  const up = gunStats('pistol', mods({ upg: { dmg: 2, mag: 1, reload: 1 } })), base = gunStats('pistol');
+  check(up[0].k > base[0].k && up[3].k > base[3].k && up[4].text === '14', `shop upgrades show in the armory stats (mag ${up[4].text})`);
+  check(levelOf(0).level === 1 && levelOf(levelNeed(1)).level === 2 && levelOf(levelNeed(1) - 1).xp === levelNeed(1) - 1, 'levels start at 1 and step up');
+  check(profileXp({ kills: 30, mLevel: { kill: 2, head: 1 } }) === 30 * 10 + 3 * 150 && profileXp({}) === 0, 'xp comes from kills and finished missions');
+  check(levelOf(1e9).level === 99 && levelOf(-5).level === 1 && levelOf(1e9).rank === 'Colonel', 'levels are capped and never negative'); }
+
+// ---------------------------------------------------------------- island environment (scenery only)
+{ check(resolveGfx('auto', 'desktop') === GFX.medium && resolveGfx('auto', 'mobile') === GFX.low && resolveGfx('high', 'mobile') === GFX.high && resolveGfx('high', 'desktop', true) === GFX.low, 'graphics: auto picks Medium on desktop, Low on phones; ?lowq forces Low');
+  check(GFX.low.lights === 0 && !GFX.low.shadows && GFX.medium.lights < GFX.high.lights && GFX.low.rain < GFX.medium.rain && GFX.medium.rain < GFX.high.rain, 'graphics presets step up from Low to High');
+  const r = rng(5), seen = {};
+  let ok = true;
+  for (let w = 1; w <= 40; w++) for (let k = 0; k < 30; k++) {
+    const night = k % 2 === 1, boss = w % 10 === 0, name = pickWeather(w, { night, boss }, r);
+    seen[name] = (seen[name] || 0) + 1;
+    if (!WEATHER[name] || (w === 1 && name !== 'clear') || (boss && w > 1 && name !== 'storm') || (night && name === 'dust') || (w < 4 && !boss && name === 'storm')) ok = false;
+  }
+  check(ok && Object.keys(seen).length >= 5, `weather: wave 1 clear, boss waves storm, no storms before wave 4 (${Object.entries(seen).map(([k, v]) => `${k} ${v}`).join(', ')})`);
+  let fl = true;
+  for (const type of ['lamp', 'flicker', 'dying', 'flood', 'lantern', 'red', 'fire']) for (let t = 0; t < 60; t += 0.037) { const v = flickerAt(type, t, 0.37); if (!(v >= 0 && v <= 1.01)) fl = false; }
+  check(fl, 'lamp, beacon and fire flicker stay between 0 and 1');
+  // every prop builder makes finite geometry
+  KIT.setKitRandom(rng(9));
+  let geoOk = true, nGeo = 0;
+  for (const fn of ['car', 'truck', 'jeep', 'crate', 'crateStack', 'barrel', 'booth', 'floodlight', 'streetlight', 'tent', 'campfire', 'campKit', 'cabin', 'woodpile', 'debris', 'bushDry', 'overgrowth', 'hedgehog', 'woodBarricade', 'tireStack', 'barbedWire']) {
+    const G = [], E = [], S = []; (fn === 'cabin' ? KIT.cabin(G, E, S) : KIT[fn](G, E));
+    nGeo += G.length;
+    for (const g of G) { const a = g.attributes.position.array; for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) geoOk = false; if (!g.attributes.color) geoOk = false; }
+  }
+  check(geoOk && nGeo > 150, `prop kit builds clean geometry (${nGeo} pieces)`);
+  // day/night: weather fog never closes in past 75 m, and clear weather keeps the old fog distances
+  const mockR = { setClearColor() {}, toneMappingExposure: 1 }, dnScene = new THREE.Scene(); dnScene.fog = new THREE.Fog(0xffffff, 45, 300);
+  const dn = new DayNight({ scene: dnScene, sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), sky: {}, renderer: mockR, camera: new THREE.PerspectiveCamera() , far: 420 });
+  dn.set(false, true); const [n0, f0] = dn.fog(); dn.set(true, true); const [n1, f1] = dn.fog();
+  dn.wx.fog = 0.2; const [, f2] = dn.fog(); dn.set(false, true); const [, f3] = dn.fog();
+  check(n0 === 45 && f0 === 300 && n1 === 12 && f1 === 95, `clear weather keeps day/night fog at 45-300 m and 12-95 m (${n0}-${f0}, ${n1}-${f1})`);
+  check(f2 >= 75 && f3 >= 75, `thick weather fog stays at 75 m or more (night ${f2.toFixed(0)} m, day ${f3.toFixed(0)} m)`);
+  dn.wx.fog = 1; dn.hold(0.5); const dusk = dn.sun.color.clone(); dn.hold(0); const day = dn.sun.color.clone();
+  check(dusk.r > dusk.b * 1.4 && day.b > dusk.b, 'sunset light is warm, day light is whiter');
+  // props: placed off the safehouses, their doors and the water; nothing added to collisions
+  const stub = () => new Proxy(function () {}, { get: (t, k) => (k === 'canvas' ? {} : stub()), apply: () => stub() });
+  globalThis.document = globalThis.document || { createElement: () => ({ width: 0, height: 0, getContext: () => stub() }) };
+  const before = { walk: ground.walkable(CAMP.x, CAMP.z), h: ground.height(H.cx + 9, H.cz + 9), houses: houses.list.length };
+  const P = buildProps({ track, ground, houses, gfx: GFX.medium, scene: new THREE.Scene(), stationS: track.sOf(0, 160) });
+  let clear = true, wet = 0, door = 0;
+  for (const t of P.taken) {
+    if (houses.houseOf(t.x, t.z)) clear = false;
+    if (ground.depth(t.x, t.z) > 0.01) wet++;
+    for (const h of houses.list) { const d = h.doorPoint('out', 1.2); if (Math.hypot(d.x - t.x, d.z - t.z) < 1.5 + t.r * 0.5) door++; }
+  }
+  check(clear && wet === 0 && door === 0 && P.taken.length > 100, `${P.taken.length} props placed, none in a safehouse, its doorway or water (${P.stats.checkpoints} checkpoints, ${P.emitters.length} lights)`);
+  check(P.emitters.every((e) => Number.isFinite(e.x + e.y + e.z)) && P.spots.length >= 8, `story spots placed (${P.spots.length})`);
+  check(ground.walkable(CAMP.x, CAMP.z) === before.walk && ground.height(H.cx + 9, H.cz + 9) === before.h && houses.list.length === before.houses, 'props leave walkable ground, heights and safehouses unchanged'); }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');
 process.exit(fails ? 1 : 0);

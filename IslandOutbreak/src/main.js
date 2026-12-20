@@ -8,7 +8,7 @@ import { buildTerrain, buildWater, buildProps, buildVegetation, buildSky, buildL
 import { Platform } from './sdk.js';
 import { Ground, aimAt } from './ground.js';
 import { Player } from './player.js';
-import { Zombie, findSpawn, Acid, TYPES, ZOMBIE_MODS } from './zombies.js';
+import { Zombie, findSpawn, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx } from './zombies.js';
 import { buildZombieRig, KINDS } from './zombieModel.js';
 import { waveSpec } from './waves.js';
 import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD } from './modes.js';
@@ -24,7 +24,14 @@ import { Sfx } from './sfx.js';
 import { Houses } from './houses.js';
 import { cleanAvatar } from './survivorModel.js';
 import { initShop, mods, owns, killCoins, waveBonus } from './shop.js';
-import { AvatarEditor, ShopPanel, CampPanel } from './menu.js';
+import { HomeMenu, AvatarEditor, ArmoryPanel, LoadoutPanel, UpgradesPanel, CampPanel, MissionsPanel, DailyPanel, SettingsPanel, missionRows, MODE_NAMES } from './menu.js';
+import { Hud } from './hud.js';
+import { ICON } from './icons.js';
+import { ViewModel } from './viewmodel.js';
+import { setGunEnvironment, setGunLight } from './gunModels.js';
+import { resolveGfx, GFX } from './env/quality.js';
+import { Environment } from './env/index.js';
+import { WEATHER } from './env/weather.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -34,17 +41,22 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 let renderer, scene, camera, sun, hemi, skyInfo, waterInfo, landmarks, track, ground, houses;
 let vegMeshes = [], groundTiles = [], cullT = 0;
-let player, arsenal, fx, map, sfx, avatarEd, shopPanel, campPanel, acid, dayNight, pickups, nades, camp;
+let player, arsenal, fx, map, sfx, acid, dayNight, pickups, nades, camp, hud, home$, vm, corpses;
+let env, gfx, STATION_S = 0; // the island environment (props, lights, weather), the graphics preset, the old ride station
+const look = { dx: 0, dy: 0 }; // mouse movement since the last frame (the first-person gun sways with it)
+let scopedOn = false, adsOn = false;
+let panels = {}; // the main page panels by id
 let stats = newRunStats(), offer = [];
 let state = 'loading', panel = 'home', time = 0, last = 0;
-let zombies = [];
-const run = { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 0, cardT: 0, kills: 0, shots: 0, hits: 0, coins: 0, speedBase: 1, burnT: 0, grenades: 1, rules: rulesFor('classic'), done: [] };
+let zombies = [], menuZ = [];
+const run = { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 0, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, speedBase: 1, burnT: 0, grenades: 1, rules: rulesFor('classic'), done: [] };
 let save = {};
 let shake = 0, groanCool = 0, hitmarkT = 0, aiming = false, fireHeld = false, fireQueued = false, toastT = 0;
 const keys = {};
 const BASE_FOV = 62, MAX_NADES = 5;
 const home = { x: CAMP.x, z: CAMP.z, yaw: 0 }; // where runs start and where the avatar stands on the main page
-const menuCam = { spin: 0, drag: null };
+const MENU_ANGLE = 0.95; // the main page looks past the avatar into the clearing beside the cabin
+const menuCam = { spin: 0, drag: null, base: MENU_ANGLE };
 
 // ------------------------------------------------------------------ boot
 async function boot() {
@@ -62,12 +74,15 @@ async function boot() {
   if (DEBUG && params.has('best')) save.best = +params.get('best');
   save.avatar = cleanAvatar(save.avatar);
   for (const k of Object.keys(save.avatar)) if (!owns(save, k, save.avatar[k])) save.avatar[k] = cleanAvatar({})[k]; // never wear what was not bought
-  const low = Platform.device !== 'desktop' || params.has('lowq');
-  if (low) { QUALITY.trees = 0.5; QUALITY.shadows = false; QUALITY.far = 300; } else { QUALITY.trees = 0.8; }
+  initSettings(save);
+  // graphics: Low / Medium / High (auto = Medium on desktop, Low on phones and tablets)
+  gfx = resolveGfx(DEBUG && GFX[params.get('gfx')] ? params.get('gfx') : save.gfx, Platform.device, params.has('lowq'));
+  const low = gfx.level === 'low';
+  Object.assign(QUALITY, { trees: gfx.trees, shadows: gfx.shadows, far: gfx.far });
   document.body.classList.toggle('touch', Platform.device !== 'desktop');
 
-  renderer = new THREE.WebGLRenderer({ antialias: !low, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1.25 : 1.5));
+  renderer = new THREE.WebGLRenderer({ antialias: gfx.aa, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx.pixel));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = QUALITY.shadows; renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -80,7 +95,7 @@ async function boot() {
     () => { skyInfo = buildSky(scene, {}); },
     () => { const g = buildTerrain(track, {}); groundTiles = g.children; scene.add(g); },
     () => { ground = new Ground(track); houses = new Houses(); houses.plan(ground, track); ground.setHouses(houses); houses.build(scene, ground); },
-    () => { waterInfo = buildWater(track, scene); buildProps(track, scene, track.sOf(0, 160)); landmarks = buildLandmarks(track, scene); },
+    () => { waterInfo = buildWater(track, scene); buildProps(track, scene, STATION_S = track.sOf(0, 160)); landmarks = buildLandmarks(track, scene); },
     () => { vegMeshes = buildVegetation(track, scene, { block: (x, z) => houses.blocks(x, z) }); },
     () => { map = new MiniMap(ground, $('mini'), $('mapFull'), houses); },
   ];
@@ -88,21 +103,57 @@ async function boot() {
   // runs start at the door of the first house, facing out
   const H0 = houses.list[0];
   if (H0) { const p = H0.doorPoint('out', 2.4), c = H0.doorCenter(); home.x = p.x; home.z = p.z; home.yaw = Math.atan2(p.x - c.x, p.z - c.z); }
-  fx = new Effects(scene);
+  fx = new Effects(scene); fx.blood = save.blood; setZombieFx(fx);
+  corpses = new Corpses(gfx.corpses); // how many fallen bodies lie around at once
   acid = new Acid(scene);
   dayNight = new DayNight({ scene, sun, hemi, sky: skyInfo, renderer, camera, far: QUALITY.far });
+  // the abandoned island: props, lamps and fires, weather, wind, sun shafts (scenery only, see src/env/)
+  env = new Environment({ scene, track, ground, houses, gfx, sun, dayNight, water: waterInfo.mats, stationS: STATION_S, vegMeshes });
+  vegMeshes.push(...env.vegMeshes);
+  env.weather.setEnabled(save.weather);
+  console.log('[env]', JSON.stringify(env.stats));
   player = new Player(scene, ground, houses, save.avatar);
+  setGunEnvironment(renderer);
+  vm = new ViewModel();
+  fx.ground = ground;
+  vm.onEject = (kind, anchor) => { // first person: the casing appears where the port is on screen
+    camera.updateMatrixWorld();
+    const p = vm.toWorld(anchor, camera, new THREE.Vector3(), 0.55), m = camera.matrixWorld.elements;
+    const v = new THREE.Vector3(m[0], m[1], m[2]).multiplyScalar(1.6 + Math.random() * 0.6).addScaledVector(_up, 1.6 + Math.random() * 0.6).addScaledVector(new THREE.Vector3(m[8], m[9], m[10]), 0.25).add(player.vel);
+    fx.casing(kind, p, v);
+  };
+  player.onEject = (kind, anchor) => {
+    const p = anchor.getWorldPosition(new THREE.Vector3()), rx = -Math.cos(player.yaw), rz = Math.sin(player.yaw);
+    fx.casing(kind, p, new THREE.Vector3(rx * (1.8 + Math.random() * 0.6), 1.8 + Math.random() * 0.6, rz * (1.8 + Math.random() * 0.6)).add(player.vel));
+  };
   arsenal = new Arsenal(mods(save));
   pickups = new Pickups(scene); nades = new Grenades(scene);
   camp = new Camp(scene, ground, houses.list[0]); camp.refresh(save.camp);
   acid.onRock = (p) => { fx.burst(p, 10, 0x8a7a60, { speed: 3, life: 0.6, size: 0.2, grow: 1 }); const d = p.distanceTo(player.pos); if (d < 40) { sfx.rock(0.4 * (1 - d / 40)); shake = Math.max(shake, 0.4 * (1 - d / 15)); } };
   sfx = new Sfx();
-  sfx.setPlatformMuted(Platform.muted());
+  env.weather.onThunder = (delay, vol) => sfx.thunder(vol, delay);
+  sfx.setPlatformMuted(Platform.muted()); sfx.setMuted(!save.sound); sfx.setVolume(save.vol);
   Platform.onSettings((s) => { if (s && 'muteAudio' in s) sfx.setPlatformMuted(!!s.muteAudio); });
+  hud = new Hud();
   const store = () => Platform.save(save);
-  avatarEd = new AvatarEditor($('panelAvatar'), { save, sfx, onPreview: (a) => player.setAvatar(a), onSave: () => { store(); refreshCoins(); }, onClose: () => openPanel('home'), toast });
-  shopPanel = new ShopPanel($('panelShop'), { save, sfx, onSave: () => { store(); refreshCoins(); }, onWear: (slot, value) => { save.avatar[slot] = value; player.setAvatar(save.avatar); }, onClose: () => openPanel('home'), toast });
-  campPanel = new CampPanel($('panelCamp'), { save, sfx, onBuy: () => { camp.refresh(save.camp); store(); refreshCoins(); }, onClose: () => openPanel('home'), toast });
+  const onSave = () => { store(); refreshCoins(); };
+  const onClose = () => openPanel('home');
+  const onPlay = (mode) => startRun(mode);
+  const onPanel = (id) => openPanel(id);
+  const onWear = (slot, value) => { save.avatar[slot] = value; player.setAvatar(save.avatar); };
+  home$ = new HomeMenu({ save, sfx, onPlay, onPanel });
+  panels = {
+    avatar: new AvatarEditor($('panelAvatar'), { save, sfx, onPreview: (a) => player.setAvatar(a), onSave, onClose, toast }),
+    armory: new ArmoryPanel($('panelArmory'), { save, sfx, onSave, onClose, toast }),
+    loadout: new LoadoutPanel($('panelLoadout'), { save, sfx, onSave, onClose, onPanel }),
+    upgrades: new UpgradesPanel($('panelUpgrades'), { save, sfx, onSave, onWear, onClose, toast }),
+    camp: new CampPanel($('panelCamp'), { save, sfx, onBuy: () => { camp.refresh(save.camp); onSave(); }, onClose, toast }),
+    missions: new MissionsPanel($('panelMissions'), { save, sfx, onClose }),
+    daily: new DailyPanel($('panelDaily'), { save, sfx, onClose, onPlay }),
+    settings: new SettingsPanel($('panelSettings'), { save, sfx, onClose, onChange: settingChanged }),
+  };
+  panels.pause = new SettingsPanel($('pauseSettings'), { save, sfx, compact: true, onClose: () => {}, onChange: settingChanged });
+  $('howBack').innerHTML = ICON.back;
   bindInput();
   window.addEventListener('resize', onResize); onResize();
   $('loading').classList.add('hidden');
@@ -110,7 +161,9 @@ async function boot() {
   showTitle();
   if (DEBUG && params.has('panel')) openPanel(params.get('panel'));
   if (DEBUG && params.has('spin')) menuCam.spin = +params.get('spin');
-  if (DEBUG && params.has('tab') && shopPanel) { shopPanel.tab = params.get('tab'); shopPanel.render(); }
+  if (DEBUG && params.has('tab') && panels[panel] && 'tab' in panels[panel]) { panels[panel].tab = params.get('tab'); panels[panel].render(); }
+  if (DEBUG && params.has('dead')) { startRun(); run.wave = +params.get('dead') || 7; run.phase = 'fight'; run.kills = 84; run.heads = 21; run.shots = 300; run.hits = 190; run.coins = 540; gameOver(); }
+  if (DEBUG && params.has('pause')) { startRun(); state = 'play'; pauseGame(); }
   if (DEBUG && params.has('lineup')) lineup();
   if (DEBUG && params.has('inside')) insideView();
   if (DEBUG && params.has('cards')) { startRun(); run.wave = 4; run.W = waveSpec(4, Math.random, run.rules); player.hp = 40; showCards(); }
@@ -122,6 +175,18 @@ async function boot() {
     console.log(`[demo] prewarmed ${pre}s: wave ${run.wave} kills ${run.kills} alive ${zombies.filter((z) => z.alive).length} hp ${Math.ceil(player.hp)} shots ${run.shots} hits ${run.hits}`);
   }
   console.log(`[houses] ${houses.list.length} built: ${houses.list.map((h) => `#${h.id + 1} (${h.cx.toFixed(0)}, ${h.cz.toFixed(0)}) floor ${h.floorY.toFixed(1)}`).join(', ')}`);
+  if (DEBUG) window.__dbg = {
+    get arsenal() { return arsenal; }, vm, player, aim: (v) => { aiming = v; }, fire: () => { fireQueued = true; }, hold: (v) => { fireHeld = v; },
+    // for checking zombies by eye: no waves, no dying, zombies placed in front of the player, time stepped by hand
+    calm: () => { run.breakT = 1e9; player.maxHp = player.hp = 1e9; },
+    spawn: (kind, d = 8, side = 0) => { const f = Math.sin(player.yaw), g = Math.cos(player.yaw), z = new Zombie(kind, scene); z.place(player.pos.x + f * d - g * side, player.pos.z + g * d + f * side, ground); z.rise = 0; zombies.push(z); return z; },
+    get zombies() { return zombies; }, corpses: () => corpses, fx: () => fx,
+    hit: (z, dmg, head = false) => { const d = new THREE.Vector3().subVectors(z.pos, player.pos).setY(0).normalize(); const p = head ? z.headPoint(new THREE.Vector3()) : z.center(new THREE.Vector3()); const k = z.damage(dmg, d, head); fx.hit(p, d, { head, kill: k, kind: z.type }); return k; },
+    step: (n = 1) => { for (let i = 0; i < n; i++) { update(1 / 30); fx.update(1 / 30); } },
+    // environment checks: weather by name, time of day (0 day .. 0.5 sunset .. 1 night), a fixed camera, the env itself
+    env, weather: (name) => env.setWeather(name, true), tod: (k) => { dayNight.hold(k); for (let i = 0; i < 40; i++) env.weather.update(0.25, time, camera.position, dayNight); },
+    cam: (p, at) => { cullT = 0; env.cullT = 0; fixedCam = p ? { pos: new THREE.Vector3(...p), at: new THREE.Vector3(...at) } : null; if (p && state === 'title') { camera.position.copy(fixedCam.pos); camera.lookAt(fixedCam.at); } },
+  };
   last = performance.now();
   requestAnimationFrame(loop);
 }
@@ -132,8 +197,10 @@ function makeScene() {
   hemi = new THREE.HemisphereLight(0xe6f4ff, 0x4f6e38, 1.75); scene.add(hemi);
   sun = new THREE.DirectionalLight(0xfff0d6, 2.9); sun.position.set(55, 100, 35);
   if (QUALITY.shadows) {
-    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-    const sc = sun.shadow.camera; sc.left = -45; sc.right = 45; sc.top = 45; sc.bottom = -45; sc.near = 1; sc.far = 320;
+    const S = gfx.level === 'high' ? 55 : 45;
+    sun.castShadow = true; sun.shadow.mapSize.set(gfx.shadowMap, gfx.shadowMap);
+    if (gfx.softShadows) sun.shadow.radius = 2.5;
+    const sc = sun.shadow.camera; sc.left = -S; sc.right = S; sc.top = S; sc.bottom = -S; sc.near = 1; sc.far = 320;
     sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06;
   }
   scene.add(sun); scene.add(sun.target);
@@ -145,81 +212,106 @@ function show(id) {
   document.body.classList.toggle('playing', id === null);
 }
 function refreshCoins() { for (const el of document.querySelectorAll('.coinVal')) el.textContent = save.coins; }
+// settings live in the save next to everything else; bad values fall back to the defaults
+function initSettings(S) {
+  const num = (v, lo, hi, d) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
+  S.sound = S.sound !== false; S.shake = S.shake !== false;
+  S.vol = num(S.vol, 0, 1, 1); S.sens = num(S.sens, 0.2, 2.5, 1);
+  S.gfx = ['auto', 'high', 'medium', 'low'].includes(S.gfx) ? S.gfx : 'auto'; S.blood = S.blood !== false; S.weather = S.weather !== false;
+  S.view = ['first', 'third'].includes(S.view) ? S.view : 'first';
+  if (DEBUG && ['first', 'third'].includes(params.get('view'))) S.view = params.get('view');
+}
+// first person during a run (the avatar is hidden, the hands and gun are drawn on top); the main page always shows the avatar
+function applyView() {
+  const fp = state !== 'title' && save.view === 'first';
+  player.view = fp ? 'first' : 'third';
+  player.rig.root.visible = !fp;
+  fx.lightOnly = fp;
+  if (fp && arsenal) vm.setGun(arsenal.w.id, true);
+  if (!fp) setScope(false, false);
+}
+function setScope(scoped, ads) {
+  if (scoped !== scopedOn) { scopedOn = scoped; document.body.classList.toggle('scoped', scoped); }
+  if (ads !== adsOn) { adsOn = ads; document.body.classList.toggle('ads', ads); }
+}
+// live: a slider is still moving (save when it lets go)
+function settingChanged(key, live = false) {
+  if (key === 'sound') sfx.setMuted(!save.sound);
+  if (key === 'vol') sfx.setVolume(save.vol);
+  if (key === 'gfx') toast('Graphics change on the next load', 2.2);
+  if (key === 'view') applyView();
+  if (key === 'blood') fx.blood = save.blood;
+  if (key === 'weather') { env.weather.setEnabled(save.weather); if (save.weather && state !== 'title' && run.W) env.weatherForWave(run.wave, run.W); else if (state === 'title') env.setWeather('mist'); }
+  if (!live) Platform.save(save);
+}
 function showTitle() {
   state = 'title';
-  for (const z of zombies) z.dispose(); zombies = [];
+  for (const z of zombies) z.dispose(); zombies = []; corpses.clear();
   fx && fx.clear(); acid.clear();
   houses.reset();
-  dayNight.set(false, true); ZOMBIE_MODS.speed = 1;
-  pickups.clear(); nades.clear(); $('bossBar').classList.add('hidden');
+  dayNight.hold(0.58); ZOMBIE_MODS.speed = 1; // the main page sits at dusk
+  env.setWeather('mist', true);
+  pickups.clear(); nades.clear(); hud.boss(null);
   player.setGun(save.primary || 'pistol');
   // the avatar waits by the first house's door, facing the camera
-  player.pos.set(home.x, ground.height(home.x, home.z), home.z); player.yaw = home.yaw; player.rig.root.visible = true;
-  $('bestT').textContent = save.best ? `Best: wave ${save.best} \u00B7 ${save.kills} zombies defeated` : 'Fight off waves of the dead. Lock yourself in a safehouse when it gets bad.';
-  renderHome();
+  player.pos.set(home.x, ground.height(home.x, home.z), home.z); player.yaw = home.yaw; applyView();
+  spawnMenuZombies();
   refreshCoins();
   closeMap();
   openPanel('home');
   show('title');
 }
+const PANELS = ['home', 'avatar', 'armory', 'loadout', 'upgrades', 'camp', 'missions', 'daily', 'settings', 'how'];
 function openPanel(id) {
-  if (panel === 'avatar' && id !== 'avatar') avatarEd.cancel();
+  if (id === 'shop') id = 'armory'; // older links
+  if (!PANELS.includes(id)) id = 'home';
+  if (panel === 'avatar' && id !== 'avatar') panels.avatar.cancel();
   panel = id;
-  for (const p of ['home', 'avatar', 'shop', 'how', 'camp']) $(`panel${p[0].toUpperCase()}${p.slice(1)}`).classList.toggle('hidden', p !== id);
-  $('title').classList.toggle('editing', id === 'avatar');
-  if (id === 'avatar') avatarEd.open();
-  if (id === 'shop') shopPanel.open();
-  if (id === 'camp') campPanel.open();
-  if (id === 'home') renderHome();
+  for (const p of PANELS) $(`panel${p[0].toUpperCase()}${p.slice(1)}`).classList.toggle('hidden', p !== id);
+  const sheet = id === 'armory'; // the armory is a wide sheet over the main page
+  $('title').classList.toggle('sheet', sheet); $('sheetBack').classList.toggle('hidden', !sheet);
+  if (panels[id]) panels[id].open();
+  if (id === 'home') home$.render();
   refreshCoins();
-}
-// the main page: modes, today's challenge, missions
-function renderHome() {
-  initDaily(save);
-  const D = save.daily, nightsOpen = save.best >= NIGHTS_UNLOCK;
-  $('btnNights').disabled = !nightsOpen;
-  $('nightsSub').textContent = nightsOpen ? (save.bestNights ? `best wave ${save.bestNights} \u00B7 coins x2` : 'every wave a night \u00B7 coins x2') : `reach wave ${NIGHTS_UNLOCK} to unlock`;
-  $('dailyMods').textContent = dailyMods().map((m) => m.name).join(' + ');
-  $('dailySub').textContent = `${dailyMods().map((m) => m.desc).join(' \u00B7 ')}`;
-  $('dailyGoal').innerHTML = D.claimed ? `Done today \u2714 best wave ${D.best}` : `Reach wave ${DAILY_GOAL}: <span class="coin"></span>${DAILY_REWARD + 25 * Math.min(10, D.streak)}`;
-  $('dailyStreak').textContent = D.streak ? `\u{1F525} ${D.streak} day streak` : '';
-  renderMissions($('missionList'));
-}
-function renderMissions(el) {
-  el.innerHTML = save.missions.map((m) => `<div class="mis"><div class="misT">${missionText(m)}<span><span class="coin"></span>${m.reward}</span></div><div class="misBar"><i style="width:${Math.min(100, (100 * m.n) / m.goal)}%"></i></div><small>${Math.min(m.n, m.goal)} / ${m.goal}</small></div>`).join('');
 }
 // a mission done mid-run: coins are already added
 function missionsDone(list) {
   for (const m of list) { run.done.push(m); sfx.mission(); toast(`Mission complete: ${missionText(m)} +${m.reward} coins`, 3); }
   if (list.length) Platform.save(save);
 }
-const modeName = (R) => (R.mode === 'nights' ? 'Endless Nights' : R.mode === 'daily' ? 'Daily Challenge' : 'Classic');
+const modeName = (R) => MODE_NAMES[R.mode] || 'Classic';
 function startRun(mode = 'classic') {
+  if (!MODE_NAMES[mode]) mode = 'classic';
   if (mode === 'nights' && save.best < NIGHTS_UNLOCK && !DEBUG) mode = 'classic';
+  if (panel === 'avatar') panels.avatar.cancel();
   run.rules = rulesFor(mode);
+  save.lastMode = mode;
   sfx.init();
-  for (const z of zombies) z.dispose(); zombies = [];
+  clearMenuZombies();
+  for (const z of zombies) z.dispose(); zombies = []; corpses.clear();
   fx.clear(); acid.clear(); pickups.clear(); nades.clear();
   stats = newRunStats();
-  arsenal = new Arsenal(null, run.rules.startGun || save.primary);
+  const dbgGun = DEBUG && PRIMARIES.includes(params.get('gun')) ? params.get('gun') : null; // debug: start with this gun
+  arsenal = new Arsenal(null, dbgGun || run.rules.startGun || save.primary);
   applyLoadout();
   for (const w of arsenal.slots) if (w) w.ammo = w.G.mag; // start loaded
   player.setGun(arsenal.w.id);
   houses.reset();
   player.spawn(home.x, home.z, home.yaw);
-  player.rig.root.visible = true;
-  Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [] });
+  Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [] });
   run.grenades = run.rules.grenades ?? 1 + save.camp.bench;
   const from = DEBUG ? Math.max(1, +params.get('wave') || 1) : 1; // debug: start at a later wave
   run.wave = from - 1;
   dayNight.set(nightAt(run.rules, from), true); ZOMBIE_MODS.speed = run.rules.zombieSpeed;
+  env.setWeather(DEBUG && WEATHER[params.get('weather')] ? params.get('weather') : 'clear', true);
   renderPicks();
   camera.fov = BASE_FOV; camera.updateProjectionMatrix();
   state = 'play';
+  applyView();
   show(null);
   lockPointer();
   const R = run.rules;
-  banner(R.mode === 'classic' ? 'Survive the outbreak!' : modeName(R), R.mode === 'daily' ? dailyMods().map((m) => m.name).join(' + ') : R.mode === 'nights' ? 'Every wave is a night. Coins x2.' : 'The cabin behind you is your camp: E door \u00B7 L lock', 3);
+  banner(R.mode === 'classic' ? 'Survive the outbreak' : modeName(R), R.mode === 'daily' ? dailyMods().map((m) => m.name).join(' + ') : R.mode === 'nights' ? 'Every wave is a night. Coins x2.' : 'The cabin behind you is your camp. E opens the door, L locks it.', 3);
   Platform.gameplayStart();
 }
 // shop upgrades (permanent) and this run's cards, applied to the gun, health, speed and doors
@@ -236,7 +328,10 @@ const adrenalineOn = () => stats.adrenaline && player.hp > 0 && player.hp < play
 function pauseGame() {
   if (state !== 'play') return;
   state = 'pause'; fireHeld = false;
+  if (document.pointerLockElement) document.exitPointerLock(); // P pauses too: free the mouse for the menu
   closeMap();
+  $('pauseLine').innerHTML = `<span>Wave <b>${Math.max(1, run.wave)}</b></span><span>Kills <b>${run.kills}</b></span><span>Coins <b>${run.coins}</b></span>`;
+  panels.pause.open();
   show('pause');
   sfx.suspend(true);
   Platform.gameplayStop();
@@ -248,11 +343,19 @@ function resumeGame() {
   last = performance.now();
   Platform.gameplayStart();
 }
+// a number on the game-over screen that counts up
+function countUp(el, to, delay, prefix = '') {
+  if (hud.reduced || !to) { el.textContent = `${prefix}${to}`; return; }
+  const t0 = performance.now() + delay;
+  el.textContent = `${prefix}0`;
+  const step = (now) => { const k = Math.max(0, Math.min(1, (now - t0) / 800)); el.textContent = `${prefix}${Math.round(to * (1 - (1 - k) ** 3))}`; if (k < 1 && state === 'dead') requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
 function gameOver() {
   state = 'dead'; fireHeld = false;
   closeMap();
   Platform.gameplayStop();
-  const reached = Math.max(1, run.wave);
+  const reached = Math.max(1, run.wave), cleared = Math.max(0, run.phase === 'fight' ? reached - 1 : reached);
   const R = run.rules, key = R.mode === 'nights' ? 'bestNights' : 'best';
   let newBest = false, dailyBonus = 0; const prevBest = save.best;
   if (R.mode === 'daily') { const was = save.daily.best; dailyBonus = finishDaily(save, reached); newBest = reached > was; run.coins += dailyBonus; }
@@ -260,19 +363,60 @@ function gameOver() {
   save.kills += run.kills;
   missionsDone(trackMission(save, 'wave', { value: reached }));
   Platform.save(save);
-  $('deadWave').textContent = `Wave ${reached}`;
-  $('deadStats').textContent = `${run.kills} zombies defeated \u00B7 accuracy ${run.shots ? Math.round((100 * run.hits) / run.shots) : 0}%`;
-  $('deadCoins').innerHTML = `<span class="coin"></span> +${run.coins} coins \u00B7 spend them in the Shop`;
+  $('deadSub').textContent = `Overrun on wave ${reached} in ${modeName(R)}`;
   const bestNow = R.mode === 'daily' ? save.daily.best : save[key];
-  $('deadBest').textContent = `${modeName(R)} \u00B7 ${newBest ? 'new best!' : `best: wave ${bestNow}`}${dailyBonus ? ` \u00B7 daily goal reached +${dailyBonus} coins` : ''}${R.mode === 'classic' && prevBest < NIGHTS_UNLOCK && reached >= NIGHTS_UNLOCK ? ' \u00B7 Endless Nights unlocked!' : ''}`;
-  $('deadMissionsT').textContent = run.done.length ? `${run.done.length} mission${run.done.length > 1 ? 's' : ''} completed this run` : 'Missions';
-  renderMissions($('deadMissions'));
+  const acc = run.shots ? Math.round((100 * run.hits) / run.shots) : 0;
   const picked = Object.values(stats.picks).reduce((a, b) => a + b, 0);
-  $('deadStats').textContent += ` · ${picked} upgrade card${picked === 1 ? '' : 's'}`;
+  const notes = [];
+  if (dailyBonus) notes.push(`<span>Daily goal reached <b>+${dailyBonus}</b> coins</span>`);
+  if (R.mode === 'classic' && prevBest < NIGHTS_UNLOCK && reached >= NIGHTS_UNLOCK) notes.push('<span><b>Endless Nights unlocked</b></span>');
+  $('deadBest').innerHTML = `${newBest ? '<span class="record">New record</span>' : ''}<span>Best wave <b>${bestNow}</b></span><span>Accuracy <b>${acc}%</b></span><span>Upgrade cards <b>${picked}</b></span>${notes.join('')}`;
+  $('deadMissionsT').innerHTML = run.done.length ? `<span>Missions</span><span>${run.done.length} completed this run</span>` : '<span>Missions</span>';
+  $('deadMissions').innerHTML = missionRows(save);
   if (document.pointerLockElement) document.exitPointerLock();
-  setTimeout(() => { if (state === 'dead') show('dead'); }, 900);
+  setTimeout(() => {
+    if (state !== 'dead') return;
+    show('dead');
+    countUp($('dWaves'), cleared, 350); countUp($('dKills'), run.kills, 450); countUp($('dHeads'), run.heads, 550); countUp($('dCoins'), run.coins, 650, '+');
+  }, 900);
 }
-function goHome() { Platform.gameplayStop(); showTitle(); }
+function goHome() { Platform.gameplayStop(); Platform.save(save); showTitle(); } // coins from kills are already in the save: keep them
+
+// ------------------------------------------------------------------ main page: a few dead shuffling in the dusk behind the cabin
+// [metres past the avatar, metres to the screen's right, kind], seen from the main page camera
+const MENU_SPOTS = [[10, -3.5, 'walker'], [13, -7.5, 'walker'], [17, -2, 'brute'], [21, -11, 'walker'], [26, -5, 'spitter'], [17, -13, 'walker'], [31, -16, 'walker'], [12, -1, 'walker']];
+function spawnMenuZombies() {
+  clearMenuZombies();
+  // f points from the avatar toward the camera; R is the screen's right
+  const f = { x: Math.sin(home.yaw + MENU_ANGLE), z: Math.cos(home.yaw + MENU_ANGLE) }, R = { x: f.z, z: -f.x };
+  for (const [back, side, kind] of MENU_SPOTS) {
+    const x = home.x - f.x * back + R.x * side, z = home.z - f.z * back + R.z * side;
+    if (!ground.dry(x, z) || houses.near(x, z, 2.5)) continue;
+    const zb = new Zombie(kind, scene); zb.place(x, z, ground); zb.rise = 0;
+    zb.menu = { ax: x, az: z, R, dir: Math.random() < 0.5 ? 1 : -1, t: Math.random() * 3 };
+    zb.face = Math.atan2(R.x * zb.menu.dir, R.z * zb.menu.dir);
+    menuZ.push(zb);
+  }
+}
+function clearMenuZombies() { for (const z of menuZ) z.dispose(); menuZ = []; }
+function updateMenuZombies(dt) {
+  for (const z of menuZ) {
+    const M = z.menu;
+    M.t -= dt;
+    if (M.t < 0) { M.dir = Math.random() < 0.3 ? 0 : Math.random() < 0.5 ? 1 : -1; M.t = 2 + Math.random() * 4; }
+    const along = (z.pos.x - M.ax) * M.R.x + (z.pos.z - M.az) * M.R.z;
+    if (M.dir && Math.abs(along) > 4 && Math.sign(along) === M.dir) M.dir = -M.dir; // stay near the spot
+    const sp = z.T.doorDmg ? 0.4 : 0.55, vx = M.R.x * M.dir * sp, vz = M.R.z * M.dir * sp;
+    z.vel.x += (vx - z.vel.x) * Math.min(1, dt * 3); z.vel.z += (vz - z.vel.z) * Math.min(1, dt * 3);
+    const nx = z.pos.x + z.vel.x * dt, nz = z.pos.z + z.vel.z * dt;
+    if (ground.walkable(nx, nz)) { z.pos.x = nx; z.pos.z = nz; }
+    z.pos.y = ground.height(z.pos.x, z.pos.z);
+    const target = M.dir ? Math.atan2(vx, vz) : Math.atan2(camera.position.x - z.pos.x, camera.position.z - z.pos.z);
+    let da = target - z.face; da = Math.atan2(Math.sin(da), Math.cos(da)); z.face += da * Math.min(1, dt * 1.6);
+    z.animate(dt, 30, false, true);
+    z.rig.root.position.copy(z.pos); z.rig.root.rotation.y = z.face;
+  }
+}
 
 let bannerT = 0;
 function banner(title, sub = '', dur = 2) {
@@ -289,6 +433,7 @@ function startWave(n) {
   run.spawnT = 0.5;
   ZOMBIE_MODS.speed = (W.night ? 1.15 : 1) * run.rules.zombieSpeed;
   dayNight.set(W.night);
+  if (!(DEBUG && WEATHER[params.get('weather')])) env.weatherForWave(n, W); // scenery only: the wave is the same in any weather
   sfx.wave();
   const intro = W.intro && TYPES[W.intro];
   const title = `Wave ${n}${W.horde ? ' \u00B7 Horde!' : W.boss ? ' \u00B7 BOSS' : ''}`;
@@ -334,7 +479,7 @@ function showCards() {
   if (!offer.length) { afterCard(); return; }
   state = 'cards'; fireHeld = false; aiming = false;
   if (document.pointerLockElement) document.exitPointerLock();
-  $('cardsT').textContent = `Wave ${run.wave} cleared!`;
+  $('cardsT').textContent = `Wave ${run.wave} cleared`;
   $('cardRow').innerHTML = offer.map((c, i) => {
     const lvl = stats.picks[c.id] || 0;
     return `<button class="ucard ${c.rarity}" data-i="${i}"><span class="rar">${RARITY[c.rarity].name}</span><span class="ico">${c.icon}</span><b>${c.name}</b><span class="desc">${c.desc}</span><span class="lvl">${c.max < 99 ? `${lvl} / ${c.max}` : ''}</span><kbd>${i + 1}</kbd></button>`;
@@ -371,25 +516,30 @@ function renderPicks() {
 const cardById = (id) => CARDS.find((c) => c.id === id);
 
 // ------------------------------------------------------------------ combat
-const _mz = new THREE.Vector3(), _c = new THREE.Vector3(), _sp = new THREE.Vector3();
+const _mz = new THREE.Vector3(), _c = new THREE.Vector3(), _sp = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 function shoot() {
-  player.muzzleWorld(_mz);
+  const fp = player.view === 'first';
+  if (fp) vm.muzzleWorld(camera, _mz); else player.muzzleWorld(_mz);
   const W = arsenal.w;
-  const raw = W.fire({ cam: camera, ground, zombies, muzzle: _mz, fx, sfx, houses });
+  const raw = W.fire({ cam: camera, ground, zombies, muzzle: _mz, fx, sfx, houses, t0: fp ? 0.25 : 3.2 });
   if (!raw) return;
   run.shots++;
+  if (fp) vm.fire(W, aiming); // hands, recoil, flash, smoke and casings: looks only
+  else { player.anim.fire(W.ammo); if (!W.G.auto || Math.random() < 0.35) fx.muzzleSmoke(_mz, camera.getWorldDirection(_sp), W.G.auto ? 1 : 2); }
   player.recoil = 1;
   player.pitch = Math.min(1.2, player.pitch + W.G.kick);
-  shake = Math.max(shake, W.G.pellets > 1 || W.id === 'rifle' ? 0.35 : 0.15);
+  const heavy = W.G.pellets > 1 || W.id === 'rifle';
+  shake = Math.max(shake, heavy ? 0.35 : 0.15);
+  hud.fire(heavy);
   const adr = adrenalineOn() ? 1.35 : 1;
   // shotgun pellets: one hit (and one number) per zombie
   const byZ = new Map();
   for (const h of raw) { const g = byZ.get(h.z); if (g) { g.dmg += h.dmg; g.head = g.head || h.head; } else byZ.set(h.z, { ...h }); }
   for (const h of byZ.values()) {
-    run.hits++;
+    run.hits++; if (h.head) run.heads++;
     h.dmg *= adr;
-    const killed = h.z.damage(h.dmg, h.dir);
-    fx.burst(h.point, h.head ? 12 : 7, 0x4a3d30, { speed: 3.5, life: 0.5, size: 0.1, dir: h.dir, jitter: 0.3 }); // dry dust, no blood
+    const killed = h.z.damage(h.dmg, h.dir, h.head);
+    fx.hit(h.point, h.dir, { head: h.head, kill: killed, kind: h.z.type }); // blood (or dust, with Blood off), sparks for a headshot
     damageNumber(h.point, Math.round(h.dmg), h.head, killed);
     if (killed) { killReward(h.z, h.head, W.id); sfx.splat(); hitmark('kill'); if (stats.shock && h.head) shockwave(h.z); }
     else { sfx.hit(h.head); hitmark(h.head ? 'head' : 'body'); }
@@ -471,6 +621,12 @@ const NADE = { radius: 5, dmg: 30, zdmg: 260, door: 120 };
 // an explosion at p: E = { radius, dmg (player), zdmg (zombies), door }; src is the zombie that burst, if any
 function blast(p, E, src = null) {
   const z = { pos: new THREE.Vector3(p.x, p.y, p.z) };
+  const bloat = src && src.T && src.T.explode;
+  fx.shockwave(p, E.radius, bloat ? 0xc8e040 : 0xffa040, 0.45); fx.flashAt(p, 14, bloat ? 0xd8f060 : 0xffb050, 0.18);
+  if (bloat) { // a bloater bursts: chunks and goo, and the ground around it splashed
+    fx.burst(p, 18, 0x8e8a2a, { speed: 7, up: 2.5, life: 0.9, size: 0.16, grav: 14, jitter: 0.3 });
+    for (let k = 0; k < 5; k++) { const a = Math.random() * Math.PI * 2, r = Math.random() * E.radius * 0.6; fx.splat(p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, 0.4 + Math.random() * 0.6, 0x7e7a22); }
+  } else fx.splat(p.x, p.z, 1.3, 0x1e1a16, 14); // a scorch mark
   fx.burst(p, 40, 0xffb040, { speed: 9, life: 0.55, size: 0.24, up: 2 });
   fx.burst(p, 24, 0xc8e040, { speed: 4, life: 1, size: 0.35, grow: 1.6, grav: -1 });
   fx.smoke(p, 0x6a6a3a);
@@ -513,25 +669,26 @@ const zev = {
 };
 function acidHit(dmg, burn) {
   if (state !== 'play') return;
-  if (burn) { player.damage(dmg); run.burnT -= 1 / 60; if (run.burnT <= 0) { run.burnT = 0.35; sfx.sizzle(); $('hurt').classList.remove('on'); void $('hurt').offsetWidth; $('hurt').classList.add('on'); } if (player.hp <= 0) gameOver(); }
+  if (burn) { player.damage(dmg); run.burnT -= 1 / 60; if (run.burnT <= 0) { run.burnT = 0.35; sfx.sizzle(); hud.hurt(); } if (player.hp <= 0) gameOver(); }
   else { sfx.splash(0.35); zombieAttack(null, dmg); }
 }
-function hitmark(kind) { const el = $('hitmark'); el.className = `show ${kind}`; hitmarkT = 0.15; }
+function hitmark(kind) { hud.hit(kind); }
 function damageNumber(p, n, head, kill) {
   _sp.copy(p).project(camera);
   if (_sp.z > 1) return;
+  const layer = $('dmgLayer'); if (layer.childElementCount > 24) return; // a crowd of numbers reads as noise
   const el = document.createElement('div');
   el.className = `dmg${head ? ' head' : ''}${kill ? ' kill' : ''}`;
   el.textContent = n;
   el.style.left = `${(_sp.x * 0.5 + 0.5) * 100}%`; el.style.top = `${(-_sp.y * 0.5 + 0.5) * 100}%`;
-  $('dmgLayer').appendChild(el);
+  layer.appendChild(el);
   setTimeout(() => el.remove(), 700);
 }
 function zombieAttack(z, dmg) {
   if (state !== 'play') return;
   player.damage(dmg);
   sfx.hurt(); shake = 0.5;
-  $('hurt').classList.remove('on'); void $('hurt').offsetWidth; $('hurt').classList.add('on');
+  hud.hurt();
   if (player.hp <= 0) gameOver();
 }
 // a zombie opened, hit or broke a door
@@ -590,7 +747,7 @@ function lineup() {
   const k = +params.get('near') || 3.2, off = +params.get('off') || 0;
   fixedCam = { pos: new THREE.Vector3(mid.x - fx * k + rx * off, 0, mid.z - fz * k + rz * off), at: new THREE.Vector3(mid.x + rx * off, 0, mid.z + rz * off) };
   fixedCam.pos.y = ground.height(fixedCam.pos.x, fixedCam.pos.z) + 1.5; fixedCam.at.y = ground.height(mid.x, mid.z) + 1.2;
-  player.rig.root.visible = false; $('hud').style.display = 'none';
+  player.rig.root.visible = false; player.view = 'third'; $('hud').style.display = 'none';
   for (let i = 0; i < 20; i++) update(1 / 30);
 }
 // the player inside the first house, looking at the door (zombies outside if &z=N)
@@ -620,7 +777,8 @@ function demoBot(inp) {
   camera.updateMatrixWorld();
   const d = camera.getWorldDirection(_sp), h = best.hitTest(camera.position, d, 200);
   if (bd < 6) inp.mz = -1; // back off
-  if (h && ground.ray(camera.position, d, 3.2, h.t) < 0 && houses.rayHit(camera.position, d, 3.2, h.t) < 0 && bd < 60) fireQueued = true;
+  const t0 = player.view === 'first' ? 0.25 : 3.2;
+  if (h && ground.ray(camera.position, d, t0, h.t) < 0 && houses.rayHit(camera.position, d, t0, h.t) < 0 && bd < 60) fireQueued = true;
 }
 
 // ------------------------------------------------------------------ loop
@@ -628,28 +786,38 @@ function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   time += dt;
+  if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title') vm.render(renderer); return; } // debug: hold this moment
   if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1; for (let i = 0; i < n; i++) update(dt); }
   else if (state === 'title') titleCam(dt);
   if (DEMO && state === 'cards') pickCard(Math.floor(Math.random() * offer.length));
   if (dayNight) dayNight.update(dt);
+  if (env) {
+    const cp = camera.position;
+    env.update(dt, time, camera, { focus: player.pos, indoor: !!houses.houseOf(cp.x, cp.z), viewH: renderer.domElement.height });
+    sfx.weather(env.weather.rainLevel, env.weather.windTarget || 0);
+  }
   if (skyInfo) { skyInfo.sky.position.set(camera.position.x, 0, camera.position.z); skyInfo.clouds.position.x = Math.sin(time * 0.01) * 40; }
   if (landmarks) landmarks.update(time, dt, camera.position);
   if (waterInfo) { waterInfo.waves(time); if (waterInfo.tex) waterInfo.tex.offset.y -= dt * 1.4; }
   if (fx) fx.update(dt);
   cullVeg(dt, camera.position);
   renderer.render(scene, camera);
+  if (player && player.view === 'first' && state !== 'title') vm.render(renderer); // hands and gun on top
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').classList.remove('show'); }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
   if (DEBUG) { loop.n = (loop.n || 0) + 1; loop.t = (loop.t || 0) + dt; if (loop.t > 1) { $('fps').textContent = `${Math.round(loop.n / loop.t)} fps \u00B7 ${zombies.length} z \u00B7 ${renderer.info.render.calls} calls`; loop.n = 0; loop.t = 0; } }
 }
 // main page: the camera looks at the avatar standing in front of the safehouse, framed to the right of the menu
 function titleCam(dt) {
-  player.idle(dt);
+  const edit = panel === 'avatar';
+  player.idle(dt, !edit); // weapon at the ready, lowered while dressing up
   houses.update(dt, null);
-  scene.fog.near = 40; scene.fog.far = 320;
-  const edit = panel === 'avatar', wide = camera.aspect > 1.15;
+  updateMenuZombies(dt);
+  scene.fog.near = 9; scene.fog.far = 120; // close fog: the dead out there are only shapes
+  const wide = camera.aspect > 1.15;
   if (!menuCam.drag && !(DEBUG && params.has('spin'))) menuCam.spin *= Math.max(0, 1 - dt * 0.6);
-  const dist = edit ? 2.7 : 3.9, a = player.yaw + Math.sin(time * 0.18) * 0.3 + menuCam.spin;
+  menuCam.base += ((edit ? 0.1 : MENU_ANGLE) - menuCam.base) * Math.min(1, dt * 3); // dressing up: face the camera
+  const dist = edit ? 2.7 : 4.2, a = player.yaw + menuCam.base + Math.sin(time * 0.18) * 0.22 + menuCam.spin;
   const P = player.pos, cx = P.x + Math.sin(a) * dist, cz = P.z + Math.cos(a) * dist;
   camera.position.set(cx, Math.max(P.y + (edit ? 1.35 : 1.55), ground.height(cx, cz) + 0.5), cz);
   const fx = (P.x - cx) / dist, fz = (P.z - cz) / dist, rx = -fz, rz = fx, off = wide ? dist * (edit ? 0.42 : 0.36) : 0;
@@ -687,42 +855,40 @@ function update(dt) {
   nades.update(dt, ground, houses, (v) => sfx.bounce(v), (p) => blast(p, NADE));
   for (let i = zombies.length - 1; i >= 0; i--) {
     const z = zombies[i];
-    if (z.dead) { fx.smoke(z.center(_c), 0x5e584c); z.dispose(); zombies.splice(i, 1); }
+    if (z.dead) { corpses.add(z); zombies.splice(i, 1); } // the body finishes falling and sinks away in corpses
   }
+  corpses.update(dt, ground);
   houses.update(dt, player.pos);
   // camera
   const fov = aiming ? arsenal.w.G.zoom : BASE_FOV;
   if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
   player.placeCamera(camera);
   if (fixedCam) { camera.position.copy(fixedCam.pos); camera.lookAt(fixedCam.at); }
-  if (shake > 0) { camera.position.x += (Math.random() - 0.5) * shake * 0.25; camera.position.y += (Math.random() - 0.5) * shake * 0.25; shake = Math.max(0, shake - dt * 2.5); }
-  if (QUALITY.shadows) { sun.target.position.copy(player.pos); sun.position.set(player.pos.x + 55, player.pos.y + 100, player.pos.z + 35); }
-  // HUD
+  if (shake > 0) { const k = save.shake ? (player.view === 'first' ? 0.08 : 0.25) : 0; camera.position.x += (Math.random() - 0.5) * shake * k; camera.position.y += (Math.random() - 0.5) * shake * k; shake = Math.max(0, shake - dt * 2.5); }
+  // the gun: first-person hands and gun, or the moving parts of the avatar's gun
+  if (player.view === 'first') {
+    vm.setGun(arsenal.w.id);
+    vm.update(dt, { w: arsenal.w, aiming: aiming && state === 'play', speed: player.speed, sprint: inp.sprint && inp.mz > 0.2, onGround: player.onGround, landed: player.landed, walkT: player.walkT, look, light: { hemi, sun } });
+    setScope(vm.scoped, vm.ads > 0.6);
+  } else player.animateGun(dt, arsenal.w);
+  look.dx = look.dy = 0;
+  setGunLight(1 - 0.65 * dayNight.k);
+  // the sun and its shadow box follow the player in env.update()
+  // HUD (every write is cached in hud.js)
   const alive = zombies.filter((z) => z.alive).length;
-  $('hpFill').style.width = `${(player.hp / player.maxHp) * 100}%`;
-  $('hpText').textContent = Math.ceil(player.hp);
-  $('ammo').innerHTML = arsenal.w.reloading ? '<small>Reloading...</small>' : `${arsenal.w.ammo}<small> / ${arsenal.w.reserve === Infinity ? '\u221E' : arsenal.w.reserve}</small>`;
-  $('reload').style.width = arsenal.w.reloading ? `${(1 - arsenal.w.reloadT / arsenal.w.G.reload) * 100}%` : '0';
-  const night = run.W ? run.W.night && run.phase === 'fight' : false;
-  $('waveT').textContent = run.phase === 'fight' ? `Wave ${run.wave}${night ? ' ☾' : ''}` : run.wave ? `Wave ${run.wave + (run.phase === 'break' ? 1 : 0)}` : 'Get ready';
-  $('leftT').textContent = run.phase === 'fight' ? `${alive + run.toSpawn} zombies left` : run.phase === 'break' ? `starts in ${Math.ceil(run.breakT)}${nightAt(run.rules, run.wave + 1) ? ' · night ☾' : ''}` : '';
-  $('hpFill').classList.toggle('adr', adrenalineOn());
-  // guns, grenades, the way to the nearest supply drop, the boss's health
-  $('gunName').textContent = arsenal.w.G.name;
-  $('slots').innerHTML = arsenal.slots.map((w, i) => w ? `<span class="${i === arsenal.cur ? 'on' : ''}">${i + 1} ${w.G.name}</span>` : '').join('');
-  $('nades').textContent = `\u25CF ${run.grenades} grenade${run.grenades === 1 ? '' : 's'} (G)`;
+  hud.health(player.hp, player.maxHp, Math.round(100 * run.rules.playerHp), adrenalineOn());
+  hud.weapon(arsenal);
+  hud.grenades(run.grenades, MAX_NADES);
+  const fight = run.phase === 'fight', night = run.W ? run.W.night && fight : false, nextNight = nightAt(run.rules, run.wave + 1);
+  const waveN = fight ? run.wave : run.wave + (run.phase === 'break' ? 1 : 0);
+  hud.wave(waveN, fight ? night : run.phase === 'break' && nextNight, fight ? `${alive + run.toSpawn} zombies left` : run.phase === 'break' ? `${nextNight ? 'Night wave' : 'Next wave'} in ${Math.ceil(run.breakT)}` : 'Wave cleared', fight);
   let crate = null, cd = 1e9;
   for (const c of pickups.crates) { const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z); if (d < cd) { cd = d; crate = c; } }
-  $('dropT').classList.toggle('hidden', !crate);
-  if (crate) { const a = Math.atan2(crate.x - player.pos.x, crate.z - player.pos.z) - player.yaw; $('dropArrow').style.transform = `rotate(${-a}rad)`; $('dropD').textContent = `Supply drop ${Math.round(cd)} m`; }
-  const boss = zombies.find((z) => z.T.boss && z.alive);
-  $('bossBar').classList.toggle('hidden', !boss);
-  if (boss) { $('bossFill').style.width = `${(100 * boss.hp) / boss.maxHp}%`; $('bossName').textContent = `${boss.T.name} \u00B7 phase ${boss.phase}`; }
-  $('killsT').textContent = `${run.kills}`;
-  $('runCoins').textContent = save.coins;
+  hud.drop(crate, crate ? Math.atan2(crate.x - player.pos.x, crate.z - player.pos.z) - player.yaw : 0, cd);
+  hud.boss(zombies.find((z) => z.T.boss && z.alive) || null);
+  hud.counters(run.kills, save.coins);
   const inH = houses.houseOf(player.pos.x, player.pos.z);
-  $('safeT').textContent = inH ? (inH.broken ? 'Safehouse: door broken!' : inH.locked ? 'Safehouse: locked \u2714' : 'Safehouse: door unlocked') : '';
-  if (hitmarkT > 0) { hitmarkT -= dt; if (hitmarkT <= 0) $('hitmark').className = ''; }
+  hud.safe(inH ? (inH.broken ? 'Safehouse door broken' : inH.locked ? 'Safehouse locked' : 'Safehouse door unlocked') : '', inH && inH.broken);
   const marks = pickups.crates.map((c) => ({ x: c.x, z: c.z, color: '#ffe36a', label: 'Supply drop' }));
   map.drawMini(player, zombies, dayNight.night ? TOWER_RANGE[save.camp.tower] : 0, marks); // at night only nearby zombies show
   fx.setLight(1 - 0.6 * dayNight.k);
@@ -773,7 +939,7 @@ function bindInput() {
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     } else if (state === 'pause' && (e.code === 'KeyP' || e.code === 'Enter')) resumeGame();
     else if (state === 'cards' && /^Digit[1-3]$/.test(e.code)) pickCard(+e.code.slice(5) - 1);
-    else if (state === 'title') { if (e.code === 'Enter' && panel === 'home') startRun('classic'); if (e.code === 'Escape' && panel !== 'home') openPanel('home'); }
+    else if (state === 'title') { if (e.code === 'Enter' && panel === 'home' && !(e.target && e.target.closest && e.target.closest('button'))) startRun(home$.mode); if (e.code === 'Escape' && panel !== 'home') { if (panel === 'avatar') panels.avatar.click({ dataset: { act: 'back' } }); else openPanel('home'); } }
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; fireHeld = false; aiming = false; if (state === 'play' && !DEMO) pauseGame(); });
@@ -783,7 +949,7 @@ function bindInput() {
   document.addEventListener('mousemove', (e) => {
     if (state !== 'play' || document.pointerLockElement !== cv) return;
     const sens = (aiming ? 0.0022 * (arsenal.w.G.zoom / BASE_FOV) : 0.0022) * (save.sens || 1);
-    player.yaw -= e.movementX * sens;
+    player.yaw -= e.movementX * sens; look.dx += e.movementX; look.dy += e.movementY;
     player.pitch = Math.max(-1.1, Math.min(1.2, player.pitch - e.movementY * sens));
   });
   cv.addEventListener('mousedown', (e) => {
@@ -800,25 +966,21 @@ function bindInput() {
   window.addEventListener('pointermove', (e) => { if (menuCam.drag) menuCam.spin = menuCam.drag.s + (e.clientX - menuCam.drag.x) * 0.008; });
   window.addEventListener('pointerup', () => { menuCam.drag = null; });
   const click = (id, fn) => $(id).addEventListener('click', (e) => { e.preventDefault(); sfx.init(); fn(); });
-  click('btnPlay', () => startRun('classic'));
-  click('btnNights', () => startRun('nights'));
-  click('btnDaily', () => startRun('daily'));
-  click('btnCamp', () => openPanel('camp'));
-  click('btnAvatar', () => openPanel('avatar'));
-  click('btnShop', () => openPanel('shop'));
-  click('btnHow', () => openPanel('how'));
+  // the browser only lets sound start after a gesture
+  window.addEventListener('pointerdown', () => sfx.init(), { capture: true });
   click('howBack', () => openPanel('home'));
+  $('sheetBack').addEventListener('click', () => openPanel('home'));
   click('btnResume', resumeGame);
   click('btnQuit', goHome);
   click('btnRetry', () => startRun(run.rules.mode));
   click('btnHome', goHome);
-  click('btnDeadShop', () => { goHome(); openPanel('shop'); });
-  click('btnMute', () => { sfx.setMuted(!sfx.muted); $('btnMute').classList.toggle('off', sfx.muted); });
+  click('btnDeadShop', () => { goHome(); openPanel('armory'); });
   $('mapWrap').addEventListener('click', closeMap);
   $('cardRow').addEventListener('click', (e) => { const b = e.target.closest('.ucard'); if (b) pickCard(+b.dataset.i); });
 }
 function onResize() {
   camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+  if (vm) vm.setAspect(camera.aspect);
   renderer.setSize(window.innerWidth, window.innerHeight);
 }
 

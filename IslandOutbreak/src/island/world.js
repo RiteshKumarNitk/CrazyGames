@@ -12,7 +12,8 @@ const V = () => new THREE.Vector3();
 
 export const BOUNDS1 = { x0: -380, x1: 650, z0: -262, z1: 800 };
 export const BOUNDS = BOUNDS1;
-export const GRASS = [0x5aa63c, 0x4f9b36, 0x67b246, 0x5fa83f, 0x4a9234];
+// a little less saturated than Island Rush: the island has been left to grow wild
+export const GRASS = [0x5b9a3d, 0x519038, 0x64a044, 0x5c983f, 0x4b8a35];
 export const QUALITY = { trees: 1, shadows: true, far: 420 };
 let PLANTS = null;
 export const plants = () => (PLANTS || (PLANTS = makePlants()));
@@ -39,9 +40,13 @@ function island1Color(mx, my, mz, ny, n, g) {
     else if (n && n.d < 6.5 && n.y - my < 2.5 && !n.tunnel) hex = 0x9b7a52;
     else if (dc < 30) hex = g > 0.1 ? 0xa3825a : 0x9a7b55;
     else if (Math.hypot(mx - RUINS.x, mz - RUINS.z) < 34) hex = g > 0.1 ? 0xa89a7a : 0x8f9a5a;
-    else if (dv < VALLEY.r || Math.hypot(mx - PLAINS.x, mz - PLAINS.z) < 60) hex = g > 0 ? 0xa6c95c : 0x95bd52;
+    else if (dv < VALLEY.r || Math.hypot(mx - PLAINS.x, mz - PLAINS.z) < 60) hex = g > 0 ? 0x9fbb5a : 0x8fae50;
     else if (hillPart(mx, mz) > 9 && g > 0.25) hex = 0x8d8a76;
-    else hex = grass[Math.floor((g * 0.5 + 0.5) * 4.99)];
+    else {
+      // untended ground: patches of dry, overgrown grass and darker, lusher hollows
+      const wild = fbm(mx * 0.021 + 7.3, mz * 0.021 - 3.1, 2);
+      hex = wild > 0.3 ? (g > 0 ? 0x86884a : 0x7b8244) : wild < -0.42 ? 0x467a36 : grass[Math.floor((g * 0.5 + 0.5) * 4.99)];
+    }
   return hex;
 }
 
@@ -160,6 +165,7 @@ export function buildWater(track, group) {
   };
 
   // channel beside the trench
+  let channelMat = null;
   const verts = [], cols = [];
   const f = { p: V(), t: V(), r: V(), u: V() };
   let prev = null;
@@ -180,7 +186,7 @@ export function buildWater(track, group) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0x46b6d6, emissive: 0x0d4a63, side: THREE.DoubleSide }));
-    group.add(m);
+    group.add(m); channelMat = m.material;
   }
 
   // waterfall on the cliff, falling into the lake
@@ -202,7 +208,8 @@ export function buildWater(track, group) {
   const foam = new THREE.Mesh(colored(new THREE.CircleGeometry(5, 10), 0xffffff), MAT.vBasic);
   foam.rotation.x = -Math.PI / 2; foam.position.set(fx + dir.x * 2, LAKE.y + 0.05, fz + dir.y * 2);
   group.add(foam);
-  return { tex, waves, fallPos: new THREE.Vector3(fx, LAKE.y + hgt / 2, fz) };
+  // mats: the water materials, so the day/night light can tint them (sunset glow, dark night water)
+  return { tex, waves, fallPos: new THREE.Vector3(fx, LAKE.y + hgt / 2, fz), mats: [waterMat, riverMat, sea.material, channelMat] };
 }
 
 // ======================= TRACK =======================

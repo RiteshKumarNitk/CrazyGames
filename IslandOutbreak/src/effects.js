@@ -1,8 +1,12 @@
-// Pooled visual effects: particles (one instanced mesh), bullet tracers and the muzzle flash.
+// Pooled visual effects: particles (one instanced mesh), bullet tracers, the muzzle flash, muzzle smoke
+// and spent casings (brass and red shotgun shells) that bounce on the ground. Nothing is allocated per shot.
 import * as THREE from 'three';
+import { gunMaterials } from './gunModels.js';
 
-const MAXP = 400;
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color();
+const CASE = { brass: { n: 40, r: 0.0065, len: 0.03 }, shell: { n: 12, r: 0.0125, len: 0.07 } }; // a little larger than real, to read at a distance
+
+const MAXP = 400, MAXS = 40;
+const _up = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler(), _dq = new THREE.Quaternion();
 
 export class Effects {
   constructor(scene) {
@@ -29,7 +33,68 @@ export class Effects {
     this.flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), new THREE.MeshBasicMaterial({ color: 0xffe27a }));
     this.flashMesh.visible = false; scene.add(this.flashMesh);
     this.flashT = 0;
+    // casings: per kind an instanced body (and for shells a brass head)
+    const M = gunMaterials(), cyl = (r, l, z) => new THREE.CylinderGeometry(r, r, l, 8).rotateX(Math.PI / 2).translate(0, 0, z);
+    this.cases = {};
+    for (const [kind, C] of Object.entries(CASE)) {
+      const meshes = kind === 'brass' ? [new THREE.InstancedMesh(cyl(C.r, C.len, 0), M.brass, C.n)]
+        : [new THREE.InstancedMesh(cyl(C.r, C.len * 0.75, -C.len * 0.125), M.shell, C.n), new THREE.InstancedMesh(cyl(C.r * 1.08, C.len * 0.25, C.len * 0.375), M.brass, C.n)];
+      for (const m of meshes) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.count = 0; m.castShadow = false; scene.add(m); }
+      const list = []; for (let i = 0; i < C.n; i++) list.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), life: 0, rest: false });
+      this.cases[kind] = { meshes, list, next: 0, C };
+    }
+    this.ground = null; // set by the game: casings land on it
+    this.lightOnly = false; // first person draws its own flash on the gun: the world only gets the light
+    this.blood = true; // Settings > Blood: off turns blood into dust and leaves no splats
+    // ground splats: flat discs on the ground (blood, acid, goo), pooled in one instanced mesh
+    const sg = new THREE.CircleGeometry(1, 9).rotateX(-Math.PI / 2);
+    this.splats = new THREE.InstancedMesh(sg, new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), MAXS);
+    this.splats.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.splats.frustumCulled = false; this.splats.count = 0; this.splats.receiveShadow = true;
+    this.splats.setColorAt(0, _c.set(0xffffff)); scene.add(this.splats);
+    this.splatList = []; for (let i = 0; i < MAXS; i++) this.splatList.push({ on: false, p: new THREE.Vector3(), s: 1, sz: 1, a: 0, life: 0, col: new THREE.Color() });
+    this.si = 0;
+    // shockwave rings for explosions and the boss
+    this.rings = [];
+    const rg = new THREE.RingGeometry(0.82, 1, 36).rotateX(-Math.PI / 2);
+    for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })); m.visible = false; m.userData = { t: 0, max: 0.4, r: 1 }; scene.add(m); this.rings.push(m); }
+    this.ri = 0;
   }
+  // a bullet hit on a zombie: blood (or dust), a mist, sparks for a headshot, more for a kill; kind tints it
+  hit(pos, dir, o = {}) {
+    const blood = this.blood, k = o.kind;
+    const col = k === 'spitter' ? 0x86c83a : k === 'bloater' ? 0xc6bc3a : blood ? 0x7a1010 : 0x4a3d30, dark = blood && !k ? 0x4a0808 : col;
+    const n = (o.head ? 12 : 7) + (o.kill ? 8 : 0);
+    this.burst(pos, n, col, { speed: o.head ? 4.5 : 3.2, life: 0.5, size: 0.07, dir, jitter: 0.3, grav: 12 });
+    this.burst(pos, o.head ? 3 : 1, dark, { speed: 0.8, life: 0.22, size: 0.08, grow: 0.7, grav: 0, dir, jitter: 0.2 });
+    if (o.head) this.burst(pos, 8, 0xfff0c0, { speed: 5.5, life: 0.14, size: 0.045, grav: 0 }); // the crack of a headshot
+    if (k === 'boss') { this.burst(pos, 6, 0x3a3442, { speed: 4, life: 0.5, size: 0.09, dir }); this.burst(pos, 5, 0xd84aff, { speed: 3, life: 0.3, size: 0.05, grav: 0 }); } // chips of its plates
+    if ((blood || k === 'spitter' || k === 'bloater') && this.ground && (o.kill || Math.random() < 0.3)) {
+      const x = pos.x + (dir ? dir.x * 0.6 : 0), z = pos.z + (dir ? dir.z * 0.6 : 0);
+      this.splat(x, z, (o.kill ? 0.45 : 0.25) * (0.7 + Math.random() * 0.6), k === 'spitter' ? 0x5e9a26 : k === 'bloater' ? 0x8e8a2a : 0x4e0a0a);
+    }
+  }
+  splat(x, z, size, color, life = 10) {
+    if (!this.ground) return;
+    const S = this.splatList[this.si]; this.si = (this.si + 1) % MAXS;
+    S.on = true; S.p.set(x, this.ground.height(x, z) + 0.025, z); S.s = size; S.sz = size * (0.6 + Math.random() * 0.6); S.a = Math.random() * 6; S.life = S.max = life; S.col.set(color);
+  }
+  shockwave(pos, radius, color, dur = 0.4) {
+    const m = this.rings[this.ri]; this.ri = (this.ri + 1) % this.rings.length;
+    m.position.set(pos.x, (this.ground ? this.ground.height(pos.x, pos.z) : pos.y) + 0.15, pos.z);
+    m.material.color.set(color); m.material.opacity = 0.9; m.userData.t = 0; m.userData.max = dur; m.userData.r = radius; m.scale.setScalar(0.1); m.visible = true;
+  }
+  // a short coloured light (explosions, the boss's phase change)
+  flashAt(pos, intensity, color, dur = 0.12) {
+    this.flash.position.copy(pos); this.flash.color.set(color); this.flash.intensity = intensity; this.flash.distance = 18; this.flashT = dur;
+  }
+  // a spent casing thrown from pos with velocity vel (world units)
+  casing(kind, pos, vel) {
+    const K = this.cases[kind] || this.cases.brass, c = K.list[K.next]; K.next = (K.next + 1) % K.list.length;
+    c.on = true; c.rest = false; c.life = 4; c.p.copy(pos); c.v.copy(vel);
+    c.q.setFromEuler(_e.set(Math.random() * 6, Math.random() * 6, 0)); c.w.set((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30);
+  }
+  // a thin grey puff that drifts up from the muzzle
+  muzzleSmoke(pos, dir, n = 3) { this.burst(pos, n, 0xa8a8a0, { speed: 0.4, up: 0.8, life: 0.55, size: 0.028, grow: 2.2, grav: -0.8, jitter: 0.12, dir }); }
   burst(pos, n, color, o = {}) {
     for (let k = 0; k < n; k++) {
       const P = this.parts[this.next]; this.next = (this.next + 1) % MAXP;
@@ -51,8 +116,8 @@ export class Effects {
     m.visible = true; m.userData.t = 0.07; m.material.opacity = 0.9;
   }
   muzzle(pos) {
-    this.flash.position.copy(pos); this.flash.intensity = 6;
-    this.flashMesh.position.copy(pos); this.flashMesh.rotation.set(Math.random() * 3, Math.random() * 3, 0); this.flashMesh.visible = true;
+    this.flash.position.copy(pos); this.flash.intensity = 6; this.flash.color.set(0xffc860); this.flash.distance = 9;
+    this.flashMesh.position.copy(pos); this.flashMesh.rotation.set(Math.random() * 3, Math.random() * 3, 0); this.flashMesh.visible = !this.lightOnly;
     this.flashT = 0.05;
   }
   update(dt) {
@@ -71,8 +136,50 @@ export class Effects {
     if (this.pm.instanceColor) this.pm.instanceColor.needsUpdate = true;
     for (const m of this.tracers) if (m.visible) { m.userData.t -= dt; m.material.opacity = Math.max(0, m.userData.t / 0.07) * 0.9; if (m.userData.t <= 0) m.visible = false; }
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) { this.flash.intensity = 0; this.flashMesh.visible = false; } }
+    this.updateCases(dt);
+    n = 0;
+    for (const S of this.splatList) {
+      if (!S.on) continue;
+      S.life -= dt; if (S.life <= 0) { S.on = false; continue; }
+      const k = Math.min(1, S.life, (S.max - S.life) * 12 + 0.3); // grows in fast, shrinks away at the end
+      _m.compose(S.p, _q.setFromAxisAngle(_up, S.a), _s.set(S.s * k, 1, S.sz * k));
+      this.splats.setMatrixAt(n, _m); this.splats.setColorAt(n, S.col); n++;
+    }
+    this.splats.count = n;
+    if (n) { this.splats.instanceMatrix.needsUpdate = true; this.splats.instanceColor.needsUpdate = true; }
+    for (const m of this.rings) {
+      if (!m.visible) continue;
+      const u = m.userData; u.t += dt; const k = u.t / u.max;
+      if (k >= 1) { m.visible = false; continue; }
+      m.scale.setScalar(Math.max(0.1, u.r * (1 - (1 - k) * (1 - k)))); m.material.opacity = 0.9 * (1 - k);
+    }
+  }
+  updateCases(dt) {
+    for (const K of Object.values(this.cases)) {
+      let n = 0;
+      for (const c of K.list) {
+        if (!c.on) continue;
+        c.life -= dt;
+        if (c.life <= 0) { c.on = false; continue; }
+        if (!c.rest) {
+          c.v.y -= 14 * dt; c.p.addScaledVector(c.v, dt);
+          const wl = c.w.length(); if (wl > 1e-3) { _dq.setFromAxisAngle(_p.copy(c.w).divideScalar(wl), wl * dt); c.q.premultiply(_dq); }
+          const gy = this.ground ? this.ground.height(c.p.x, c.p.z) + K.C.r : -1e9;
+          if (c.p.y < gy) { // bounce, lose most of the energy, settle lying on its side
+            c.p.y = gy;
+            if (Math.abs(c.v.y) < 0.6) { c.rest = true; c.q.setFromEuler(_e.set(0, Math.random() * 6, Math.random() * 6)); } // the axis is Z: lying flat
+            else { c.v.y = -c.v.y * 0.35; c.v.x *= 0.5; c.v.z *= 0.5; c.w.multiplyScalar(0.5); }
+          }
+        }
+        const s = Math.min(1, c.life * 2);
+        _m.compose(c.p, c.q, _s.set(s, s, s));
+        for (const m of K.meshes) m.setMatrixAt(n, _m);
+        n++;
+      }
+      for (const m of K.meshes) { m.count = n; if (n) m.instanceMatrix.needsUpdate = true; }
+    }
   }
   // particles are unlit: dim them at night so dust and smoke do not glow (sparks stay bright enough)
   setLight(k) { this.pm.material.color.setScalar(k); }
-  clear() { for (const P of this.parts) P.on = false; for (const m of this.tracers) m.visible = false; this.pm.count = 0; }
+  clear() { for (const S of this.splatList) S.on = false; this.splats.count = 0; for (const m of this.rings) m.visible = false; for (const P of this.parts) P.on = false; for (const m of this.tracers) m.visible = false; this.pm.count = 0; for (const K of Object.values(this.cases)) { for (const c of K.list) c.on = false; for (const m of K.meshes) m.count = 0; } }
 }

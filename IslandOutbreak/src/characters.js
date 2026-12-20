@@ -1,6 +1,7 @@
 // Blocky low-poly people built from boxes: the survivor and the zombies share this rig.
 // Shared geometries and materials keep draw setup cheap when many zombies are on screen.
 import * as THREE from 'three';
+import { buildGunModel } from './gunModels.js';
 
 const GEO = {};
 const box = (w, h, d, pivotTop = false) => {
@@ -51,45 +52,17 @@ export function buildRig(c, o = {}) {
   return { root, body, head, armL, armR, legL, legR, hand };
 }
 
-// a simple blocky pistol, pointing down the hand's -Y (arm) axis when the arm is raised forward
-export function buildPistol() {
-  const g = new THREE.Group();
-  const slide = new THREE.Mesh(box(0.08, 0.32, 0.1), mat(0x2b2f36)); slide.position.set(0, -0.12, 0.05); g.add(slide);
-  const grip = new THREE.Mesh(box(0.07, 0.1, 0.16), mat(0x5a3b22)); grip.position.set(0, 0.02, -0.04); g.add(grip);
-  const muzzle = new THREE.Object3D(); muzzle.position.set(0, -0.3, 0.05); g.add(muzzle);
-  g.userData.muzzle = muzzle;
-  return g;
-}
-
-// the other guns, built the same way: the barrel runs down the hand's -Y axis, the muzzle at its end
-const part = (g, w, h, d, x, y, z, hex) => { const m = new THREE.Mesh(box(w, h, d), mat(hex)); m.position.set(x, y, z); m.castShadow = true; g.add(m); return m; };
+// the guns: the detailed models from gunModels.js, turned so the barrel runs down the hand's -Y (arm) axis
+// with the top of the gun toward +Z, and scaled up a little to suit the chunky survivor
+const HAND_BASIS = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
+const HAND_SCALE = { pistol: 1.55, shotgun: 1.2, smg: 1.35, rifle: 1.25 };
 export function buildGun(id) {
-  if (id === 'pistol' || !id) return buildPistol();
-  const g = new THREE.Group(), METAL = 0x2b2f36, DARK = 0x1c1f24, WOOD = 0x6a4428;
-  let tip = -0.4;
-  if (id === 'shotgun') {
-    part(g, 0.07, 0.62, 0.07, 0, -0.3, 0.07, METAL);       // barrel
-    part(g, 0.08, 0.32, 0.06, 0, -0.28, 0.0, DARK);        // magazine tube
-    part(g, 0.09, 0.16, 0.1, 0, -0.2, 0.01, WOOD);         // pump
-    part(g, 0.1, 0.2, 0.12, 0, 0.04, 0.04, METAL);         // receiver
-    part(g, 0.08, 0.32, 0.12, 0, 0.26, -0.02, WOOD);       // stock
-    tip = -0.62;
-  } else if (id === 'smg') {
-    part(g, 0.1, 0.34, 0.12, 0, -0.08, 0.05, DARK);        // body
-    part(g, 0.05, 0.18, 0.05, 0, -0.32, 0.07, METAL);      // barrel
-    part(g, 0.06, 0.06, 0.24, 0, -0.06, -0.12, METAL);     // magazine (down)
-    part(g, 0.06, 0.08, 0.14, 0, 0.06, -0.05, DARK);       // grip
-    part(g, 0.04, 0.2, 0.04, 0, 0.2, 0.06, METAL);         // wire stock
-    tip = -0.42;
-  } else if (id === 'rifle') {
-    part(g, 0.06, 0.82, 0.06, 0, -0.4, 0.07, METAL);       // long barrel
-    part(g, 0.1, 0.5, 0.12, 0, -0.12, 0.03, WOOD);         // furniture
-    part(g, 0.07, 0.24, 0.08, 0, -0.08, 0.16, DARK);       // scope
-    part(g, 0.08, 0.04, 0.09, 0, -0.22, 0.16, DARK);
-    part(g, 0.09, 0.3, 0.13, 0, 0.28, -0.01, WOOD);        // stock
-    tip = -0.82;
-  }
-  const muzzle = new THREE.Object3D(); muzzle.position.set(0, tip, 0.07); g.add(muzzle);
-  g.userData.muzzle = muzzle;
+  const M = buildGunModel(id || 'pistol');
+  const g = new THREE.Group();
+  M.root.applyMatrix4(HAND_BASIS); M.root.scale.setScalar(HAND_SCALE[M.id] || 1.3);
+  M.root.position.set(0, 0.02, -0.02); // the grip sits in the fist
+  g.add(M.root);
+  g.userData.muzzle = M.anchors.muzzle; g.userData.eject = M.anchors.eject; g.userData.model = M;
   return g;
 }
+export const buildPistol = () => buildGun('pistol');

@@ -1,0 +1,39 @@
+// Inline SVG icons for the menus and the HUD: weapon silhouettes (filled) and small line icons.
+// Strings only (no DOM), so they cost nothing until a panel draws them.
+
+// side views of the four guns, muzzle to the right
+export const GUN_ICONS = {
+  pistol: '<svg viewBox="0 0 72 40" fill="currentColor" aria-hidden="true"><path d="M8 9h52l3 2v3h4v3h-4v2H36l-1 3c-.6 2-2 3-4 3h-3l-4 12H11l4.5-16L13 19H8z"/><path d="M27 19h7v2.5c0 1.6-1.2 2.5-2.6 2.5H27z" opacity=".55"/><rect x="40" y="12" width="16" height="1.6" opacity=".4"/></svg>',
+  shotgun: '<svg viewBox="0 0 170 40" fill="currentColor" aria-hidden="true"><path d="M2 15l36-5h22v4h106v5H60v5H40l-6 2-22 7H2z"/><rect x="64" y="20" width="84" height="4"/><path d="M72 18h34l2 3v5l-2 2H72l-2-2v-5z"/><path d="M44 24h9l-3 9h-7z" opacity=".55"/></svg>',
+  smg: '<svg viewBox="0 0 124 40" fill="currentColor" aria-hidden="true"><path d="M30 10h66v4h14v5H96v4H30z"/><path d="M52 23h10l-3 15h-9z"/><path d="M72 23h9l-3 11h-8z"/><path d="M4 12h26v4H8v10h-4z" opacity=".8"/><rect x="40" y="6" width="22" height="4" rx="1"/></svg>',
+  rifle: '<svg viewBox="0 0 184 40" fill="currentColor" aria-hidden="true"><path d="M2 15l46-4h66v4h66v4h-66v4H52l-30 8H2z"/><rect x="62" y="3" width="40" height="7" rx="3"/><rect x="68" y="10" width="4" height="2"/><rect x="92" y="10" width="4" height="2"/><path d="M84 23h10v10h-9z"/><path d="M64 23h8l-2 10h-7z" opacity=".55"/></svg>',
+};
+
+const line = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true" ${extra}>${d}</svg>`;
+
+export const ICON = {
+  play: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>',
+  resume: line('<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 3v5h5"/>'),
+  loadout: line('<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>'),
+  armory: line('<path d="M3 9h15l3 2v2h-6l-1 2h-3l-1.5 5H5l1.5-6H3z"/>'),
+  upgrades: line('<path d="M5 14l7-6 7 6"/><path d="M5 20l7-6 7 6"/>'),
+  survivor: line('<path d="M6 11a6 6 0 0 1 12 0v1H6z"/><path d="M4 12h16"/><path d="M8 15c1 3 2.5 4 4 4s3-1 4-4"/>'),
+  camp: line('<path d="M3 20L12 5l9 15z"/><path d="M12 20v-6"/><path d="M1 20h22"/>'),
+  missions: line('<path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/>'),
+  daily: line('<rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 2v5M16 2v5"/><path d="M9 15l2 2 4-4"/>'),
+  settings: line('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
+  how: line('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7v.5"/><path d="M12 17v.5"/>'),
+  back: line('<path d="M15 5l-7 7 7 7"/>'),
+  lock: line('<rect x="5" y="11" width="14" height="10"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  check: line('<path d="M5 12l5 5 9-10"/>'),
+  skull: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C7 2 4 5.5 4 10c0 2.6 1.1 4.4 3 5.5V19h2v-2h2v2h2v-2h2v2h2v-3.5c1.9-1.1 3-2.9 3-5.5 0-4.5-3-8-8-8zm-3.5 7.5a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm7 0a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z"/></svg>',
+  cross: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></svg>',
+  grenade: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 3h4v3h-4z"/><path d="M14 4h3l2 2-1 1-2-1h-2z" opacity=".7"/><ellipse cx="12" cy="14.5" rx="6" ry="7"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 3a9 9 0 1 0 6 13.5A7.5 7.5 0 0 1 15 3z"/></svg>',
+  sun: line('<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/>'),
+  wave: line('<path d="M3 17l4-4 4 3 5-7 5 4"/><path d="M3 21h18"/>'),
+  rank: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4l8 4 8-4v4l-8 4-8-4z"/><path d="M4 11l8 4 8-4v4l-8 4-8-4z" opacity=".6"/></svg>',
+  flame: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>',
+  sound: line('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>'),
+};

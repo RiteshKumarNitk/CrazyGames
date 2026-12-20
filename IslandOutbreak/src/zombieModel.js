@@ -1,22 +1,43 @@
-// Low-poly "dead man" zombies: gaunt human proportions, skull-like head with sunken glowing eyes,
-// hanging jaw and broken teeth, rotting mottled skin, torn dirty clothes, exposed ribs on some.
-// No blood: wounds are dark and dry. Geometry is built once per variant and shared by every zombie
-// that uses it, so a crowd stays cheap. The rig keeps the same limb names as characters.js.
+// Low-poly zombies, one look per type so each reads from a distance:
+//   Walker   torn, blood-stained clothes, rotting skin, one arm reaching
+//   Runner   lean, a ragged red or dark hoodie and track pants, red eyes
+//   Brute    huge and muscular in a heavy sleeveless work vest, shoulder plates, knee pads, boots
+//   Spitter  hospital gown with acid stains, a mutated split face, glowing green throat sacs and veins
+//   Bloater  a swollen, stretched yellowish body covered in glowing pustules
+//   Boss     armour-like chitin plates with glowing purple cracks, bone spikes, horns, four eyes
+// Geometry is built once per type and variant and shared by every zombie that uses it, so a crowd stays
+// cheap (one material for all skin and cloth). The rig keeps the limb names of characters.js and adds
+// elbows and knees for the animations in zombies.js.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const SKIN = [0x8c9a7c, 0x9c9a88, 0x7c8a6c, 0xa39b8a, 0x8a8f86];
+const KIND_SKIN = { brute: [0x7a8070, 0x6e7466], spitter: [0x8fa07e, 0x86997a], bloater: [0xaaa676, 0x9ea070], boss: [0x6c6470, 0x625a68] };
 const SHIRT = [0x8a7660, 0x6e7c8a, 0x8e4c40, 0xa8a088, 0x5e6e52, 0x6a6078];
+const HOODIE = [0x8a2a24, 0x9a3424, 0x2e3440, 0x3a3a3c]; // runners: mostly red, so a sprinting one is easy to pick out
 const PANTS = [0x56606e, 0x6a5a46, 0x707066, 0x4c5a6a];
 const BRUISE = new THREE.Color(0x5e5868), ROT = new THREE.Color(0x4e5a3a), WOUND = new THREE.Color(0x46221f);
+const BLOOD = new THREE.Color(0x5c1414), ACID = new THREE.Color(0x7aa82a);
 const BONE = 0xbcae8c, CAVITY = 0x2a1715, NAIL = 0x3a3428, HAIR = [0x2a2420, 0x3e362c, 0x5a5448];
+const CHITIN = 0x3a3442, PLATE = 0x4a4a46, STRIPE = 0xd8d8d0;
 export const VARIANTS = 8;
 export const SPINE_Y = 0.95; // hip height where the upper body bends
+export const LEG = { hip: 0.93, thigh: 0.44, shin: 0.49 }; // rig units: the knee sits 0.44 below the hip
+export const ARM = { upper: 0.3 };
 
 const MAT = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+// a hit flashes the body for a moment (a material swap, so nothing is allocated per hit)
+const FLASH = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x420e0e });
+const FLASH_HEAD = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x9a9280 });
 const EYE = [new THREE.MeshBasicMaterial({ color: 0xe6ee8a }), new THREE.MeshBasicMaterial({ color: 0xf2f4e4 }), new THREE.MeshBasicMaterial({ color: 0xff7a4a })];
-// per-type glow (eyes and sores): runners red, spitters acid green, bloaters sickly yellow
+// per-type glow (eyes, sores, sacs, cracks): runners red, spitters acid green, bloaters sickly yellow
 const KIND_EYE = { runner: new THREE.MeshBasicMaterial({ color: 0xff3a2a }), spitter: new THREE.MeshBasicMaterial({ color: 0x9cff3a }), bloater: new THREE.MeshBasicMaterial({ color: 0xffe04a }), brute: new THREE.MeshBasicMaterial({ color: 0xff8a2a }), boss: new THREE.MeshBasicMaterial({ color: 0xd84aff }) };
+export const ZMAT = {
+  skin: MAT, flash: FLASH, flashHead: FLASH_HEAD, glow: KIND_EYE,
+  fuse: new THREE.MeshBasicMaterial({ color: 0xfffbe0 }), // a bloater about to burst blinks with this
+  spitHot: new THREE.MeshBasicMaterial({ color: 0xe4ff9a }), // a spitter's sacs just before it spits
+};
+export const BOSS_GLOW = [0xd84aff, 0xff4ac8, 0xff4a1a]; // the boss's glow by phase
 export const KINDS = ['walker', 'runner', 'brute', 'spitter', 'bloater', 'boss'];
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -45,155 +66,230 @@ function shape(g, { jitter = 0, rand, color }) {
   out.computeVertexNormals();
   return out;
 }
+// unlit glow pieces: same attributes whatever the shape, so they merge
+const lit = (g) => { const o = g.index ? g.toNonIndexed() : g; o.deleteAttribute('uv'); return o; };
 const place = (g, x, y, z, rx = 0, ry = 0, rz = 0) => { g.rotateX(rx); g.rotateY(ry); g.rotateZ(rz); g.translate(x, y, z); return g; };
 // a tapered limb hanging down from its pivot (top at y=0)
 const limb = (rTop, rBot, len, segs = 6) => { const g = new THREE.CylinderGeometry(rTop, rBot, len, segs, 2); g.translate(0, -len / 2, 0); return g; };
 
-function painters(r, v) {
-  const skin = new THREE.Color(SKIN[v % SKIN.length]).offsetHSL(0, 0, (r() - 0.5) * 0.06), seed = r() * 100;
+function painters(r, v, kind) {
+  const pal = KIND_SKIN[kind] || SKIN;
+  const skin = new THREE.Color(pal[v % pal.length]).offsetHSL(0, 0, (r() - 0.5) * 0.06), seed = r() * 100;
+  const gore = { walker: 0.36, runner: 0.3, brute: 0.26, spitter: 0.18, bloater: 0.2, boss: 0.12 }[kind] ?? 0.3;
   const skinFn = (wounds) => (c, x, y, z) => {
     const n = n3(x, y, z, seed);
     c.copy(skin);
     if (n > 0.45) c.lerp(BRUISE, 0.55); else if (n < -0.55) c.lerp(ROT, 0.5);
-    if (wounds && n3(x * 2, y * 2, z * 2, seed + 9) > 0.95) c.lerp(WOUND, 0.8);
+    if (wounds) { const w = n3(x * 2, y * 2, z * 2, seed + 9); if (w > 0.95) c.lerp(WOUND, 0.8); else if (w > 0.82) c.lerp(BLOOD, 0.45); }
     c.multiplyScalar(0.88 + r() * 0.16);
   };
-  const clothFn = (hex) => { const base = new THREE.Color(hex); return (c, x, y, z) => {
+  // cloth: dirt, holes, and old blood soaked in from the chest down
+  const clothFn = (hex, blood = gore) => { const base = new THREE.Color(hex); return (c, x, y, z) => {
     c.copy(base).multiplyScalar(0.78 + 0.25 * (0.5 + 0.5 * n3(x * 1.5, y * 1.5, z * 1.5, seed + 3)));
     if (n3(x * 3, y * 3, z * 3, seed + 5) > 0.95) c.multiplyScalar(0.6); // dirt and holes
+    const b = n3(x * 2.4, y * 2.4, z * 2.4, seed + 11) + (y > 1.15 ? 0.25 : 0);
+    if (b > 1.25 - blood) c.lerp(BLOOD, 0.7);
+    if (kind === 'spitter' && n3(x * 2, y * 2, z * 2, seed + 13) > 0.75) c.lerp(ACID, 0.55); // acid burns
     c.multiplyScalar(0.85 + 0.2 * Math.min(1, Math.max(0, y)) + r() * 0.08); // dirtier near the ground
   }; };
   const flat = (hex) => { const b = new THREE.Color(hex); return (c) => { c.copy(b).multiplyScalar(0.9 + r() * 0.2); }; };
   return { skinFn, clothFn, flat };
 }
 
-// kind changes the body: runner lean, brute huge and shirtless, spitter with glowing throat sacs,
-// bloater with a swollen belly covered in glowing sores
 function buildVariant(v, kind = 'walker') {
   const r = rng(1000 + v * 7919 + KINDS.indexOf(kind) * 104729);
-  const P = painters(r, v);
-  const shirt = SHIRT[Math.floor(r() * SHIRT.length)], pants = PANTS[Math.floor(r() * PANTS.length)];
-  const boss = kind === 'boss', brute = kind === 'brute' || boss, bloat = kind === 'bloater', spit = kind === 'spitter', run = kind === 'runner';
-  const ribs = v % 2 === 0 && !brute && !bloat, bareArm = v % 3 === 0 ? 'L' : v % 3 === 1 ? 'R' : '', tornLeg = r() < 0.6 ? (r() < 0.5 ? 'L' : 'R') : '', bareFoot = r() < 0.5 ? 'L' : 'R';
+  const P = painters(r, v, kind);
+  const boss = kind === 'boss', brute = kind === 'brute', heavy = brute || boss, bloat = kind === 'bloater', spit = kind === 'spitter', run = kind === 'runner';
+  const shirt = run ? HOODIE[Math.floor(r() * HOODIE.length)] : spit ? 0x9aaea6 : brute ? [0x4a4232, 0x3e4434, 0x4e3a2c][v % 3] : SHIRT[Math.floor(r() * SHIRT.length)];
+  const pants = run ? [0x2a2c30, 0x34363e][v % 2] : spit ? 0x8a9e98 : PANTS[Math.floor(r() * PANTS.length)];
+  const ribs = v % 2 === 0 && kind === 'walker', bareArm = v % 3 === 0 ? 'L' : v % 3 === 1 ? 'R' : '', tornLeg = r() < 0.6 ? (r() < 0.5 ? 'L' : 'R') : '', bareFoot = r() < 0.5 ? 'L' : 'R';
   const J = { jitter: 0.012, rand: r };
   const skin = (g, wounds = true) => shape(g, { ...J, color: P.skinFn(wounds) });
   const cloth = (g, hex) => shape(g, { ...J, color: P.clothFn(hex) });
   const flat = (g, hex) => shape(g, { rand: r, color: P.flat(hex) });
+  const bone = (g) => shape(g, { jitter: 0.005, rand: r, color: P.flat(BONE) });
 
-  // torso: pelvis, hunched ribcage, shoulders, neck
-  const top = brute ? null : shirt; // the brute's shirt burst long ago
+  // torso: pelvis, ribcage, shoulders, neck. Brutes and bosses are bare-chested under their vest or plates,
+  // bloaters burst out of their shirts
+  const top = heavy || bloat ? null : shirt;
   const wear = (g) => (top ? cloth(g, top) : skin(g));
+  const chestR = heavy ? 0.29 : run ? 0.165 : bloat ? 0.24 : 0.2, shoulderW = heavy ? 0.68 : run ? 0.4 : bloat ? 0.5 : 0.46;
   const body = [
-    cloth(place(new THREE.CylinderGeometry(0.15, 0.16, 0.2, 7, 1), 0, 1.0, 0), pants),
-    wear(place(new THREE.CylinderGeometry(brute ? 0.27 : run ? 0.17 : 0.2, 0.15, 0.44, 7, 2).scale(1, 1, brute ? 0.8 : 0.66), 0, 1.22, 0)),
-    wear(place(new THREE.BoxGeometry(brute ? 0.62 : run ? 0.42 : 0.46, brute ? 0.16 : 0.1, brute ? 0.26 : 0.19), 0, brute ? 1.4 : 1.42, -0.01)),
-    skin(place(new THREE.CylinderGeometry(brute ? 0.09 : 0.045, brute ? 0.11 : 0.055, 0.14, 6), 0, 1.5, 0.01)),
+    cloth(place(new THREE.CylinderGeometry(heavy ? 0.19 : 0.15, heavy ? 0.2 : 0.16, 0.2, 7, 1), 0, 1.0, 0), pants),
+    wear(place(new THREE.CylinderGeometry(chestR, heavy ? 0.2 : 0.15, 0.44, 7, 2).scale(1, 1, heavy ? 0.8 : run ? 0.62 : 0.66), 0, 1.22, 0)),
+    wear(place(new THREE.BoxGeometry(shoulderW, heavy ? 0.16 : 0.1, heavy ? 0.28 : 0.19), 0, heavy ? 1.4 : 1.42, -0.01)),
+    skin(place(new THREE.CylinderGeometry(heavy ? 0.1 : 0.045, heavy ? 0.12 : 0.055, 0.14, 6), 0, 1.5, 0.01)),
   ];
-  const glow = []; // glowing sores and sacs, drawn unlit in the type's colour
-  if (brute) { // hunched muscle hump, rope belt, scars
-    body.push(skin(place(new THREE.IcosahedronGeometry(0.2, 1).scale(1.4, 0.8, 0.9), 0, 1.42, -0.1)));
-    body.push(flat(place(new THREE.TorusGeometry(0.16, 0.025, 4, 10).rotateX(Math.PI / 2), 0, 1.08, 0), 0x5a4a30));
-    for (let k = 0; k < 3; k++) body.push(flat(place(new THREE.BoxGeometry(0.16, 0.018, 0.02), (r() - 0.5) * 0.2, 1.15 + k * 0.08, 0.2, 0, 0, (r() - 0.5) * 0.8), CAVITY));
+  const glow = []; // glowing sores, sacs, veins and cracks, drawn unlit in the type's colour
+  if (heavy) { // muscle: a hump of trapezius, pecs, a row of abs; scars
+    body.push(skin(place(new THREE.IcosahedronGeometry(0.2, 1).scale(1.5, 0.8, 0.9), 0, 1.43, -0.1)));
+    for (const x of [-0.12, 0.12]) body.push(skin(place(new THREE.BoxGeometry(0.2, 0.13, 0.08), x, 1.33, 0.19, 0.15, 0, x * 0.5)));
+    for (let i = 0; i < 6; i++) body.push(skin(place(new THREE.BoxGeometry(0.075, 0.06, 0.05), (i % 2 ? 1 : -1) * 0.045, 1.2 - Math.floor(i / 2) * 0.07, 0.19), false));
+    for (let k = 0; k < 3; k++) body.push(flat(place(new THREE.BoxGeometry(0.16, 0.018, 0.02), (r() - 0.5) * 0.2, 1.15 + k * 0.08, 0.215, 0, 0, (r() - 0.5) * 0.8), CAVITY));
   }
-  if (boss) { // bone spikes along the back and shoulders, a glowing core in the chest, a crust of growths
-    for (let k = 0; k < 7; k++) body.push(shape(place(new THREE.ConeGeometry(0.035 + r() * 0.02, 0.16 + r() * 0.12, 4), (r() - 0.5) * 0.36, 1.2 + k * 0.045, -0.2 - r() * 0.05, -0.9 - r() * 0.4, 0, (r() - 0.5) * 0.5), { jitter: 0.005, rand: r, color: P.flat(BONE) }));
-    for (const x of [-0.3, 0.3]) for (let k = 0; k < 3; k++) body.push(shape(place(new THREE.ConeGeometry(0.03, 0.14, 4), x + (r() - 0.5) * 0.08, 1.5, (r() - 0.5) * 0.1, (r() - 0.5) * 0.6, 0, -Math.sign(x) * (0.4 + r() * 0.5)), { rand: r, color: P.flat(BONE) }));
-    glow.push(place(new THREE.IcosahedronGeometry(0.075, 0), 0.04, 1.28, 0.22));
-    for (let k = 0; k < 6; k++) glow.push(place(new THREE.IcosahedronGeometry(0.02 + r() * 0.02, 0), (r() - 0.5) * 0.4, 1.05 + r() * 0.35, 0.2));
-    for (let k = 0; k < 5; k++) body.push(skin(place(new THREE.IcosahedronGeometry(0.06 + r() * 0.05, 0), (r() - 0.5) * 0.45, 1.1 + r() * 0.35, -0.1 + (r() - 0.5) * 0.3)));
+  if (brute) { // a heavy open work vest with straps, riveted shoulder plates and a wide belt
+    body.push(cloth(place(new THREE.BoxGeometry(0.56, 0.46, 0.07), 0, 1.22, -0.21), shirt));
+    for (const x of [-1, 1]) {
+      body.push(cloth(place(new THREE.BoxGeometry(0.12, 0.46, 0.34), x * 0.27, 1.2, -0.02), shirt));
+      body.push(cloth(place(new THREE.BoxGeometry(0.07, 0.4, 0.06), x * 0.2, 1.24, 0.18, 0, 0, x * 0.08), shirt)); // the vest's open front edges
+      body.push(flat(place(new THREE.BoxGeometry(0.24, 0.08, 0.3), x * 0.32, 1.5, -0.01, 0, 0, -x * 0.32), PLATE));
+      for (const z of [-0.08, 0.08]) body.push(flat(place(new THREE.BoxGeometry(0.02, 0.02, 0.02), x * 0.38, 1.49, z), 0x9a9a90));
+    }
+    body.push(flat(place(new THREE.TorusGeometry(0.2, 0.035, 4, 10).rotateX(Math.PI / 2), 0, 1.06, 0), 0x3a2e20));
+    body.push(flat(place(new THREE.BoxGeometry(0.09, 0.07, 0.03), 0, 1.06, 0.2), 0x8a7a50));
   }
-  if (bloat) { // swollen belly
-    body.push(skin(place(new THREE.IcosahedronGeometry(0.3, 1).scale(1.05, 1, 1), 0, 1.12, 0.08)));
-    for (let k = 0; k < 9; k++) { const a = (r() - 0.5) * 2.6, y = 0.95 + r() * 0.35; glow.push(place(new THREE.IcosahedronGeometry(0.028 + r() * 0.025, 0), Math.sin(a) * 0.31, y, 0.08 + Math.cos(a) * 0.3)); }
+  if (boss) { // chitin plates over chest, shoulders and back with glowing cracks; bone spikes; a core in the chest
+    for (const x of [-1, 1]) {
+      body.push(flat(place(new THREE.BoxGeometry(0.22, 0.2, 0.08), x * 0.12, 1.3, 0.2, 0.2, 0, x * 0.2), CHITIN));
+      body.push(flat(place(new THREE.IcosahedronGeometry(0.16, 0).scale(1.3, 0.7, 1.2), x * 0.36, 1.5, 0), CHITIN));
+      glow.push(lit(place(new THREE.BoxGeometry(0.012, 0.2, 0.012), x * 0.012, 1.3, 0.24)));
+    }
+    for (let k = 0; k < 3; k++) { body.push(flat(place(new THREE.BoxGeometry(0.44 - k * 0.06, 0.12, 0.08), 0, 1.38 - k * 0.13, -0.24 + k * 0.01, -0.25), CHITIN)); glow.push(lit(place(new THREE.BoxGeometry(0.34 - k * 0.06, 0.012, 0.012), 0, 1.315 - k * 0.13, -0.27))); }
+    for (let k = 0; k < 7; k++) body.push(bone(place(new THREE.ConeGeometry(0.035 + r() * 0.02, 0.18 + r() * 0.14, 4), (r() - 0.5) * 0.36, 1.2 + k * 0.045, -0.24 - r() * 0.05, -0.9 - r() * 0.4, 0, (r() - 0.5) * 0.5)));
+    for (const x of [-0.36, 0.36]) for (let k = 0; k < 3; k++) body.push(bone(place(new THREE.ConeGeometry(0.03, 0.16, 4), x + (r() - 0.5) * 0.08, 1.58, (r() - 0.5) * 0.1, (r() - 0.5) * 0.6, 0, -Math.sign(x) * (0.4 + r() * 0.5))));
+    glow.push(lit(place(new THREE.IcosahedronGeometry(0.075, 0), 0, 1.16, 0.2)));
+    for (let k = 0; k < 6; k++) glow.push(lit(place(new THREE.IcosahedronGeometry(0.02 + r() * 0.02, 0), (r() - 0.5) * 0.4, 1.02 + r() * 0.12, 0.19)));
+    for (let k = 0; k < 5; k++) body.push(skin(place(new THREE.IcosahedronGeometry(0.06 + r() * 0.05, 0), (r() - 0.5) * 0.45, 1.05 + r() * 0.35, -0.12 + (r() - 0.5) * 0.3)));
   }
-  if (spit) { // a swollen, glowing throat and acid sacs on the shoulders and back
-    for (let k = 0; k < 5; k++) glow.push(place(new THREE.IcosahedronGeometry(0.045 + r() * 0.025, 0), (k % 2 ? 1 : -1) * (0.035 + r() * 0.03), 1.46 + (k >> 1) * 0.035, 0.06));
-    for (let k = 0; k < 6; k++) { const a = r() * Math.PI * 2; glow.push(place(new THREE.IcosahedronGeometry(0.04 + r() * 0.04, 0), Math.cos(a) * 0.2, 1.3 + r() * 0.14, -0.1 + Math.sin(a) * 0.06)); }
+  if (bloat) { // a swollen belly and chest, the last strips of shirt, pustules and glowing veins
+    body.push(skin(place(new THREE.IcosahedronGeometry(0.34, 1).scale(1.05, 1, 1), 0, 1.12, 0.08)));
+    body.push(skin(place(new THREE.IcosahedronGeometry(0.24, 1).scale(1.2, 0.8, 1), 0, 1.33, 0.02)));
+    for (const x of [-0.13, 0.13]) body.push(cloth(place(new THREE.BoxGeometry(0.07, 0.36, 0.3), x, 1.32, 0, 0, 0, x * 0.4), shirt));
+    for (let k = 0; k < 14; k++) { const a = (r() - 0.5) * 2.8, y = 0.92 + r() * 0.5; glow.push(lit(place(new THREE.IcosahedronGeometry(0.026 + r() * 0.028, 0), Math.sin(a) * 0.34, y, 0.08 + Math.cos(a) * 0.33))); }
+    for (let k = 0; k < 5; k++) { const a = (r() - 0.5) * 2; glow.push(lit(place(new THREE.BoxGeometry(0.01, 0.12 + r() * 0.1, 0.01), Math.sin(a) * 0.3, 1.05 + r() * 0.2, 0.08 + Math.cos(a) * 0.32, 0, 0, (r() - 0.5) * 1.2))); }
+  }
+  if (spit) { // a swollen glowing throat, acid sacs on the shoulders and back, green veins up the neck
+    for (let k = 0; k < 5; k++) glow.push(lit(place(new THREE.IcosahedronGeometry(0.045 + r() * 0.025, 0), (k % 2 ? 1 : -1) * (0.035 + r() * 0.03), 1.46 + (k >> 1) * 0.035, 0.06)));
+    for (let k = 0; k < 6; k++) { const a = r() * Math.PI * 2; glow.push(lit(place(new THREE.IcosahedronGeometry(0.04 + r() * 0.04, 0), Math.cos(a) * 0.2, 1.3 + r() * 0.14, -0.1 + Math.sin(a) * 0.06))); }
+    for (let k = 0; k < 4; k++) glow.push(lit(place(new THREE.BoxGeometry(0.008, 0.16, 0.008), (k - 1.5) * 0.05, 1.32, 0.13, 0, 0, (r() - 0.5) * 0.5)));
     body.push(skin(place(new THREE.IcosahedronGeometry(0.09, 1).scale(1.3, 1, 1), 0, 1.48, 0.03))); // the bulging neck
   }
-  // ragged hem
-  if (top) for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + r(); body.push(cloth(place(new THREE.ConeGeometry(0.035, 0.08 + r() * 0.07, 3), Math.sin(a) * 0.15, 0.98, Math.cos(a) * 0.1, Math.PI), top)); }
+  if (run) { // a hood hanging behind the neck and a front pocket
+    body.push(cloth(place(new THREE.BoxGeometry(0.22, 0.14, 0.12), 0, 1.48, -0.13, 0.3), shirt));
+    body.push(cloth(place(new THREE.BoxGeometry(0.2, 0.09, 0.03), 0, 1.1, 0.1), shirt));
+  }
+  // ragged hem and a torn flap
+  if (top) {
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + r(); body.push(cloth(place(new THREE.ConeGeometry(0.035, 0.08 + r() * 0.07, 3), Math.sin(a) * 0.15, 0.98, Math.cos(a) * 0.1, Math.PI), top)); }
+    if (!run) body.push(cloth(place(new THREE.BoxGeometry(0.1, 0.16, 0.015), (r() - 0.5) * 0.2, 0.94, 0.12, 0.25, 0, (r() - 0.5) * 0.6), top));
+  }
+  if (spit) body.push(cloth(place(new THREE.BoxGeometry(0.34, 0.24, 0.24), 0, 0.88, 0), top)); // the gown reaches the knees
   if (ribs) { // torn shirt: dark cavity with bare ribs on the chest
     const side = r() < 0.5 ? -1 : 1;
     body.push(flat(place(new THREE.BoxGeometry(0.17, 0.23, 0.03), 0.065 * side, 1.25, 0.122), CAVITY));
     for (let k = 0; k < 4; k++) {
       const len = k === 1 ? 0.07 : 0.11 + r() * 0.05; // one rib is broken short
-      body.push(shape(place(new THREE.BoxGeometry(len, 0.016, 0.022), 0.065 * side + (0.14 - len) * 0.3 * side, 1.16 + k * 0.052 + (r() - 0.5) * 0.01, 0.138, 0, 0, side * (0.2 + r() * 0.15)), { jitter: 0.006, rand: r, color: P.flat(BONE) }));
+      body.push(bone(place(new THREE.BoxGeometry(len, 0.016, 0.022), 0.065 * side + (0.14 - len) * 0.3 * side, 1.16 + k * 0.052 + (r() - 0.5) * 0.01, 0.138, 0, 0, side * (0.2 + r() * 0.15))));
     }
-  } else if (!bloat) body.push(flat(place(new THREE.BoxGeometry(0.1, 0.07, 0.02), (r() - 0.5) * 0.2, 1.12 + r() * 0.2, brute ? 0.21 : 0.135), 0x3a2420)); // a dry wound
+  } else if (!bloat && !boss) body.push(flat(place(new THREE.BoxGeometry(0.1, 0.07, 0.02), (r() - 0.5) * 0.2, 1.12 + r() * 0.2, heavy ? 0.23 : 0.135), 0x4a1616)); // a wound
+  if (kind === 'walker') body.push(flat(place(new THREE.BoxGeometry(0.09, 0.05, 0.1), r() < 0.5 ? -0.2 : 0.2, 1.46, 0.02), CAVITY)); // a bite out of the shoulder
 
   // head (pivot at the neck top): skull, sockets, nose hole, upper teeth, hair patches, one ear
-  const head = [skin(place(new THREE.IcosahedronGeometry(0.145, 1).scale(1, 1.12, 1.05), 0, 0.14, 0))];
-  head.push(skin(place(new THREE.BoxGeometry(0.17, 0.05, 0.08), 0, 0.17, 0.09), false)); // heavy brow
+  const headGlow = [];
+  const head = [skin(place(new THREE.IcosahedronGeometry(0.145, 1).scale(heavy ? 1.12 : 1, 1.12, 1.05), 0, 0.14, 0))];
+  head.push(skin(place(new THREE.BoxGeometry(heavy ? 0.21 : 0.17, heavy ? 0.06 : 0.05, 0.08), 0, 0.17, 0.09), false)); // heavy brow
   for (const x of [-0.05, 0.05]) head.push(flat(place(new THREE.BoxGeometry(0.055, 0.04, 0.03), x, 0.135, 0.125), CAVITY));
   head.push(flat(place(new THREE.BoxGeometry(0.03, 0.035, 0.03), 0, 0.09, 0.14), CAVITY));
   for (let k = 0; k < 6; k++) if (r() > 0.3) head.push(flat(place(new THREE.BoxGeometry(0.018, 0.03, 0.015), -0.045 + k * 0.018, 0.045, 0.128), BONE));
-  const hair = HAIR[Math.floor(r() * HAIR.length)];
-  for (let k = 0; k < 3 + Math.floor(r() * 5); k++) head.push(flat(place(new THREE.BoxGeometry(0.06 + r() * 0.05, 0.025, 0.06 + r() * 0.05), (r() - 0.5) * 0.18, 0.25 + r() * 0.03, (r() - 0.6) * 0.18, 0, r() * 3, 0), hair));
+  head.push(flat(place(new THREE.BoxGeometry(0.1, 0.03, 0.02), 0, 0.02, 0.13), BLOOD.getHex())); // a bloody chin
+  if (!run && !boss) { const hair = HAIR[Math.floor(r() * HAIR.length)]; for (let k = 0; k < 3 + Math.floor(r() * 5); k++) head.push(flat(place(new THREE.BoxGeometry(0.06 + r() * 0.05, 0.025, 0.06 + r() * 0.05), (r() - 0.5) * 0.18, 0.25 + r() * 0.03, (r() - 0.6) * 0.18, 0, r() * 3, 0), hair)); }
+  if (run) head.push(cloth(place(new THREE.TorusGeometry(0.135, 0.022, 4, 10, Math.PI * 1.3).rotateX(Math.PI / 2).rotateY(Math.PI * 0.85), 0, 0.12, -0.02), shirt)); // the hood's edge round the head
   head.push(skin(place(new THREE.BoxGeometry(0.025, 0.06, 0.04), r() < 0.5 ? -0.135 : 0.135, 0.12, 0)));
+  if (spit) { // the face is splitting: an open cheek glowing green, a growth bulging out of the skull
+    const s = r() < 0.5 ? -1 : 1;
+    head.push(flat(place(new THREE.BoxGeometry(0.03, 0.07, 0.06), s * 0.12, 0.08, 0.07), CAVITY));
+    headGlow.push(lit(place(new THREE.BoxGeometry(0.012, 0.05, 0.04), s * 0.125, 0.08, 0.07)));
+    head.push(skin(place(new THREE.IcosahedronGeometry(0.08, 0).scale(1, 0.8, 1), -s * 0.08, 0.27, -0.04)));
+    headGlow.push(lit(place(new THREE.IcosahedronGeometry(0.04, 0), -s * 0.1, 0.28, -0.02)));
+  }
+  if (boss) for (let k = 0; k < 3; k++) head.push(bone(place(new THREE.ConeGeometry(0.03, 0.18, 4), (k - 1) * 0.07, 0.3, -0.05, -0.5 - Math.abs(k - 1) * 0.3, 0, (k - 1) * 0.5)));
   // jaw hangs open from its own pivot
-  const jaw = [skin(place(new THREE.BoxGeometry(spit ? 0.15 : 0.13, 0.045, spit ? 0.13 : 0.11), 0, -0.03, 0.05))];
-  if (spit) jaw.push(flat(place(new THREE.BoxGeometry(0.1, 0.012, 0.08), 0, -0.005, 0.06), 0x6aa82a)); // acid on the tongue
+  const jaw = [skin(place(new THREE.BoxGeometry(spit ? 0.15 : heavy ? 0.16 : 0.13, 0.045, spit ? 0.13 : 0.11), 0, -0.03, 0.05))];
+  if (spit) { jaw.push(flat(place(new THREE.BoxGeometry(0.1, 0.012, 0.08), 0, -0.005, 0.06), 0x6aa82a)); for (let k = 0; k < 3; k++) jaw.push(flat(place(new THREE.BoxGeometry(0.01, 0.05 + r() * 0.06, 0.01), (k - 1) * 0.04, -0.08, 0.09), 0x8ad03a)); } // acid on the tongue, dripping
+  if (boss) for (const x of [-0.06, 0.06]) jaw.push(bone(place(new THREE.ConeGeometry(0.014, 0.07, 4), x, 0.02, 0.1)));
   for (let k = 0; k < 5; k++) if (r() > 0.35) jaw.push(flat(place(new THREE.BoxGeometry(0.017, 0.025, 0.014), -0.036 + k * 0.018, -0.002, 0.1), BONE));
-  const eyes = [], eyeSize = 0.016 + r() * 0.006;
-  for (const x of [-0.05, 0.05]) eyes.push(place(new THREE.BoxGeometry(eyeSize, eyeSize, 0.01), x + (r() - 0.5) * 0.01, 0.135, 0.142));
+  const eyes = [], eyeSize = (boss ? 0.026 : 0.02) + r() * 0.006;
+  for (const x of [-0.05, 0.05]) eyes.push(lit(place(new THREE.BoxGeometry(eyeSize, eyeSize, 0.01), x + (r() - 0.5) * 0.01, 0.135, 0.142)));
+  if (boss) for (const x of [-0.035, 0.035]) eyes.push(lit(place(new THREE.BoxGeometry(0.016, 0.014, 0.01), x, 0.185, 0.135)));
 
-  // arms (pivot at the shoulder): sleeve or bare bony arm, forearm, claw hand
+  // arms (pivot at the shoulder, the elbow 0.3 below): sleeve or bare arm, forearm, claw hand or fist
+  const sleeveless = heavy || bloat || spit;
   const arm = (bare, big = false) => {
-    bare = bare || !top;
-    const k = (brute ? 1.7 : run ? 0.9 : 1) * (big ? 1.45 : 1);
-    const g = [bare ? skin(limb(0.05 * k, 0.042 * k, 0.3)) : cloth(limb(0.062 * k, 0.052 * k, 0.3), shirt)];
-    if (brute) { g.push(skin(place(limb(0.042 * k, 0.032 * k * 1.2, 0.28), 0, -0.3, 0))); g.push(skin(place(new THREE.BoxGeometry(0.13 * k / 1.7, 0.12 * k / 1.7, 0.06 * k / 1.7), 0, -0.63, 0))); if (big) for (let i = 0; i < 3; i++) g.push(shape(place(new THREE.ConeGeometry(0.025, 0.12, 4), -0.04 + i * 0.04, -0.72, 0.03, Math.PI), { rand: r, color: P.flat(BONE) })); return g; } // club fists (the boss's right one is huge, with bone claws)
-    if (!bare) for (let i = 0; i < 3; i++) g.push(cloth(place(new THREE.ConeGeometry(0.025, 0.06, 3), (r() - 0.5) * 0.08, -0.31, (r() - 0.5) * 0.08, Math.PI), shirt));
-    g.push(skin(place(limb(0.042, 0.032, 0.28), 0, -0.3, 0)));
-    g.push(skin(place(new THREE.BoxGeometry(0.07, 0.08, 0.03), 0, -0.62, 0)));
-    for (let f = 0; f < 3; f++) {
-      g.push(skin(place(new THREE.BoxGeometry(0.014, 0.07, 0.014), -0.022 + f * 0.022, -0.69, 0.012, 0.35, 0, 0), false));
-      g.push(flat(place(new THREE.BoxGeometry(0.014, 0.018, 0.014), -0.022 + f * 0.022, -0.728, 0.03, 0.6, 0, 0), NAIL));
+    bare = bare || sleeveless || !top;
+    const k = (heavy ? 1.7 : run ? 0.88 : 1) * (big ? 1.45 : 1);
+    const up = [bare ? skin(limb(0.05 * k, 0.042 * k, 0.3)) : cloth(limb(0.062 * k, 0.052 * k, 0.3), shirt)], low = [];
+    if (heavy) {
+      up.push(skin(place(new THREE.IcosahedronGeometry(0.05 * k, 0).scale(1, 1.4, 1), 0, -0.13, 0.03))); // biceps
+      low.push(skin(place(limb(0.042 * k, 0.032 * k * 1.2, 0.28), 0, -0.3, 0)));
+      low.push(skin(place(new THREE.BoxGeometry(0.13 * k / 1.7, 0.12 * k / 1.7, 0.06 * k / 1.7), 0, -0.63, 0)));
+      if (brute) low.push(flat(place(new THREE.TorusGeometry(0.05 * k, 0.012, 4, 8).rotateX(Math.PI / 2), 0, -0.52, 0), 0x5a5a56)); // a wrist wrap
+      if (boss) low.push(flat(place(new THREE.BoxGeometry(0.1 * k / 1.7, 0.2, 0.06), 0, -0.44, 0.045 * k), CHITIN));
+      if (big) for (let i = 0; i < 3; i++) low.push(bone(place(new THREE.ConeGeometry(0.025, 0.12, 4), -0.04 + i * 0.04, -0.72, 0.03, Math.PI))); // the boss's huge right fist has bone claws
+    } else {
+      if (!bare) for (let i = 0; i < 3; i++) up.push(cloth(place(new THREE.ConeGeometry(0.025, 0.06, 3), (r() - 0.5) * 0.08, -0.31, (r() - 0.5) * 0.08, Math.PI), shirt));
+      low.push(skin(place(limb(0.042, 0.032, 0.28), 0, -0.3, 0)));
+      low.push(skin(place(new THREE.BoxGeometry(0.07, 0.08, 0.03), 0, -0.62, 0)));
+      for (let f = 0; f < 3; f++) {
+        low.push(skin(place(new THREE.BoxGeometry(0.014, 0.07, 0.014), -0.022 + f * 0.022, -0.69, 0.012, 0.35, 0, 0), false));
+        low.push(flat(place(new THREE.BoxGeometry(0.014, 0.018, 0.014), -0.022 + f * 0.022, -0.728, 0.03, 0.6, 0, 0), NAIL));
+      }
     }
-    return g;
+    for (const g of low) g.translate(0, ARM.upper, 0); // the forearm hangs from the elbow
+    return { up: mergeGeometries(up, false), low: mergeGeometries(low, false) };
   };
-  // legs (pivot at the hip): thigh, shin (torn trousers show a bony shin), shoe or bare foot
-  const leg = (torn, bare) => {
-    const k = brute ? 1.45 : 1;
-    const g = [cloth(limb(0.092 * k, 0.072 * k, 0.44), pants)];
-    if (torn) {
-      g.push(skin(place(limb(0.055, 0.04, 0.42), 0, -0.44, 0)));
-      for (let i = 0; i < 4; i++) g.push(cloth(place(new THREE.ConeGeometry(0.03, 0.08, 3), (r() - 0.5) * 0.1, -0.47, (r() - 0.5) * 0.1, Math.PI), pants));
-    } else g.push(cloth(place(limb(0.07, 0.058, 0.42), 0, -0.44, 0), pants));
-    g.push(bare ? skin(place(new THREE.BoxGeometry(0.085, 0.06, 0.22), 0, -0.89, 0.05)) : flat(place(new THREE.BoxGeometry(0.1, 0.075, 0.25), 0, -0.885, 0.05), 0x2a2420));
-    return g;
+  // legs (pivot at the hip, the knee 0.44 below): thigh, shin (torn trousers show a bony shin), shoe or bare foot
+  const leg = (torn, bare, side) => {
+    const k = heavy ? 1.45 : run ? 0.9 : 1;
+    const up = [cloth(limb(0.092 * k, 0.072 * k, 0.44), pants)], low = [];
+    if (torn && !heavy) {
+      low.push(skin(place(limb(0.055, 0.04, 0.42), 0, -0.44, 0)));
+      for (let i = 0; i < 4; i++) low.push(cloth(place(new THREE.ConeGeometry(0.03, 0.08, 3), (r() - 0.5) * 0.1, -0.47, (r() - 0.5) * 0.1, Math.PI), pants));
+    } else low.push(cloth(place(limb(0.07 * k, 0.058 * k, 0.42), 0, -0.44, 0), pants));
+    if (run) { up.push(flat(place(new THREE.BoxGeometry(0.012, 0.42, 0.02), side * 0.08, -0.22, 0), STRIPE)); low.push(flat(place(new THREE.BoxGeometry(0.012, 0.36, 0.02), side * 0.062, -0.64, 0), STRIPE)); }
+    if (brute) low.push(flat(place(new THREE.BoxGeometry(0.13, 0.12, 0.05), 0, -0.47, 0.09), PLATE)); // knee pad
+    if (boss) low.push(flat(place(new THREE.BoxGeometry(0.11, 0.26, 0.06), 0, -0.6, 0.08), CHITIN));
+    if (heavy) low.push(flat(place(new THREE.BoxGeometry(0.16, 0.12, 0.3), 0, -0.87, 0.05), boss ? CHITIN : 0x2a2420)); // boots, or a hoof of chitin
+    else if (bare && !run) low.push(skin(place(new THREE.BoxGeometry(0.085, 0.06, 0.22), 0, -0.89, 0.05)));
+    else { low.push(flat(place(new THREE.BoxGeometry(0.1, 0.06, 0.25), 0, -0.88, 0.05), run ? 0x3a3a3c : 0x2a2420)); if (run) low.push(flat(place(new THREE.BoxGeometry(0.104, 0.02, 0.26), 0, -0.91, 0.05), 0xd0ccc0)); }
+    for (const g of low) g.translate(0, LEG.thigh, 0); // the shin hangs from the knee
+    return { up: mergeGeometries(up, false), low: mergeGeometries(low, false) };
   };
   const m = (list) => mergeGeometries(list, false);
   return {
-    glow: glow.length ? mergeGeometries(glow, false) : null, glowMat: KIND_EYE[kind] || null,
+    glow: glow.length ? mergeGeometries(glow, false) : null, glowMat: KIND_EYE[kind] || null, headGlow: headGlow.length ? mergeGeometries(headGlow, false) : null,
     body: m(body), head: m(head), jaw: m(jaw), eyes: mergeGeometries(eyes, false),
     // the rig faces +Z, so its right side is -X
-    armL: m(arm(bareArm === 'L')), armR: m(arm(bareArm === 'R', boss)),
-    legL: m(leg(tornLeg === 'L', bareFoot === 'L')), legR: m(leg(tornLeg === 'R', bareFoot === 'R')),
+    armL: arm(bareArm === 'L'), armR: arm(bareArm === 'R', boss),
+    legL: leg(tornLeg === 'L', bareFoot === 'L', 1), legR: leg(tornLeg === 'R', bareFoot === 'R', -1),
     eye: KIND_EYE[kind] || EYE[v % 5 === 4 ? 2 : v % 2], tilt: (r() - 0.5) * 0.7, limp: r() < 0.5 ? 'L' : 'R', reach: r() < 0.5 ? 'L' : 'R',
+    wide: heavy ? 0.33 : bloat ? 0.27 : run ? 0.22 : 0.25, hipW: heavy ? 0.13 : bloat ? 0.12 : 0.1,
   };
 }
 
 const cache = {};
+// returns { root, body, spine, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, glow, eyes, skin, headMeshes, ... }
 export function buildZombieRig(variant, scale = 1, kind = 'walker') {
   const v = ((variant % VARIANTS) + VARIANTS) % VARIANTS, key = `${kind}${v}`;
   const G = cache[key] || (cache[key] = buildVariant(v, kind));
-  const mesh = (g, mat = MAT) => new THREE.Mesh(g, mat);
+  const skinMeshes = [];
+  const mesh = (g, mat = MAT) => { const o = new THREE.Mesh(g, mat); if (mat === MAT) skinMeshes.push(o); return o; };
   const root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   // the upper body bends at the hip (SPINE_Y): hunch, flinch; the legs stay planted
   const spine = new THREE.Group(); spine.position.y = SPINE_Y; body.add(spine);
   const torso = mesh(G.body); torso.position.y = -SPINE_Y; spine.add(torso);
-  if (G.glow) torso.add(mesh(G.glow, G.glowMat));
+  const glow = G.glow ? new THREE.Mesh(G.glow, G.glowMat) : null;
+  if (glow) torso.add(glow);
   const head = new THREE.Group(); head.position.set(0, 1.56 - SPINE_Y, 0.02); spine.add(head);
-  head.add(mesh(G.head)); head.add(mesh(G.eyes, G.eye));
-  const jaw = new THREE.Group(); jaw.position.set(0, 0.06, 0.01); head.add(jaw); jaw.add(mesh(G.jaw));
-  const armL = new THREE.Group(), armR = new THREE.Group();
-  armL.position.set(0.25, 1.41 - SPINE_Y, 0); armR.position.set(-0.25, 1.41 - SPINE_Y, 0);
-  armL.add(mesh(G.armL)); armR.add(mesh(G.armR)); spine.add(armL, armR);
-  const legL = new THREE.Group(), legR = new THREE.Group();
-  legL.position.set(0.1, 0.93, 0); legR.position.set(-0.1, 0.93, 0);
-  legL.add(mesh(G.legL)); legR.add(mesh(G.legR)); body.add(legL, legR);
+  const headMesh = mesh(G.head), eyes = new THREE.Mesh(G.eyes, G.eye);
+  head.add(headMesh, eyes);
+  if (G.headGlow) head.add(new THREE.Mesh(G.headGlow, G.glowMat));
+  const jaw = new THREE.Group(); jaw.position.set(0, 0.06, 0.01); head.add(jaw);
+  const jawMesh = mesh(G.jaw); jaw.add(jawMesh);
+  const limbPair = (A, x, y, lowY) => { const g = new THREE.Group(); g.position.set(x, y, 0); g.add(mesh(A.up)); const j = new THREE.Group(); j.position.y = -lowY; j.add(mesh(A.low)); g.add(j); return [g, j]; };
+  const [armL, elbowL] = limbPair(G.armL, G.wide, 1.41 - SPINE_Y, ARM.upper), [armR, elbowR] = limbPair(G.armR, -G.wide, 1.41 - SPINE_Y, ARM.upper);
+  spine.add(armL, armR);
+  const [legL, kneeL] = limbPair(G.legL, G.hipW, LEG.hip, LEG.thigh), [legR, kneeR] = limbPair(G.legR, -G.hipW, LEG.hip, LEG.thigh);
+  body.add(legL, legR);
   root.scale.setScalar(scale);
-  return { root, body, spine, head, jaw, armL, armR, legL, legR, tilt: G.tilt, limp: G.limp, reach: G.reach };
+  return { root, body, spine, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, glow, eyes, skin: skinMeshes, headMeshes: [headMesh, jawMesh], tilt: G.tilt, limp: G.limp, reach: G.reach };
 }

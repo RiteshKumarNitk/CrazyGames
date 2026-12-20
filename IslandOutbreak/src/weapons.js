@@ -41,7 +41,7 @@ export class Weapon {
     }
   }
   // fires from the camera centre; returns a list of hits for the game to apply
-  // ctx: { cam, ground, zombies, muzzle (Vector3), fx, sfx, houses }
+  // ctx: { cam, ground, zombies, muzzle (Vector3), fx, sfx, houses, t0 (where hits start counting, metres from the camera) }
   fire(ctx) {
     if (this.cool > 0 || this.reloading) return null;
     if (this.ammo <= 0) { ctx.sfx.empty(); this.cool = 0.25; this.startReload(ctx.sfx); return null; }
@@ -54,7 +54,7 @@ export class Weapon {
     for (let p = 0; p < this.G.pellets; p++) {
       const d = _m.copy(_d);
       d.x += (Math.random() - 0.5) * this.G.spread * 2; d.y += (Math.random() - 0.5) * this.G.spread * 2; d.z += (Math.random() - 0.5) * this.G.spread * 2; d.normalize();
-      const t0 = 3.2; // skip the space between the camera and the player
+      const t0 = ctx.t0 ?? 3.2; // skip the space between the camera and the player (first person: almost none)
       // every zombie on the line, nearest first; piercing rounds go through more than one
       const on = [];
       for (const z of ctx.zombies) { const h = z.hitTest(_o, d, this.G.range); if (h && h.t > t0) on.push(h); }

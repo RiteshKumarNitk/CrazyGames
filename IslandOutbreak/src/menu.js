@@ -1,57 +1,137 @@
-// Main page panels: the avatar editor and the shop. Plain DOM, rebuilt on every change (the lists are small).
+// Main page: the home menu and its panels (Survivor, Loadout, Armory, Upgrades, Camp, Missions, Daily, Settings).
+// Plain DOM, rebuilt on every change (the lists are small). Buying and equipping go through shop.js and camp.js,
+// so the rules and the save stay exactly as they were.
 import { AVATAR, cleanAvatar, randomAvatar } from './survivorModel.js';
 import { CAMP, campCost, buyCamp } from './camp.js';
-import { UPGRADES, OUTFITS, GUN_UNLOCKS, upgradeCost, buyUpgrade, buyOutfit, buyGun, equipGun, outfitFor, owns } from './shop.js';
+import { UPGRADES, OUTFITS, GUN_UNLOCKS, upgradeCost, buyUpgrade, buyOutfit, buyGun, equipGun, outfitFor, owns, mods } from './shop.js';
+import { missionText } from './missions.js';
+import { dailyMods, initDaily, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD } from './modes.js';
+import { WEAPON_ORDER, WEAPON_INFO, RARITY_NAMES, CATEGORIES, gunStats } from './armory.js';
+import { GUNS } from './weapons.js';
+import { GUN_ICONS, ICON } from './icons.js';
+import { levelOf, profileXp } from './profile.js';
 
+const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const hex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+const coin = (n) => `<span class="coin"></span>${n}`;
+const head = (title, save) => `<div class="pHead"><button class="back" data-act="back" aria-label="Back">${ICON.back}</button><h2>${title}</h2><div class="wallet">${coin(`<span class="coinVal">${save.coins}</span>`)}</div></div>`;
+const pips = (n, max) => `<div class="pips">${Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
+export const MODE_NAMES = { classic: 'Classic', nights: 'Endless Nights', daily: 'Daily challenge' };
+const SURVIVOR_UPS = ['hp', 'speed', 'door'], WEAPON_UPS = ['dmg', 'mag', 'reload'];
 
+// one shop upgrade as a row with level pips and a price button
+function upgradeRow(S, u) {
+  const lvl = S.upg[u.id] || 0, max = lvl >= u.max, cost = upgradeCost(u, lvl);
+  return `<div class="item">${ICON.upgrades}<div class="iTxt"><b>${esc(u.name)}</b><span>${esc(u.desc)} per level</span>${pips(lvl, u.max)}</div>
+    <button class="btn small ${max ? '' : 'primary'}" data-up="${u.id}" ${max || S.coins < cost ? 'disabled' : ''}>${max ? 'Max' : coin(cost)}</button></div>`;
+}
+// the mission list (main page panel and the game-over screen)
+export function missionRows(save) {
+  return save.missions.map((m) => `<div class="item"><div class="mis"><span class="misT">${esc(missionText(m))}</span><span class="misR">${coin(m.reward)}</span>
+    <div class="misBar"><i style="width:${Math.min(100, (100 * m.n) / m.goal)}%"></i></div><small>${Math.min(m.n, m.goal)} / ${m.goal}</small></div></div>`).join('');
+}
+// a click handler that finds the button and hands its data to fn
+const onButton = (root, fn) => root.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && root.contains(b) && !b.disabled) fn(b, b.dataset); });
+
+// ------------------------------------------------------------------ home
+// ctx: { save, sfx, onPlay(mode), onPanel(id) }
+export class HomeMenu {
+  constructor(ctx) {
+    this.ctx = ctx; this.mode = 'classic';
+    $('playIco').innerHTML = ICON.play; $('contIco').innerHTML = ICON.resume; $('pRankIco').innerHTML = ICON.rank; $('pBestIco').innerHTML = ICON.wave;
+    $('modeNights').insertAdjacentHTML('afterbegin', `<span id="nightsIco">${ICON.moon}</span>`);
+    onButton($('modeSel'), (b, d) => { this.mode = d.mode; ctx.sfx.repair(); this.render(); });
+    $('btnPlay').addEventListener('click', () => ctx.onPlay(this.mode));
+    $('btnContinue').addEventListener('click', () => ctx.onPlay(ctx.save.lastMode));
+    onButton($('tiles'), (b, d) => ctx.onPanel(d.panel));
+  }
+  render() {
+    const S = this.ctx.save, D = initDaily(S), nightsOpen = S.best >= NIGHTS_UNLOCK;
+    if (this.mode === 'nights' && !nightsOpen) this.mode = 'classic';
+    // profile: level, coins, best wave
+    const L = levelOf(profileXp(S));
+    $('pLevel').textContent = `Level ${L.level}`; $('pRank').innerHTML = `${L.rank}<span class="xpTo">, ${L.need - L.xp} xp to go</span>`;
+    $('pXp').style.width = `${(100 * L.xp) / L.need}%`;
+    $('pBest').textContent = S.best ? S.best : '-';
+    // modes and the play button
+    const nb = $('modeNights'); nb.disabled = !nightsOpen; nb.title = nightsOpen ? '' : `Reach wave ${NIGHTS_UNLOCK} in Classic to unlock`;
+    $('nightsIco').innerHTML = nightsOpen ? ICON.moon : ICON.lock;
+    for (const b of $('modeSel').children) b.classList.toggle('on', b.dataset.mode === this.mode);
+    const today = dailyMods(), reward = DAILY_REWARD + 25 * Math.min(10, D.streak);
+    const sub = {
+      classic: S.best ? `Waves of the dead and a boss every 10th wave. Best wave ${S.best}.` : 'Waves of the dead and a boss every 10th wave.',
+      nights: `Every wave is a night and coins pay double.${S.bestNights ? ` Best wave ${S.bestNights}.` : ''}`,
+      daily: `${today.map((m) => m.name).join(' + ')}. ${D.claimed ? 'Today\u2019s reward is claimed.' : `Reach wave ${DAILY_GOAL} for ${reward} coins.`}`,
+    }[this.mode];
+    $('playSub').textContent = sub;
+    const play = $('btnPlay'); play.classList.toggle('night', this.mode === 'nights'); play.classList.toggle('daily', this.mode === 'daily');
+    // continue: the mode played last time
+    const last = S.lastMode && MODE_NAMES[S.lastMode] && (S.lastMode !== 'nights' || nightsOpen) ? S.lastMode : null;
+    $('btnContinue').classList.toggle('hidden', !last);
+    if (last) { const best = last === 'nights' ? S.bestNights : last === 'daily' ? D.best : S.best; $('contSub').textContent = `${MODE_NAMES[last]}${best ? `, best wave ${best}` : ''}`; }
+    // the tiles
+    const ownedGuns = S.guns.length, upLv = UPGRADES.reduce((a, u) => a + (S.upg[u.id] || 0), 0), upMax = UPGRADES.reduce((a, u) => a + u.max, 0);
+    const built = CAMP.filter((u) => S.camp[u.id] > 0).length;
+    const nearest = S.missions.slice().sort((a, b) => b.n / b.goal - a.n / a.goal)[0];
+    const tiles = [
+      { id: 'loadout', icon: ICON.loadout, name: 'Loadout', sub: S.primary ? `Pistol + ${GUNS[S.primary].name}` : 'Pistol only' },
+      { id: 'armory', icon: ICON.armory, name: 'Armory', sub: `${ownedGuns + 1} of 4 guns` },
+      { id: 'upgrades', icon: ICON.upgrades, name: 'Upgrades', sub: `${upLv} of ${upMax} levels` },
+      { id: 'avatar', icon: ICON.survivor, name: 'Survivor', sub: 'Look and outfits' },
+      { id: 'camp', icon: ICON.camp, name: 'Camp', sub: built ? `${built} of ${CAMP.length} built` : 'Build your base' },
+      { id: 'missions', icon: ICON.missions, name: 'Missions', sub: nearest ? `${missionText(nearest)} (${Math.min(nearest.n, nearest.goal)}/${nearest.goal})` : '' },
+      { id: 'daily', icon: ICON.daily, name: 'Daily rewards', sub: D.claimed ? 'Claimed today' : `${reward} coins today`, badge: D.claimed ? '' : 'Ready' },
+      { id: 'settings', icon: ICON.settings, name: 'Settings', sub: 'Sound and controls' },
+      { id: 'how', icon: ICON.how, name: 'How to play', sub: 'Controls and tips' },
+    ];
+    $('tiles').innerHTML = tiles.map((t) => `<button class="tile" data-panel="${t.id}">${t.icon}<b>${t.name}</b><small>${esc(t.sub)}</small>${t.badge ? `<span class="badge">${t.badge}</span>` : ''}</button>`).join('');
+  }
+}
+
+// ------------------------------------------------------------------ survivor (avatar editor)
 export const AVATAR_TABS = [
   { id: 'body', name: 'Body', keys: ['build', 'skin'] },
-  { id: 'hair', name: 'Hair & face', keys: ['hair', 'hairColor', 'face'] },
+  { id: 'hair', name: 'Hair and face', keys: ['hair', 'hairColor', 'face'] },
   { id: 'clothes', name: 'Clothes', keys: ['top', 'topColor', 'pants', 'pantsColor', 'shoes'] },
   { id: 'gear', name: 'Gear', keys: ['hat', 'extra'] },
 ];
 
-// ctx: { save, sfx, onPreview(avatar), onSave(), toast(text) }
+// ctx: { save, sfx, onPreview(avatar), onSave(), onClose(), toast(text) }
 export class AvatarEditor {
-  constructor(root, ctx) { this.root = root; this.ctx = ctx; this.tab = 'body'; this.draft = null; root.addEventListener('click', (e) => this.click(e)); }
+  constructor(root, ctx) { this.root = root; this.ctx = ctx; this.tab = 'body'; this.draft = null; onButton(root, (b) => this.click(b)); }
   open() { this.draft = { ...this.ctx.save.avatar }; this.render(); }
   unowned() { return OUTFITS.filter((o) => this.draft[o.slot] === o.value && !this.ctx.save.owned.includes(o.id)); }
   render() {
     const S = this.ctx.save, tab = AVATAR_TABS.find((t) => t.id === this.tab);
-    let h = `<div class="tabs">${AVATAR_TABS.map((t) => `<button data-tab="${t.id}" class="${t.id === this.tab ? 'on' : ''}">${t.name}</button>`).join('')}</div><div class="opts">`;
+    let h = `${head('Survivor', S)}<div class="tabs">${AVATAR_TABS.map((t) => `<button data-tab="${t.id}" class="${t.id === this.tab ? 'on' : ''}">${t.name}</button>`).join('')}</div><div class="opts">`;
     for (const k of tab.keys) {
       const spec = AVATAR[k];
-      h += `<div class="optRow"><div class="optLbl">${spec.label}</div><div class="chips">`;
+      h += `<div><div class="optLbl">${spec.label}</div><div class="chips">`;
       if (spec.colors) h += spec.colors.map((c, i) => `<button class="sw${this.draft[k] === i ? ' on' : ''}" data-k="${k}" data-v="${i}" style="background:${hex(c)}" aria-label="${spec.label} ${i + 1}"></button>`).join('');
       else h += spec.options.map((o) => {
         const lock = !owns(S, k, o.id), of = outfitFor(k, o.id);
-        return `<button class="chip${this.draft[k] === o.id ? ' on' : ''}${lock ? ' lock' : ''}" data-k="${k}" data-v="${o.id}">${esc(o.name)}${lock ? ` <i>&#128274; ${of.price}</i>` : ''}</button>`;
+        return `<button class="chip${this.draft[k] === o.id ? ' on' : ''}${lock ? ' lock' : ''}" data-k="${k}" data-v="${o.id}">${esc(o.name)}${lock ? `<i>${of.price}</i>` : ''}</button>`;
       }).join('');
       h += '</div></div>';
     }
     h += '</div>';
     const need = this.unowned(), cost = need.reduce((a, o) => a + o.price, 0);
-    h += need.length ? `<div class="buyBar">Trying on: ${need.map((o) => esc(o.name)).join(', ')}<button class="btn small" data-act="buyAll" ${S.coins < cost ? 'disabled' : ''}>Buy &middot; <span class="coin"></span>${cost}</button></div>` : '';
-    h += `<div class="row"><button class="btn grey small" data-act="random">Random</button><button class="btn small" data-act="done">Done</button></div>`;
+    h += need.length ? `<div class="buyBar"><span>Trying on ${need.map((o) => esc(o.name)).join(', ')}</span><button class="btn small primary" data-act="buyAll" ${S.coins < cost ? 'disabled' : ''}>Buy ${coin(cost)}</button></div>` : '';
+    h += `<div class="pFoot"><button class="btn small ghost" data-act="random">Random</button><button class="btn small primary" data-act="done">Save look</button></div>`;
     this.root.innerHTML = h;
   }
-  click(e) {
-    const b = e.target.closest('button'); if (!b || !this.draft) return;
-    const S = this.ctx.save, sfx = this.ctx.sfx;
-    if (b.dataset.tab) { this.tab = b.dataset.tab; sfx.repair(); this.render(); return; }
-    if (b.dataset.k) {
-      const k = b.dataset.k, v = AVATAR[k].colors ? +b.dataset.v : b.dataset.v;
-      this.draft[k] = v; sfx.repair(); this.ctx.onPreview(this.draft); this.render(); return;
-    }
-    const act = b.dataset.act;
-    if (act === 'random') { this.draft = cleanAvatar(randomAvatar()); sfx.repair(); this.ctx.onPreview(this.draft); this.render(); }
-    if (act === 'buyAll') {
+  click(b) {
+    if (!this.draft) return;
+    const S = this.ctx.save, sfx = this.ctx.sfx, d = b.dataset;
+    if (d.tab) { this.tab = d.tab; sfx.repair(); this.render(); return; }
+    if (d.k) { const k = d.k; this.draft[k] = AVATAR[k].colors ? +d.v : d.v; sfx.repair(); this.ctx.onPreview(this.draft); this.render(); return; }
+    if (d.act === 'random') { this.draft = cleanAvatar(randomAvatar()); sfx.repair(); this.ctx.onPreview(this.draft); this.render(); }
+    if (d.act === 'buyAll') {
       for (const o of this.unowned()) { const r = buyOutfit(S, o.id); if (!r.ok) { sfx.deny(); this.ctx.toast('Not enough coins'); this.render(); return; } }
-      sfx.buy(); this.ctx.toast('Bought! Looking sharp.'); this.ctx.onSave(); this.render();
+      sfx.buy(); this.ctx.toast('Bought. Looking sharp.'); this.ctx.onSave(); this.render();
     }
-    if (act === 'done') {
+    if (d.act === 'done' || d.act === 'back') {
       // anything still not bought goes back to what was worn before
       for (const o of this.unowned()) this.draft[o.slot] = S.avatar[o.slot];
       S.avatar = cleanAvatar(this.draft); this.ctx.onPreview(S.avatar); this.ctx.onSave(); this.ctx.onClose();
@@ -60,69 +140,186 @@ export class AvatarEditor {
   cancel() { if (this.draft) this.ctx.onPreview(this.ctx.save.avatar); this.draft = null; }
 }
 
-// ctx: { save, sfx, onSave(), onWear(slot, value), toast(text) }
-export class ShopPanel {
-  constructor(root, ctx) { this.root = root; this.ctx = ctx; this.tab = 'upgrades'; root.addEventListener('click', (e) => this.click(e)); }
-  open() { this.render(); }
+// ------------------------------------------------------------------ armory: weapon preview, stats, unlocks and weapon upgrades
+// ctx: { save, sfx, onSave(), onClose(), toast(text) }
+export class ArmoryPanel {
+  constructor(root, ctx) { this.root = root; this.ctx = ctx; this.cat = 'all'; this.sel = null; onButton(root, (b, d) => this.click(b, d)); }
+  open() { this.sel = this.ctx.save.primary || this.sel || 'pistol'; this.render(); }
+  owned(id) { return id === 'pistol' || this.ctx.save.guns.includes(id); }
   render() {
-    const S = this.ctx.save;
-    const tab = (id, name) => `<button data-tab="${id}" class="${this.tab === id ? 'on' : ''}">${name}</button>`;
-    let h = `<div class="tabs">${tab('upgrades', 'Upgrades')}${tab('guns', 'Guns')}${tab('outfits', 'Outfits')}</div><div class="shopList">`;
-    if (this.tab === 'guns') {
-      h += `<div class="item"><div class="iTxt"><b>Pistol</b><span>Always carried. Endless ammo.</span></div><button class="btn small ${S.primary ? '' : 'grey'}" data-equip="" ${S.primary ? '' : 'disabled'}>${S.primary ? 'Pistol only' : 'Equipped'}</button></div>`;
-      for (const g of GUN_UNLOCKS) {
-        const have = S.guns.includes(g.id), on = S.primary === g.id;
-        h += `<div class="item"><div class="iTxt"><b>${esc(g.name)}</b><span>${esc(g.desc)}</span></div>
-          ${have ? `<button class="btn small ${on ? 'grey' : ''}" data-equip="${g.id}" ${on ? 'disabled' : ''}>${on ? 'Equipped' : 'Equip'}</button>` : `<button class="btn small" data-gun="${g.id}" ${S.coins < g.price ? 'disabled' : ''}><span class="coin"></span>${g.price}</button>`}</div>`;
-      }
-      h += '<div class="iTxt" style="padding:0 1vh"><span>Supply drops can also hand you any gun for one run.</span></div>';
-    } else if (this.tab === 'upgrades') {
-      for (const u of UPGRADES) {
-        const lvl = S.upg[u.id] || 0, max = lvl >= u.max, cost = upgradeCost(u, lvl);
-        h += `<div class="item"><div class="iTxt"><b>${esc(u.name)}</b><span>${esc(u.desc)}</span><div class="pips">${Array.from({ length: u.max }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div></div>
-          <button class="btn small" data-up="${u.id}" ${max || S.coins < cost ? 'disabled' : ''}>${max ? 'Max' : `<span class="coin"></span>${cost}`}</button></div>`;
-      }
-    } else {
-      for (const o of OUTFITS) {
-        const have = S.owned.includes(o.id), worn = S.avatar[o.slot] === o.value;
-        h += `<div class="item"><div class="iTxt"><b>${esc(o.name)}</b><span>${{ top: 'Top', pants: 'Trousers', hat: 'Hat', extra: 'Extra' }[o.slot]}</span></div>
-          ${have ? `<button class="btn small ${worn ? 'grey' : ''}" data-wear="${o.id}" ${worn ? 'disabled' : ''}>${worn ? 'Wearing' : 'Wear'}</button>` : `<button class="btn small" data-buy="${o.id}" ${S.coins < o.price ? 'disabled' : ''}><span class="coin"></span>${o.price}</button>`}</div>`;
-      }
+    const S = this.ctx.save, list = WEAPON_ORDER.filter((id) => this.cat === 'all' || WEAPON_INFO[id].cat === this.cat);
+    if (!list.includes(this.sel)) this.sel = list[0];
+    const id = this.sel, I = WEAPON_INFO[id], G = GUNS[id], unlock = GUN_UNLOCKS.find((g) => g.id === id);
+    const have = this.owned(id), equipped = id === 'pistol' ? !S.primary : S.primary === id;
+    const status = (w) => w === 'pistol' ? 'Always carried' : S.primary === w ? '<span class="eq">Equipped</span>' : this.owned(w) ? 'Owned' : coin(GUN_UNLOCKS.find((g) => g.id === w).price);
+    let h = `${head('Armory', S)}<div class="tabs">${CATEGORIES.map((c) => `<button data-cat="${c.id}" class="${c.id === this.cat ? 'on' : ''}">${c.name}</button>`).join('')}</div><div class="arWrap"><div class="arList">`;
+    h += list.map((w) => { const R = WEAPON_INFO[w].rarity; return `<button class="wcard r-${R}${w === id ? ' on' : ''}${this.owned(w) ? '' : ' locked'}" data-sel="${w}"><b>${GUNS[w].name}</b><span class="wi">${GUN_ICONS[w]}</span><small><span class="rar">${RARITY_NAMES[R]}</span>${status(w)}</small></button>`; }).join('');
+    h += '</div><div class="arDetail">';
+    // preview
+    h += `<div class="stage r-${I.rarity}${have ? '' : ' locked'}"><span class="tagR">${RARITY_NAMES[I.rarity]}</span><span class="tagL">${have ? (equipped ? `${ICON.check}Equipped` : 'Owned') : `${ICON.lock}Locked`}</span><div class="big" data-k="${id}">${GUN_ICONS[id]}</div><i class="floor"></i></div>`;
+    // name, role and actions
+    let act;
+    if (!have) act = `<button class="btn primary" data-gun="${id}" ${S.coins < unlock.price ? 'disabled' : ''}>Unlock ${coin(unlock.price)}</button>`;
+    else if (id === 'pistol') act = S.primary ? '<button class="btn" data-equip="">Carry pistol only</button>' : '<button class="btn" disabled>Carried</button>';
+    else act = equipped ? '<button class="btn" disabled>Equipped</button>' : `<button class="btn primary" data-equip="${id}">Equip</button>`;
+    h += `<div class="arHead"><div><h3>${G.name}</h3><p>${I.role}. ${esc(I.desc)}</p></div><div class="arAct">${act}</div></div>`;
+    // stats, with the next level of each weapon upgrade shown striped
+    const M = mods(S), now = gunStats(id, M);
+    const nextOf = (up) => { const u = UPGRADES.find((x) => x.id === up); if ((S.upg[up] || 0) >= u.max) return null; const N = mods({ upg: { ...S.upg, [up]: (S.upg[up] || 0) + 1 } }); return gunStats(id, N); };
+    const next = { dmg: nextOf('dmg'), mag: nextOf('mag'), reload: nextOf('reload') };
+    h += '<div class="stats">' + now.map((s, i) => {
+      const n = next[s.id] ? next[s.id][i].k - s.k : 0;
+      return `<div class="stat"><span>${s.name}</span><div class="sbar"><i style="width:${(s.k * 100).toFixed(1)}%;animation-delay:${i * 0.05}s"></i>${n > 0.001 ? `<i class="next" style="width:${(n * 100).toFixed(1)}%"></i>` : ''}</div><output>${s.text}</output></div>`;
+    }).join('') + '</div>';
+    // weapon upgrades (they apply to every gun)
+    h += '<p class="secT">Weapon upgrades <span style="font-family:var(--body);font-weight:400;font-size:.85em">apply to every gun. Stripes show what the next level adds.</span></p><div class="ups">';
+    for (const up of WEAPON_UPS) {
+      const u = UPGRADES.find((x) => x.id === up), lvl = S.upg[up] || 0, max = lvl >= u.max, cost = upgradeCost(u, lvl);
+      h += `<div class="up"><b>${esc(u.name)}</b><span>${esc(u.desc)}</span>${pips(lvl, u.max)}<button class="btn small ${max ? '' : 'primary'}" data-up="${up}" ${max || S.coins < cost ? 'disabled' : ''}>${max ? 'Max' : coin(cost)}</button></div>`;
     }
-    h += '</div><div class="row"><button class="btn grey small" data-act="back">Back</button></div>';
+    h += '</div></div></div>';
     this.root.innerHTML = h;
   }
-  click(e) {
-    const b = e.target.closest('button'); if (!b) return;
+  click(b, d) {
     const S = this.ctx.save, sfx = this.ctx.sfx;
-    if (b.dataset.tab) { this.tab = b.dataset.tab; sfx.repair(); this.render(); return; }
-    if (b.dataset.up) { const r = buyUpgrade(S, b.dataset.up); if (r.ok) { sfx.buy(); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
-    if (b.dataset.buy) { const r = buyOutfit(S, b.dataset.buy); if (r.ok) { sfx.buy(); const o = OUTFITS.find((x) => x.id === b.dataset.buy); this.ctx.onWear(o.slot, o.value); this.ctx.toast(`${o.name} bought and worn`); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
-    if (b.dataset.gun) { const r = buyGun(S, b.dataset.gun); if (r.ok) { sfx.buy(); this.ctx.toast('Unlocked and equipped'); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
-    if (b.dataset.equip !== undefined) { equipGun(S, b.dataset.equip || null); sfx.repair(); this.ctx.onSave(); this.render(); return; }
-    if (b.dataset.wear) { const o = OUTFITS.find((x) => x.id === b.dataset.wear); this.ctx.onWear(o.slot, o.value); sfx.repair(); this.ctx.onSave(); this.render(); return; }
-    if (b.dataset.act === 'back') this.ctx.onClose();
+    if (d.act === 'back') { this.ctx.onClose(); return; }
+    if (d.cat) { this.cat = d.cat; sfx.repair(); this.render(); return; }
+    if (d.sel) { if (d.sel !== this.sel) { this.sel = d.sel; sfx.swap(); this.render(); } return; }
+    if (d.gun) { const r = buyGun(S, d.gun); if (r.ok) { sfx.buy(); this.ctx.toast(`${GUNS[d.gun].name} unlocked and equipped`); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
+    if (d.equip !== undefined) { equipGun(S, d.equip || null); sfx.swap(); this.ctx.toast(d.equip ? `${GUNS[d.equip].name} equipped` : 'Pistol only'); this.ctx.onSave(); this.render(); return; }
+    if (d.up) { const r = buyUpgrade(S, d.up); if (r.ok) { sfx.buy(); this.ctx.onSave(); } else sfx.deny(); this.render(); }
   }
 }
 
+// ------------------------------------------------------------------ loadout: what you carry into a run
+// ctx: { save, sfx, onSave(), onClose(), onPanel(id) }
+export class LoadoutPanel {
+  constructor(root, ctx) { this.root = root; this.ctx = ctx; onButton(root, (b, d) => this.click(b, d)); }
+  open() { this.render(); }
+  render() {
+    const S = this.ctx.save, nades = 1 + (S.camp.bench || 0);
+    const row = (id, right) => { const I = WEAPON_INFO[id]; return `<div class="item r-${I.rarity}"><span class="wi" style="width:clamp(64px,7vw,96px);color:#d6d0c0;flex:none">${GUN_ICONS[id]}</span><div class="iTxt"><b>${GUNS[id].name}</b><span>${esc(I.desc)}</span></div>${right}</div>`; };
+    let h = `${head('Loadout', S)}<p class="pIntro">You carry the pistol and one primary gun. Supply drops can hand you any gun for one run.</p><div class="list">`;
+    h += `<p class="secT">Sidearm</p>${row('pistol', '<button class="btn small" disabled>Always</button>')}`;
+    h += '<p class="secT">Primary</p>';
+    for (const g of GUN_UNLOCKS) {
+      const have = S.guns.includes(g.id), on = S.primary === g.id;
+      h += row(g.id, have ? (on ? '<button class="btn small" disabled>Equipped</button>' : `<button class="btn small primary" data-equip="${g.id}">Equip</button>`) : `<button class="btn small ghost" data-panel="armory">${ICON.lock.replace('<svg', '<svg style="width:1em;height:1em"')} ${g.price}</button>`);
+    }
+    h += `<div class="item"><div class="iTxt"><b>No primary</b><span>Go in with the pistol alone.</span></div>${S.primary ? '<button class="btn small" data-equip="">Choose</button>' : '<button class="btn small" disabled>Chosen</button>'}</div>`;
+    h += `<p class="secT">Gear</p><div class="item">${ICON.grenade}<div class="iTxt"><b>${nades} grenade${nades > 1 ? 's' : ''} at the start</b><span>The Workbench in Camp adds more.</span></div><button class="btn small ghost" data-panel="camp">Camp</button></div>`;
+    h += '</div>';
+    this.root.innerHTML = h;
+  }
+  click(b, d) {
+    if (d.act === 'back') { this.ctx.onClose(); return; }
+    if (d.panel) { this.ctx.onPanel(d.panel); return; }
+    if (d.equip !== undefined) { equipGun(this.ctx.save, d.equip || null); this.ctx.sfx.swap(); this.ctx.onSave(); this.render(); }
+  }
+}
+
+// ------------------------------------------------------------------ survivor upgrades and outfits
+// ctx: { save, sfx, onSave(), onWear(slot, value), onClose(), toast(text) }
+export class UpgradesPanel {
+  constructor(root, ctx) { this.root = root; this.ctx = ctx; this.tab = 'survivor'; onButton(root, (b, d) => this.click(b, d)); }
+  open() { this.render(); }
+  render() {
+    const S = this.ctx.save, tab = (id, name) => `<button data-tab="${id}" class="${this.tab === id ? 'on' : ''}">${name}</button>`;
+    let h = `${head('Upgrades', S)}<div class="tabs">${tab('survivor', 'Survivor')}${tab('weapons', 'Weapons')}${tab('outfits', 'Outfits')}</div><div class="list">`;
+    if (this.tab === 'outfits') {
+      for (const o of OUTFITS) {
+        const have = S.owned.includes(o.id), worn = S.avatar[o.slot] === o.value;
+        h += `<div class="item">${ICON.survivor}<div class="iTxt"><b>${esc(o.name)}</b><span>${{ top: 'Top', pants: 'Trousers', hat: 'Hat', extra: 'Extra' }[o.slot]}</span></div>
+          ${have ? `<button class="btn small" data-wear="${o.id}" ${worn ? 'disabled' : ''}>${worn ? 'Wearing' : 'Wear'}</button>` : `<button class="btn small primary" data-buy="${o.id}" ${S.coins < o.price ? 'disabled' : ''}>${coin(o.price)}</button>`}</div>`;
+      }
+    } else {
+      if (this.tab === 'survivor') h += '<p class="pIntro">Upgrades stay for good. Tough Skin adds armor on top of your health.</p>';
+      for (const id of this.tab === 'survivor' ? SURVIVOR_UPS : WEAPON_UPS) h += upgradeRow(S, UPGRADES.find((u) => u.id === id));
+    }
+    this.root.innerHTML = `${h}</div>`;
+  }
+  click(b, d) {
+    const S = this.ctx.save, sfx = this.ctx.sfx;
+    if (d.act === 'back') { this.ctx.onClose(); return; }
+    if (d.tab) { this.tab = d.tab; sfx.repair(); this.render(); return; }
+    if (d.up) { const r = buyUpgrade(S, d.up); if (r.ok) { sfx.buy(); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
+    if (d.buy) { const r = buyOutfit(S, d.buy); if (r.ok) { sfx.buy(); const o = OUTFITS.find((x) => x.id === d.buy); this.ctx.onWear(o.slot, o.value); this.ctx.toast(`${o.name} bought and worn`); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
+    if (d.wear) { const o = OUTFITS.find((x) => x.id === d.wear); this.ctx.onWear(o.slot, o.value); sfx.repair(); this.ctx.onSave(); this.render(); }
+  }
+}
+
+// ------------------------------------------------------------------ camp
 // ctx: { save, sfx, onBuy(), onClose(), toast(text) }
 export class CampPanel {
-  constructor(root, ctx) { this.root = root; this.ctx = ctx; root.addEventListener('click', (e) => this.click(e)); }
+  constructor(root, ctx) { this.root = root; this.ctx = ctx; onButton(root, (b, d) => this.click(b, d)); }
   open() { this.render(); }
   render() {
     const S = this.ctx.save;
-    let h = '<h2>Camp</h2><div class="intro"><span>Your first cabin is your base. Upgrades here stay for good, and you can see them on the island.</span></div><div class="shopList">';
+    let h = `${head('Camp', S)}<p class="pIntro">Your first cabin is your base. What you build here stays for good, and you can see it on the island.</p><div class="list">`;
     for (const u of CAMP) {
       const lvl = S.camp[u.id] || 0, cost = campCost(S, u.id);
-      h += `<div class="item"><div class="iTxt"><b>${esc(u.name)}</b><span>${esc(u.desc(Math.max(1, cost === null ? lvl : lvl + 1)))}</span><div class="pips">${u.costs.map((_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('')}</div></div>
-        <button class="btn small" data-camp="${u.id}" ${cost === null || S.coins < cost ? 'disabled' : ''}>${cost === null ? 'Max' : `${lvl ? 'Upgrade' : 'Build'} <span class="coin"></span>${cost}`}</button></div>`;
+      h += `<div class="item">${ICON.camp}<div class="iTxt"><b>${esc(u.name)}</b><span>${esc(u.desc(Math.max(1, cost === null ? lvl : lvl + 1)))}</span>${pips(lvl, u.costs.length)}</div>
+        <button class="btn small ${cost === null ? '' : 'primary'}" data-camp="${u.id}" ${cost === null || S.coins < cost ? 'disabled' : ''}>${cost === null ? 'Max' : `${lvl ? 'Upgrade' : 'Build'} ${coin(cost)}`}</button></div>`;
     }
-    h += '</div><div class="row"><button class="btn grey small" data-act="back">Back</button></div>';
-    this.root.innerHTML = h;
+    this.root.innerHTML = `${h}</div>`;
   }
-  click(e) {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.camp) { const r = buyCamp(this.ctx.save, b.dataset.camp); if (r.ok) { this.ctx.sfx.buy(); this.ctx.toast('Built!'); this.ctx.onBuy(); } else this.ctx.sfx.deny(); this.render(); return; }
-    if (b.dataset.act === 'back') this.ctx.onClose();
+  click(b, d) {
+    if (d.act === 'back') { this.ctx.onClose(); return; }
+    if (d.camp) { const r = buyCamp(this.ctx.save, d.camp); if (r.ok) { this.ctx.sfx.buy(); this.ctx.toast('Built'); this.ctx.onBuy(); } else this.ctx.sfx.deny(); this.render(); }
+  }
+}
+
+// ------------------------------------------------------------------ missions
+export class MissionsPanel {
+  constructor(root, ctx) { this.root = root; this.ctx = ctx; onButton(root, (b, d) => { if (d.act === 'back') ctx.onClose(); }); }
+  open() { this.render(); }
+  render() {
+    const S = this.ctx.save;
+    this.root.innerHTML = `${head('Missions', S)}<p class="pIntro">Three at a time. Progress carries over between runs. A finished mission pays out right away, and a harder one takes its place.</p><div class="list">${missionRows(S)}</div>`;
+  }
+}
+
+// ------------------------------------------------------------------ daily challenge and streak
+// ctx: { save, sfx, onClose(), onPlay(mode) }
+export class DailyPanel {
+  constructor(root, ctx) { this.root = root; this.ctx = ctx; onButton(root, (b, d) => { if (d.act === 'back') ctx.onClose(); if (d.act === 'play') ctx.onPlay('daily'); }); }
+  open() { this.render(); }
+  render() {
+    const S = this.ctx.save, D = initDaily(S), today = dailyMods(), reward = DAILY_REWARD + 25 * Math.min(10, D.streak);
+    const days = Array.from({ length: 7 }, (_, i) => `<i class="${i < Math.min(7, D.streak) ? 'on' : ''}">${i + 1}</i>`).join('');
+    this.root.innerHTML = `${head('Daily rewards', S)}
+      <p class="pIntro">A new challenge every day, the same for everyone. Reach wave ${DAILY_GOAL} to collect the reward. Each day in a row adds 25 coins, up to 250 more.</p>
+      <div class="dailyMods">${today.map((m) => `<div class="dMod"><b>${esc(m.name)}</b><span>${esc(m.desc)}</span></div>`).join('')}</div>
+      <div class="goal"><div><b>${D.claimed ? 'Reward collected' : `Reach wave ${DAILY_GOAL}`}</b><div class="pIntro">${D.best ? `Best today: wave ${D.best}` : 'Not played today'}</div></div>${D.claimed ? `<span class="done">${ICON.check.replace('<svg', '<svg style="width:1.6em;height:1.6em"')}</span>` : `<span class="wallet">${coin(reward)}</span>`}</div>
+      <p class="secT">${D.streak ? `${D.streak} day streak` : 'No streak yet'}</p><div class="streak">${days}</div>
+      <div class="pFoot"><button class="btn primary" data-act="play">${ICON.play.replace('<svg', '<svg style="width:1em;height:1em"')} Play today\u2019s challenge</button></div>`;
+  }
+}
+
+// ------------------------------------------------------------------ settings (main page and pause screen)
+// ctx: { save, sfx, onChange(key), onClose(), compact }
+export class SettingsPanel {
+  constructor(root, ctx) {
+    this.root = root; this.ctx = ctx;
+    onButton(root, (b, d) => {
+      if (d.act === 'back') { ctx.onClose(); return; }
+      if (d.set) { const v = d.v === 'true' ? true : d.v === 'false' ? false : d.v; ctx.save[d.set] = v; for (const x of b.parentNode.children) x.classList.toggle('on', x === b); ctx.sfx.repair(); ctx.onChange(d.set); }
+    });
+    root.addEventListener('input', (e) => { const r = e.target; if (!r.dataset.range) return; const v = +r.value / 100; ctx.save[r.dataset.range] = v; r.parentNode.querySelector('output').textContent = r.dataset.range === 'vol' ? `${r.value}%` : `${v.toFixed(2)}x`; ctx.onChange(r.dataset.range, true); });
+    root.addEventListener('change', (e) => { if (e.target.dataset.range) ctx.onChange(e.target.dataset.range); });
+  }
+  open() { this.render(); }
+  render() {
+    const S = this.ctx.save, seg = (key, opts) => `<div class="seg">${opts.map(([v, name]) => `<button data-set="${key}" data-v="${v}" class="${String(S[key]) === String(v) ? 'on' : ''}">${name}</button>`).join('')}</div>`;
+    let h = this.ctx.compact ? '' : `${head('Settings', S)}<div class="list">`;
+    h += `<div class="set"><b>Camera</b>${seg('view', [['first', 'First person'], ['third', 'Over the shoulder']])}</div>`;
+    h += `<div class="set"><b>Sound</b>${seg('sound', [[true, 'On'], [false, 'Off']])}</div>`;
+    h += `<div class="set"><b>Volume</b><output>${Math.round(S.vol * 100)}%</output><input type="range" min="0" max="100" step="5" value="${Math.round(S.vol * 100)}" data-range="vol" aria-label="Volume"></div>`;
+    h += `<div class="set"><b>Mouse sensitivity</b><output>${S.sens.toFixed(2)}x</output><input type="range" min="20" max="250" step="5" value="${Math.round(S.sens * 100)}" data-range="sens" aria-label="Mouse sensitivity"></div>`;
+    h += `<div class="set"><b>Camera shake</b>${seg('shake', [[true, 'On'], [false, 'Off']])}</div>`;
+    h += `<div class="set"><b>Blood</b>${seg('blood', [[true, 'On'], [false, 'Off']])}</div>`;
+    h += `<div class="set"><b>Weather</b>${seg('weather', [[true, 'On'], [false, 'Off']])}</div>`;
+    if (!this.ctx.compact) h += `<div class="set"><b>Graphics</b>${seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}<span>Low runs best on older devices. High adds denser rain, softer shadows and more lamplight. Applies on the next load.</span></div></div>`;
+    this.root.innerHTML = h;
   }
 }

@@ -1,17 +1,20 @@
 // The survivor: the player's avatar, movement on the island and in houses, jump, sprint,
-// and the over-the-shoulder camera that slides in front of walls.
+// and the camera: first person (eyes) or over the shoulder (slides in front of walls).
 import * as THREE from 'three';
 import { buildSurvivorRig, disposeRig } from './survivorModel.js';
 import { buildGun } from './characters.js';
+import { GunAnimator } from './viewmodel.js';
 
 const WALK = 5.2, SPRINT = 8.2, GRAV = 22, JUMP_V = 7.5, RADIUS = 0.35;
-const CAM_BACK = 4.0, CAM_UP = 1.75, CAM_SIDE = 0.85;
+const CAM_BACK = 4.0, CAM_UP = 1.75, CAM_SIDE = 0.85, EYE = 1.62;
 const _d = new THREE.Vector3();
 
 export class Player {
   constructor(scene, ground, houses = null, avatar = null) {
     this.scene = scene; this.ground = ground; this.houses = houses;
-    this.gun = buildGun('pistol'); this.gunId = 'pistol';
+    this.gunId = null; this.onEject = null; // (kind, anchor): a casing leaves the third-person gun
+    this.view = 'third'; this.speed = 0; this.landed = false;
+    this.makeGun('pistol');
     this.setAvatar(avatar);
     this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
     this.yaw = 0; this.pitch = 0;
@@ -26,10 +29,17 @@ export class Player {
     if (old) { this.rig.root.position.copy(old.root.position); this.rig.root.rotation.copy(old.root.rotation); this.rig.root.visible = old.root.visible; this.scene.remove(old.root); disposeRig(old); }
     this.scene.add(this.rig.root);
   }
+  makeGun(id) {
+    this.gun = buildGun(id); this.gunId = id;
+    this.anim = new GunAnimator(this.gun.userData.model);
+    this.anim.onEject = (kind) => this.onEject && this.onEject(kind, this.gun.userData.eject);
+  }
   setGun(id) {
     if (id === this.gunId) return;
-    this.rig.hand.remove(this.gun); this.gun = buildGun(id); this.gunId = id; this.rig.hand.add(this.gun);
+    this.rig.hand.remove(this.gun); this.makeGun(id); this.rig.hand.add(this.gun);
   }
+  // the third-person gun's moving parts (slide, pump, magazine) follow the weapon
+  animateGun(dt, w) { if (this.rig.root.visible) this.anim.update(dt, w); }
   spawn(x, z, yaw) {
     this.pos.set(x, this.ground.height(x, z), z); this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = -0.08; this.hp = this.maxHp; this.onGround = true; this.hurtT = 0;
@@ -53,11 +63,13 @@ export class Player {
     if (inp.jump && this.onGround) { this.vel.y = JUMP_V; this.onGround = false; }
     this.vel.y -= GRAV * dt; this.pos.y += this.vel.y * dt;
     const h = G.height(this.pos.x, this.pos.z);
+    const was = this.onGround, fall = this.vel.y;
     if (this.pos.y <= h) { this.pos.y = h; this.vel.y = 0; this.onGround = true; }
     else if (this.onGround && this.pos.y - h < 0.6 && this.vel.y <= 0) this.pos.y = h; // walk down slopes and porch steps
     else this.onGround = false;
+    this.landed = !was && this.onGround && fall < -4;
     // animation
-    const sp = Math.hypot(this.vel.x, this.vel.z);
+    const sp = Math.hypot(this.vel.x, this.vel.z); this.speed = sp;
     this.walkT += dt * sp * 1.7;
     const sw = Math.sin(this.walkT) * Math.min(1, sp / 4) * 0.8;
     const R = this.rig;
@@ -73,20 +85,28 @@ export class Player {
     R.head.rotation.set(-this.pitch * 0.5, 0, 0);
     this.hurtT = Math.max(0, this.hurtT - dt);
   }
-  // relaxed pose for the main page: breathing, looking around, pistol lowered
-  idle(dt) {
+  // relaxed pose for the main page: breathing, looking around, gun lowered; ready: both hands on the gun at low ready
+  idle(dt, ready = false) {
     this.idleT += dt;
     const R = this.rig, t = this.idleT;
     R.root.position.copy(this.pos); R.root.rotation.y = this.yaw;
     R.legL.rotation.x = 0; R.legR.rotation.x = 0; R.body.position.y = Math.sin(t * 1.6) * 0.008;
-    R.armR.rotation.set(-0.25 + Math.sin(t * 1.6) * 0.03, 0, 0.12);
-    R.armL.rotation.set(Math.sin(t * 1.6 + 1) * 0.03, 0, -0.1);
+    if (ready) { R.armR.rotation.set(-0.85 + Math.sin(t * 1.6) * 0.025, 0, 0.04); R.armL.rotation.set(-0.95 + Math.sin(t * 1.6 + 1) * 0.025, 0, -0.55); }
+    else { R.armR.rotation.set(-0.25 + Math.sin(t * 1.6) * 0.03, 0, 0.12); R.armL.rotation.set(Math.sin(t * 1.6 + 1) * 0.03, 0, -0.1); }
     R.head.rotation.set(Math.sin(t * 0.5) * 0.06, Math.sin(t * 0.37) * 0.35, 0);
   }
-  // over-the-shoulder camera, kept above the ground and in front of walls
+  // first person: at the eyes with a light head bob; otherwise over the shoulder, kept above the ground and in front of walls
   placeCamera(cam) {
     const cp = Math.cos(this.pitch);
     this.dir.set(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+    if (this.view === 'first') {
+      const bob = this.onGround ? Math.min(1, this.speed / 5) : 0;
+      this.camPos.set(this.pos.x, this.pos.y + EYE + (Math.abs(Math.cos(this.walkT)) - 0.5) * 0.045 * bob, this.pos.z);
+      cam.position.copy(this.camPos);
+      cam.lookAt(this.camPos.x + this.dir.x * 20, this.camPos.y + this.dir.y * 20, this.camPos.z + this.dir.z * 20);
+      this.camBack = 0;
+      return;
+    }
     const rx = -Math.cos(this.yaw), rz = Math.sin(this.yaw);
     this.pivot.set(this.pos.x + rx * CAM_SIDE, this.pos.y + CAM_UP, this.pos.z + rz * CAM_SIDE);
     if (this.houses) { // keep the shoulder offset inside the room

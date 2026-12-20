@@ -85,7 +85,9 @@ npm test                    # runs the real game modules without drawing: ground
                             # every avatar option, shop prices and upgrades, every zombie type's behaviour,
                             # acid, explosions, the wave table, cards and piercing, every gun, the arsenal,
                             # gun unlocks, pickups, supply crates, grenades, the boss's phases,
-                            # modes and daily rules, the daily streak, missions, camp prices and the turret
+                            # modes and daily rules, the daily streak, missions, camp prices and the turret,
+                            # graphics presets, the weather picker, lamp flicker, the prop kit, fog limits,
+                            # and that props stay off safehouses, doorways and water
 ```
 Debug links: `?debug=1` shows fps, zombie count and draw calls. `?debug=1&demo=1` lets a bot play.
 Add `&prewarm=20` to fast-forward 20 seconds of play before the first frame, `&sim=4` to run 4 updates
@@ -98,19 +100,78 @@ add `&locked=1` or `&open=1`, `&z=3` for 3 zombies outside, `&t=5` to run 5 seco
 (`&kind=brute` or `&kind=boss` for one type). `?debug=1&panel=shop&tab=guns` opens a shop tab.
 `&mode=nights` or `&mode=daily` starts that mode (with `demo`), `&coins=1500` sets coins, `&campall=3`
 builds every camp piece at level 3, `&best=8` sets the best wave (unlocks Nights), `&spin=1.9` turns
-the main page camera, and `&panel=camp` opens the Camp panel.
+the main page camera, and `&panel=camp` opens the Camp panel. `&dead=7` shows the game over screen,
+`&pause=1` the pause screen. `&gun=rifle` starts a run with that gun, `&view=first` or `&view=third`
+picks the camera (first person is the default; Settings > Camera changes it). Settings > Blood off turns
+blood into dust. With `?debug=1`, `window.__dbg` can place zombies (`spawn('brute', 6)`), hit them (`hit(z, 50, true)`),
+stop the waves (`calm()`), step time by hand (`step(10)`) and hold a frame (`frozen = true`).
+For the environment: `&weather=storm` (or `clear`, `mist`, `fog`, `rain`, `dust`) holds one weather for a
+run, `&gfx=high` (or `low`, `medium`) overrides the graphics setting, and `window.__dbg` has
+`weather('fog')`, `tod(0.5)` (time of day: 0 day, 0.5 sunset, 1 night), `cam([x, y, z], [x, y, z])` for a
+fixed camera (`cam()` lets go) and `env.props.spots` (where each checkpoint, camp, campsite and cabin is).
+
+## Island environment (`src/env/`)
+Scenery, light and weather on top of the Island Rush island. None of it touches gameplay: props have no
+collision, nothing is added to walkable ground, zombie paths, bullet rays, waves, AI or damage, and the
+weather only changes how things look and sound.
+- `env/index.js` `Environment`: builds everything once after the island, then `update()` each frame
+  (weather, wind, lamps, sun direction and shadow box, prop draw distance). `weatherForWave()` picks the
+  weather when a wave starts.
+- `env/props.js` places the abandoned island in small stories rather than at random: four military
+  checkpoints on the road (booth with a red beacon, boom gate, jersey barriers, sandbag nest, signs,
+  floodlight, hedgehogs, barbed wire, a parked jeep or truck, a burning barrel), wrecked and burned cars on
+  the road shoulders, streetlights (working, flickering, dying, dark, bent, fallen), broken fences, two
+  deserted army camps, campsites left in a hurry (some fires still burning), damaged cabins with smoking
+  chimneys and "HELP" painted on, yard clutter and a door lamp by every safehouse, dead trees and dry bushes
+  on open ground, weeds growing up around everything. Props keep clear of safehouses, doorways, the camp
+  turret and lookout spots, water and steep ground; trees that stood where a big prop is are removed.
+  Props are merged into one mesh per 80 m tile (plus one for small debris, drawn closer); dead trees and
+  weeds are instanced and use the forest's near/far culling; all signs share one weathered texture.
+- `env/kit.js` the prop models (low-poly, vertex-coloured, flat shaded like the island).
+- `env/lights.js` lamp, beacon, floodlight, lantern and fire glows (one draw), pools of lamplight on the
+  ground (one draw), flames and smoke as GPU particles (one draw each), and a fixed pool of real point
+  lights handed to the nearest sources (so shaders never recompile). Lamps come on at dusk and in storms.
+- `env/weather.js` clear, mist, fog, rain, storm (heavy rain, wind, lightning and thunder) and dust storm.
+  Rain, dust and floating motes are GPU particles in a box around the camera; rain fades out indoors.
+  Wave 1 is clear, boss waves bring a storm, no storms before wave 4. Settings > Weather off keeps it clear.
+- `env/atmosphere.js` the sun disc and halo, and faint light shafts slanting through the haze by day and
+  at sunset (Medium and High).
+- `env/wind.js` shared wind uniforms; tree leaves and grass sway in the vertex shader, harder in storms.
+- `env/quality.js` the Low / Medium / High presets (trees, shadows, draw distances, prop density, lamp
+  lights, rain density, smoke, corpses). Auto = Medium on desktop, Low on phones and tablets.
+- `src/daynight.js` now blends day, a warm sunset and a cold blue night (sun, sky gradient, fog, clouds,
+  water tint, sun/moon direction for the shadows); it changes at the same pace and at the same waves as
+  before. Weather can tint and thicken the fog, but never closer than 75 m, so zombies stay visible.
+
+| | Low | Medium | High |
+|---|---|---|---|
+| Shadows | off | 2048 map | 2048 map, softer, wider |
+| Trees and ground cover | 50% | 80% | 100% |
+| Optional props (debris, extra wrecks, dead trees) | 50% | 80% | 100% |
+| Real lamp/fire lights | 0 (glows only) | 2 | 4 |
+| Rain drops | 1200 | 3000 | 5000 |
+| Light shafts | off | 5 | 8 |
+| Fallen bodies kept | 4 | 10 | 10 |
 
 ## Files
 - `src/main.js` game flow, waves, HUD, input. `src/player.js` survivor and camera.
-- `src/zombies.js` zombie types, AI, spawning, spitter acid. `src/waves.js` wave table. `src/cards.js` upgrade cards.
-- `src/pickups.js` pickups, supply crates, grenades. `src/characters.js` gun models.
-- `src/daynight.js` day/night light, moon, stars, flashlight. `src/weapons.js` gun table and firing.
-- `src/minimap.js` minimap and full map. `src/effects.js` particles, tracers, muzzle flash.
+- `src/zombies.js` zombie types, AI, spawning, spitter acid; per-type gaits, hit flinch and stagger, attack
+  wind-up, death falls, and the corpses that sink away after (looks only, the AI is untouched). `src/waves.js` wave table. `src/cards.js` upgrade cards.
+- `src/pickups.js` pickups, supply crates, grenades. `src/characters.js` puts the gun models in the avatar's hand.
+- `src/gunModels.js` the detailed gun models (cached, merged geometry; slide, pump, magazine and charging
+  handle as moving parts) and their shared metal and polymer materials.
+- `src/viewmodel.js` the first-person hands and gun (poses, sway, recoil, reload, switching, scope) and the
+  part animator the third-person gun uses too.
+- `src/hud.js` the in-run HUD (cached writes). `src/icons.js` SVG icons. `src/armory.js` armory stats.
+  `src/profile.js` player level and rank.
+- `src/daynight.js` day, sunset and night light, sky, fog, water tint, moon, stars, flashlight. `src/weapons.js` gun table and firing.
+- `src/env/` the island environment: props, lamps and fires, weather, wind, sun and light shafts, graphics presets (see above).
+- `src/minimap.js` minimap and full map. `src/effects.js` particles, tracers, muzzle flash and smoke, casings.
 - `src/houses.js` safehouses: placement, models, doors, collision, bullet and camera rays, zombie paths.
 - `src/survivorModel.js` avatar options and the survivor model. `src/shop.js` upgrades, outfits, coins.
-- `src/menu.js` the avatar editor, shop and camp panels.
+- `src/menu.js` the main page and its panels (armory, loadout, upgrades, camp, missions, daily, settings).
 - `src/modes.js` modes and daily challenge. `src/missions.js` missions. `src/camp.js` camp upgrades and models.
-- `src/ground.js` ground height and water depth (cabin floors included). `src/characters.js` pistol model.
-  `src/zombieModel.js` zombie models. `src/sfx.js` sounds.
+- `src/ground.js` ground height and water depth (cabin floors included).
+  `src/zombieModel.js` zombie models (one look per type, cached per type and variant; knees and elbows). `src/sfx.js` sounds.
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the CrazyGames SDK wrapper copied from Island Rush (own save key).

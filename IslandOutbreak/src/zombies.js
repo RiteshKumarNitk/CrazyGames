@@ -2,7 +2,27 @@
 // Types: Walker (the crowd), Runner (fast, weak), Brute (huge, charges, smashes doors), Spitter (keeps its
 // distance and lobs acid), Bloater (swells up and explodes; the blast hurts zombies too).
 import * as THREE from 'three';
-import { buildZombieRig, VARIANTS, SPINE_Y } from './zombieModel.js';
+import { buildZombieRig, VARIANTS, SPINE_Y, LEG, ZMAT, BOSS_GLOW } from './zombieModel.js';
+
+// visual effects (set by the game; tests run without): footstep dust, sparks, spit spray, death dust
+let FX = null;
+export function setZombieFx(fx) { FX = fx; }
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const easeIn = (x) => { x = clamp01(x); return x * x; };
+const DEAD_EYE = new THREE.MeshBasicMaterial({ color: 0x1a1a14 });
+// how each type moves: stride (thigh swing, rad), knee bend in the swing, crouch (bent knees), cadence
+// (base + per m/s), full (speed for a full stride), lean (spine hunch), sway (side to side), twist (shoulders)
+const GAIT = {
+  walker: { stride: 0.5, knee: 0.55, crouch: 0.08, base: 1.2, rate: 1.6, full: 1.2, lean: 0.38, sway: 0.07, twist: 0.12, breath: 1.6 },
+  run: { stride: 0.95, knee: 1.35, crouch: 0.15, base: 3, rate: 1.5, full: 2.5, lean: 0.2, sway: 0.05, twist: 0.25, breath: 3.2 },
+  brute: { stride: 0.42, knee: 0.6, crouch: 0.18, base: 1.1, rate: 1.3, full: 1.0, lean: 0.32, sway: 0.11, twist: 0.2, breath: 1.2 },
+  spitter: { stride: 0.42, knee: 0.6, crouch: 0.3, base: 1.3, rate: 1.7, full: 1.1, lean: 0.42, sway: 0.05, twist: 0.08, breath: 2.2 },
+  bloater: { stride: 0.32, knee: 0.35, crouch: 0.05, base: 1.3, rate: 1.6, full: 0.9, lean: 0.12, sway: 0.14, twist: 0.05, breath: 1.4 },
+  boss: { stride: 0.45, knee: 0.55, crouch: 0.15, base: 1.0, rate: 1.1, full: 1.2, lean: 0.3, sway: 0.1, twist: 0.18, breath: 1.0 },
+};
+// how far below the hip the lower foot reaches, for planting the feet on the ground
+const reach = (thigh, knee) => LEG.thigh * Math.cos(thigh) + LEG.shin * Math.cos(thigh + knee);
 
 // hits: hit spheres [height, radius, isHead] in rig units (scaled by the zombie's size)
 const HITS = [[1.69, 0.24, true], [1.2, 0.3, false], [0.55, 0.28, false]];
@@ -26,7 +46,7 @@ export const TYPES = {
 // set by the game: night makes them faster
 export const ZOMBIE_MODS = { speed: 1 };
 
-const _v = new THREE.Vector3(), _o = new THREE.Vector3(), _w = new THREE.Vector3();
+const _v = new THREE.Vector3(), _o = new THREE.Vector3(), _w = new THREE.Vector3(), _c = new THREE.Color();
 let time = 0; // advances in update for small idle motions
 let uid = 0;
 
@@ -46,6 +66,11 @@ export class Zombie {
     this.chargeT = 0; this.chargeCool = 2 + Math.random() * 3; this.spitT = 1.5 + Math.random() * 2; this.spitAnim = 0;
     this.fuse = -1; this.boomT = -1; this.exploded = false;
     this.phase = 1; this.slamT = 0; this.slamCool = 3; this.slamAnim = 0; this.rockT = 2; this.throwAnim = 0; this.summonT = 6;
+    // looks only: smoothed movement, flinch springs, stagger, hit flash, attack blend, death style
+    this.moveK = 0; this.breath = Math.random() * 6; this.fl = { x: 0, vx: 0, z: 0, vz: 0, h: 0, vh: 0 };
+    this.stagT = 0; this.stagS = 1; this.flashT = 0; this.flashHead = false; this.flashing = false; this.atkK = 0;
+    this.stepSign = 1; this.fxT = Math.random(); this.shownPhase = 1; this.glowState = 0;
+    if (this.T.boss) ZMAT.glow.boss.color.setHex(BOSS_GLOW[0]);
   }
   place(x, z, ground) {
     this.pos.set(x, ground.height(x, z), z);
@@ -68,17 +93,38 @@ export class Zombie {
     }
     return best;
   }
-  damage(n, dir) {
+  // head: a headshot (only changes how the hit looks)
+  damage(n, dir, head = false) {
     if (!this.alive) return false;
     this.hp -= n; this.hitT = 0.12;
     if (dir) this.knock.addScaledVector(dir, 2.2 * this.T.knock).setY(0);
+    this.react(n, dir, head);
     if (this.hp <= 0) {
       this.alive = false; this.deathT = 0;
       if (dir) this.face = Math.atan2(-dir.x, -dir.z);
       if (this.T.explode && !this.exploded) this.boomT = 0.12; // a shot bloater bursts a moment later
+      this.dieStyle(dir, head);
       return true;
     }
     return false;
+  }
+  // a hit: the body flinches away from it (springs), a big one staggers, the skin flashes
+  react(n, dir, head) {
+    const T = this.T, k = Math.min(1.2, Math.max(0.25, (n / this.maxHp) * 3)) * (T.boss ? 0.3 : T.doorDmg ? 0.55 : 1);
+    let fwd = 1, side = 0;
+    if (dir) { const fx = Math.sin(this.face), fz = Math.cos(this.face); fwd = -(dir.x * fx + dir.z * fz); side = dir.x * fz - dir.z * fx; }
+    this.fl.vx -= 7 * k * fwd; this.fl.vz += 6 * k * side;
+    if (head) this.fl.vh -= 12 * k;
+    this.flashT = 0.09; this.flashHead = head;
+    if (n >= this.maxHp * 0.3 && !T.boss && this.hp > 0) { this.stagT = 0.55; this.stagS = side >= 0 ? 1 : -1; }
+  }
+  // how it falls: away from the shot, on its face when it was running, big ones drop to their knees first
+  dieStyle(dir, head) {
+    const T = this.T, sp = Math.hypot(this.vel.x, this.vel.z);
+    this.dstyle = T.boss || T.doorDmg ? 'knees' : T.gait === 'run' && sp > 2 ? 'fwd' : head ? 'back' : ['back', 'back', 'fwd', 'side'][Math.floor(Math.random() * 4)];
+    this.dside = Math.random() < 0.5 ? -1 : 1; this.impacted = false;
+    this.slideV = T.gait === 'run' ? Math.min(3, sp * 0.6) : 0;
+    if (FX && !dir && !this.T.explode) FX.hit(this.center(_v), null, { kill: true, kind: this.type }); // blasts and turrets
   }
   // houses (optional): walls, doors and the way through them. onDoor(house, broke, kind) reports door events.
   // ev (optional): { spit(z, from, target), explode(z), roar(z) }
@@ -88,15 +134,16 @@ export class Zombie {
     if (!this.alive) { // fall back, then the game turns it into smoke
       this.deathT += dt;
       if (this.boomT >= 0) { this.boomT -= dt; if (this.boomT < 0) { this.exploded = true; ev && ev.explode && ev.explode(this); this.dead = true; return; } }
-      R.body.rotation.x = -Math.min(1, this.deathT / 0.45) * 1.45; R.spine.rotation.x *= Math.max(0, 1 - 6 * dt); R.jaw.rotation.x = 0.6;
-      R.root.position.copy(this.pos);
+      this.animateDeath(dt, ground);
       if (this.deathT > 0.55 && this.boomT < 0) this.dead = true;
       return;
     }
     if (this.rise > 0) { // climb out of the ground
       this.rise = Math.max(0, this.rise - dt * (T.gait === 'run' ? 1.8 : 1.2));
       R.root.position.set(this.pos.x, this.pos.y - this.rise * 1.9 * this.size, this.pos.z);
-      R.armL.rotation.x = R.armR.rotation.x = -Math.PI * (0.5 + this.rise * 0.45); R.jaw.rotation.x = 0.5;
+      R.armL.rotation.set(-Math.PI * (0.5 + this.rise * 0.45) + Math.sin(this.rise * 40) * 0.2, 0, -0.2); R.armR.rotation.set(-Math.PI * (0.5 + this.rise * 0.45) - Math.sin(this.rise * 40) * 0.2, 0, 0.2);
+      R.elbowL.rotation.x = R.elbowR.rotation.x = -0.5 - Math.sin(this.rise * 30) * 0.3; // clawing out of the dirt
+      R.spine.rotation.x = 0.6 * this.rise; R.body.rotation.z = Math.sin(this.rise * 33) * 0.06 * this.rise; R.jaw.rotation.x = 0.5;
       R.root.rotation.y = this.face = Math.atan2(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
       return;
     }
@@ -229,50 +276,173 @@ export class Zombie {
   }
   animate(dt, dist, atDoor, living) {
     const R = this.rig, T = this.T;
-    const sp = Math.hypot(this.vel.x, this.vel.z), run = T.gait === 'run' || this.chargeT > 0;
-    const move = Math.min(1, sp / (run ? 2.5 : 1.2));
-    this.walkT += dt * (run ? 3 + sp * 1.5 : 1.2 + sp * 1.6);
-    const ph = Math.sin(this.walkT), limpL = R.limp === 'L';
-    const strike = this.swing > 0 ? Math.sin(this.swing * Math.PI) * 1.1 : 0;
-    if (run) {
-      // a sprint: long strides, arms pumping, leaning hard into it
-      R.legL.rotation.x = ph * move * 1.0; R.legR.rotation.x = -ph * move * 1.0;
-      R.body.position.y = -Math.abs(Math.cos(this.walkT)) * move * 0.08;
-      const reachOut = living && dist < 4;
-      R.armL.rotation.set(reachOut ? -1.4 + strike : -ph * move * 1.1 - 0.2, 0, -0.15);
-      R.armR.rotation.set(reachOut ? -1.5 + strike : ph * move * 1.1 - 0.2, 0, 0.15);
-      R.body.rotation.z = Math.sin(this.walkT) * 0.05;
-      R.spine.rotation.x = this.hitT > 0 ? -0.2 : 0.55 * move + 0.2;
-    } else {
-      // a hunched, limping shamble; one arm reaches, the other hangs
-      R.legL.rotation.x = ph * move * (limpL ? 0.25 : 0.6);
-      R.legR.rotation.x = -ph * move * (limpL ? 0.6 : 0.25);
-      R.body.position.y = -Math.max(0, limpL ? ph : -ph) * move * 0.07;
-      const reach = -Math.PI / 2 + 0.15 + Math.sin(this.walkT * 0.5) * 0.12, hang = -0.35 + Math.sin(this.walkT) * 0.2 * move;
-      const near = (living && dist < 6) || atDoor; // both arms come up when it closes in
-      const heavy = T.doorDmg ? 0.5 : 0; // the brute swings its fists high overhead
-      const aL = R.reach === 'L' || near ? reach - heavy : hang, aR = R.reach === 'R' || near ? reach - 0.08 - heavy : hang;
-      R.armL.rotation.set(aL + strike * (1 + heavy), 0, T.explode ? -0.45 : -0.1);
-      R.armR.rotation.set(aR + strike * (1 + heavy), 0, T.explode ? 0.45 : 0.1);
-      R.body.rotation.z = Math.sin(this.walkT * 0.5) * 0.07 + (limpL ? 0.05 : -0.05);
-      R.spine.rotation.x = this.hitT > 0 ? -0.25 : T.explode ? 0.12 : 0.38;
+    const sp = Math.hypot(this.vel.x, this.vel.z), charging = this.chargeT > 0;
+    const st = T.boss ? 'boss' : T.doorDmg ? 'brute' : T.gait === 'run' ? 'run' : T.ranged ? 'spitter' : T.explode ? 'bloater' : 'walker';
+    const G = GAIT[st], run = st === 'run' || charging;
+    this.moveK += (Math.min(1, sp / (run ? 2.5 : G.full)) - this.moveK) * Math.min(1, dt * 8);
+    const m = this.moveK;
+    this.walkT += dt * (run ? 3 + sp * 1.5 : G.base + sp * G.rate);
+    const ph = Math.sin(this.walkT), pc = Math.cos(this.walkT);
+    this.breath += dt * G.breath; const br = Math.sin(this.breath), still = 1 - m;
+    // flinch springs (looks only)
+    const F = this.fl;
+    F.vx += (-110 * F.x - 11 * F.vx) * dt; F.x += F.vx * dt;
+    F.vz += (-110 * F.z - 11 * F.vz) * dt; F.z += F.vz * dt;
+    F.vh += (-140 * F.h - 12 * F.vh) * dt; F.h += F.vh * dt;
+    this.stagT = Math.max(0, this.stagT - dt);
+    const stg = this.stagT > 0 ? Math.sin((1 - this.stagT / 0.55) * Math.PI) : 0;
+    // attack: wind up (arms back, body rears), then the strike lands (this.swing 1 -> 0; the hit is at 0.55)
+    const atk = this.swing > 0, u = atk ? 1 - this.swing : 0;
+    this.atkK += ((atk ? 1 : 0) - this.atkK) * Math.min(1, dt * 14);
+    const wind = atk ? (u < 0.45 ? ease(u / 0.45) : 1 - ease((u - 0.45) / 0.55)) : 0, strike = atk && u >= 0.45 ? Math.sin(((u - 0.45) / 0.55) * Math.PI) : 0;
+    // legs: stride, knee bend in the swing, crouch; the walker drags its bad leg
+    const limpL = R.limp === 'L', limp = st === 'walker';
+    const aL = (run ? 0.95 : G.stride) * (limp && limpL ? 0.5 : 1), aR = (run ? 0.95 : G.stride) * (limp && !limpL ? 0.5 : 1);
+    const kA = run ? 1.35 : G.knee, crouch = G.crouch + (charging ? 0.15 : 0) + (st === 'brute' || st === 'boss' ? 0.04 * br * still : 0);
+    let tL = ph * m * aL - crouch * 0.5, tR = -ph * m * aR - crouch * 0.5;
+    let kL = m * kA * Math.max(0, -pc) * (limp && limpL ? 0.3 : 1) + crouch, kR = m * kA * Math.max(0, pc) * (limp && !limpL ? 0.3 : 1) + crouch;
+    if (stg) { tR += 0.55 * stg * this.stagS; kR += 0.5 * stg; tL -= 0.25 * stg; } // stumbling back a step
+    R.legL.rotation.set(tL, 0, st === 'bloater' ? 0.08 : 0); R.legR.rotation.set(tR, 0, st === 'bloater' ? -0.08 : 0);
+    R.kneeL.rotation.x = kL; R.kneeR.rotation.x = kR;
+    R.body.position.y = Math.max(reach(tL, kL), reach(tR, kR)) - LEG.hip; // the lower foot stays on the ground
+    // footfalls: heavy ones raise dust
+    if (Math.sign(ph) !== this.stepSign) {
+      this.stepSign = Math.sign(ph) || 1;
+      if (FX && m > 0.3 && (st === 'brute' || st === 'boss' || charging)) {
+        const fx = Math.sin(this.face), fz = Math.cos(this.face), side = (this.stepSign > 0 ? -1 : 1) * 0.12 * this.size;
+        _v.set(this.pos.x + fz * side, this.pos.y + 0.05, this.pos.z - fx * side);
+        FX.burst(_v, st === 'boss' ? 6 : 3, 0x8a7a5a, { speed: 1.4, up: 0.6, life: 0.5, size: st === 'boss' ? 0.22 : 0.13, grow: 1.2, grav: 1 });
+      }
     }
+    // body: sway, shoulder twist, hunch, breathing, flinch, the attack's rear and lunge
+    R.body.rotation.set(0, 0, Math.sin(this.walkT) * G.sway * (0.4 + m) + (limp ? (limpL ? 0.05 : -0.05) : 0) + 0.12 * stg * this.stagS);
+    let lean = run ? (charging && st !== 'run' ? 0.6 : 0.55 * m + 0.2) : G.lean;
+    if (st === 'brute' && charging) lean = 0.6;
+    const pushing = living && (this.pushT > 0 || (this.stuckT || 0) > 0.05);
+    lean += 0.03 * br * still - (st === 'brute' || st === 'boss' ? 0.25 : 0.2) * wind + (st === 'brute' || st === 'boss' ? 0.35 : 0.25) * strike - 0.3 * stg + F.x + (pushing ? 0.08 : 0);
+    R.spine.rotation.set(lean, ph * m * G.twist, F.z);
+    // arms
+    const near = (living && dist < 6) || atDoor;
+    let sL = -0.25, sR = -0.25, eL = -0.2, eR = -0.2, zL = -0.1, zR = 0.1;
+    if (st === 'run') {
+      if (living && dist < 4) { sL = -1.4 + Math.sin(this.walkT * 2) * 0.1; sR = -1.5 - Math.sin(this.walkT * 2) * 0.1; eL = eR = -0.25; } // grabbing
+      else { sL = -ph * m * 1.0 - 0.25; sR = ph * m * 1.0 - 0.25; eL = eR = -1.45 * m - 0.3; zL = -0.15; zR = 0.15; } // pumping
+    } else if (st === 'brute' || st === 'boss') {
+      if (charging) { sL = sR = 0.45; eL = eR = -0.4; zL = -0.35; zR = 0.35; } // arms back, head down, charging
+      else if (near && st === 'brute') { sL = -1.92 + Math.sin(this.walkT * 0.5) * 0.1; sR = -2 - Math.sin(this.walkT * 0.5) * 0.1; eL = eR = -0.6; } // fists up
+      else { sL = -ph * m * 0.4 - 0.15; sR = ph * m * 0.4 - 0.15; eL = eR = -0.35 - 0.05 * br; zL = -0.28 - 0.03 * br; zR = 0.28 + 0.03 * br; } // heavy arms swinging wide
+    } else if (st === 'spitter') { sL = -0.55 + ph * m * 0.15; sR = -0.55 - ph * m * 0.15; eL = eR = -1.6; zL = -0.15; zR = 0.15; } // hands clutched to the chest
+    else if (st === 'bloater') {
+      sL = -0.3 + ph * m * 0.12; sR = -0.3 - ph * m * 0.12; eL = eR = -0.5; zL = -0.55; zR = 0.55;
+      if (this.fuse >= 0) { const w = Math.sin(this.fuse * 22); sL = -2.2 + w * 0.4; sR = -2.2 - w * 0.4; zL = -0.7; zR = 0.7; } // flailing as it swells
+    } else { // walker: one arm reaches, the other hangs; both come up close
+      const rch = -Math.PI / 2 + 0.15 + Math.sin(this.walkT * 0.5) * 0.12, hang = -0.35 + Math.sin(this.walkT) * 0.2 * m;
+      const claw = -0.25 + 0.18 * Math.sin(this.walkT * 0.9 + this.id);
+      if (R.reach === 'L' || near) { sL = rch; eL = claw; } else { sL = hang; eL = -0.2 - 0.1 * m; }
+      if (R.reach === 'R' || near) { sR = rch - 0.08; eR = -0.25 + 0.18 * Math.sin(this.walkT * 0.9 + this.id + 2); } else { sR = hang; eR = -0.2 - 0.1 * m; }
+    }
+    if (pushing) { const w = Math.sin(time * 9 + this.id) * 0.2; sL = -1.45 + w; sR = -1.45 - w; eL = eR = -0.75; zL = -0.15; zR = 0.15; } // shoving at a wall or a door
+    if (this.atkK > 0.01) { // the swing: overhead fists for the big ones, a two-handed slash and bite for the rest
+      const big = st === 'brute' || st === 'boss', a = this.atkK;
+      const s = big ? -1.9 - 1.0 * wind + 1.6 * strike : -1.5 - 0.9 * wind + 1.2 * strike, e = big ? -0.8 * wind - 0.2 : -0.9 * wind - 0.15;
+      sL += (s - sL) * a; sR += (s - 0.1 - sR) * a; eL += (e - eL) * a; eR += (e - eR) * a; zL += (-0.25 - zL) * a; zR += (0.25 - zR) * a;
+    }
+    if (stg) { sL -= 0.9 * stg; sR -= 0.7 * stg; zL -= 0.4 * stg; zR += 0.4 * stg; } // arms thrown out for balance
+    R.armL.rotation.set(sL, 0, zL); R.armR.rotation.set(sR, 0, zR);
+    R.elbowL.rotation.x = eL; R.elbowR.rotation.x = eR;
     if (T.boss) {
-      if (this.slamT > 0) { const k = 1 - this.slamT / T.slam.windup; R.armL.rotation.set(-2.9 * Math.min(1, k * 3), 0, -0.3); R.armR.rotation.set(-2.9 * Math.min(1, k * 3), 0, 0.3); R.spine.rotation.x = -0.3; }
+      if (this.slamT > 0) { const k = 1 - this.slamT / T.slam.windup; R.armL.rotation.set(-2.9 * Math.min(1, k * 3), 0, -0.3); R.armR.rotation.set(-2.9 * Math.min(1, k * 3), 0, 0.3); R.elbowL.rotation.x = R.elbowR.rotation.x = -0.3; R.spine.rotation.x = -0.3; }
       else if (this.slamAnim > 0) { R.armL.rotation.set(-0.9 * this.slamAnim, 0, -0.2); R.armR.rotation.set(-0.9 * this.slamAnim, 0, 0.2); R.spine.rotation.x = 0.8 * this.slamAnim; }
-      if (this.throwAnim > 0) R.armR.rotation.set(this.throwAnim > 0.45 ? -3 + (1 - this.throwAnim) * 0.5 : -1.2 - this.throwAnim * 3, 0, 0.2);
+      if (this.throwAnim > 0) { R.armR.rotation.set(this.throwAnim > 0.45 ? -3 + (1 - this.throwAnim) * 0.5 : -1.2 - this.throwAnim * 3, 0, 0.2); R.elbowR.rotation.x = this.throwAnim > 0.45 ? -1.2 : -0.2; }
+      this.bossLook(dt);
     }
-    // spitter rears back, then lunges the head forward
+    // spitter: rears back, then lunges the head forward; its sacs blink hot before it spits
     const sa = this.spitAnim > 0 ? (this.spitAnim > 0.45 ? -(1 - this.spitAnim) * 1.4 : this.spitAnim * 1.6) : 0;
-    if (sa) R.spine.rotation.x = 0.2 - sa * 0.5;
-    // twitch: a sudden jerk of the head now and then
+    if (sa) { R.spine.rotation.x = 0.2 - sa * 0.5; R.armL.rotation.set(0.35, 0, -0.5); R.armR.rotation.set(0.35, 0, 0.5); R.elbowL.rotation.x = R.elbowR.rotation.x = -0.6; }
+    if (T.ranged) {
+      const soon = living && this.spitT < 0.7 && dist > 2.2 && dist < T.ranged.max;
+      this.setGlow(this.spitAnim > 0.45 || (soon && Math.sin(time * 40 + this.id) > 0) ? 2 : 0);
+      if (this.spitAnim > 0.45 && FX) { this.fxT -= dt; if (this.fxT <= 0) { this.fxT = 0.06; FX.burst(this.headPoint(_v), 1, 0x9cff3a, { speed: 0.6, up: 0.2, life: 0.4, size: 0.05, grav: 6 }); } } // dripping
+      if (this.spitDone && !this.spat) { this.spat = true; if (FX) { const fx = Math.sin(this.face), fz = Math.cos(this.face); FX.burst(this.headPoint(_v), 8, 0x9cff3a, { speed: 3, life: 0.3, size: 0.06, grav: 4, dir: _w.set(fx, 0.3, fz) }); } }
+      if (!this.spitDone) this.spat = false;
+    }
+    // bloater: sores flicker when it is close, blink hot on the fuse; it hisses sparks
+    if (T.explode) {
+      const close = living && dist < T.explode.trigger * 2.2;
+      this.setGlow(this.fuse >= 0 ? (Math.sin(this.fuse * (12 + 30 * this.fuse)) > 0 ? 1 : 0) : close && Math.sin(time * 8 + this.id) > 0.6 ? 1 : 0);
+      if (this.fuse >= 0 && FX) { this.fxT -= dt; if (this.fxT <= 0) { this.fxT = 0.05; FX.burst(this.center(_v), 2, 0xffe04a, { speed: 2.5, up: 1.5, life: 0.35, size: 0.05, grav: 3 }); } }
+      R.skin[0].scale.set(1 + 0.03 * br, 1, 1 + 0.03 * br); // the swollen body breathes
+    }
+    // head: sway and twitch, a flinch, looks up while hunched over a run
     this.twitchT -= dt;
     if (this.twitchT <= 0) { this.twitchT = 1.5 + Math.random() * 4; this.twitch = (Math.random() - 0.5) * 1.2; }
     this.twitch *= Math.max(0, 1 - 6 * dt);
-    R.head.rotation.set(-0.15 + Math.sin(this.walkT * 0.31) * 0.08 - sa * 0.6, Math.sin(this.walkT * 0.23) * 0.2 + this.twitch * 0.5, R.tilt + this.twitch);
-    const near = living && dist < 6;
-    R.jaw.rotation.x = this.spitAnim > 0 ? 0.7 : this.chargeT > 0 ? 0.75 : 0.25 + Math.abs(Math.sin(time * (near ? 9 : 2.5) + this.id)) * (near ? 0.35 : 0.15);
+    const lookUp = run && st === 'run' ? -0.35 * m : charging ? 0.25 : 0;
+    R.head.rotation.set(-0.15 + Math.sin(this.walkT * 0.31) * 0.08 - sa * 0.6 + lookUp + F.h + 0.04 * br * still, Math.sin(this.walkT * 0.23) * 0.2 + this.twitch * 0.5, R.tilt + this.twitch);
+    const close = living && dist < 6;
+    R.jaw.rotation.x = this.spitAnim > 0 ? 0.75 : charging ? 0.75 : strike > 0.2 ? 0.7 : 0.25 + Math.abs(Math.sin(time * (close ? 9 : 2.5) + this.id)) * (close ? 0.35 : 0.15);
     this.hitT = Math.max(0, this.hitT - dt);
+    this.updateFlash(dt);
+  }
+  // glow: 0 its own colour, 1 the bloater's fuse white, 2 the spitter's hot green
+  setGlow(g) {
+    if (g === this.glowState || !this.rig.glow) return;
+    this.glowState = g; this.rig.glow.material = g === 1 ? ZMAT.fuse : g === 2 ? ZMAT.spitHot : ZMAT.glow[this.type];
+  }
+  updateFlash(dt) {
+    this.flashT = Math.max(0, this.flashT - dt);
+    const on = this.flashT > 0;
+    if (on === this.flashing && !on) return;
+    this.flashing = on;
+    const R = this.rig;
+    for (const mesh of R.skin) mesh.material = !on ? ZMAT.skin : this.flashHead && R.headMeshes.includes(mesh) ? ZMAT.flashHead : ZMAT.flash;
+  }
+  // the boss's glow follows its phase: purple, then a hot pink pulse, then red with embers rising off it
+  bossLook(dt) {
+    const ph = this.phase, c = ZMAT.glow.boss.color;
+    _c.setHex(BOSS_GLOW[ph - 1]).multiplyScalar(ph === 1 ? 1 : 0.7 + 0.3 * Math.sin(this.walkT * (ph === 3 ? 7 : 3)));
+    c.lerp(_c, Math.min(1, dt * 6));
+    if (ph !== this.shownPhase) { this.shownPhase = ph; if (FX) { FX.shockwave(this.pos, 7, BOSS_GLOW[ph - 1], 0.6); FX.flashAt(this.center(_v), 10, BOSS_GLOW[ph - 1], 0.3); FX.burst(this.center(_v), 30, BOSS_GLOW[ph - 1], { speed: 6, life: 0.7, size: 0.14, up: 1.5 }); } }
+    if (FX && ph > 1) { this.fxT -= dt; if (this.fxT <= 0) { this.fxT = ph === 3 ? 0.07 : 0.16; _v.set(this.pos.x + (Math.random() - 0.5) * 1.2 * this.size * 0.5, this.pos.y + (0.9 + Math.random() * 0.7) * this.size, this.pos.z + (Math.random() - 0.5) * 1.2 * this.size * 0.5); FX.burst(_v, 1, ph === 3 ? 0xff6a2a : 0xb06ad0, { speed: 0.6, up: 2, life: 0.9, size: ph === 3 ? 0.07 : 0.16, grow: ph === 3 ? 0 : 1.5, grav: -2.5 }); } }
+  }
+  // falling down: a recoil, the knees give, the body drops and hits the ground (or kneels first, for the big ones)
+  animateDeath(dt, ground = null) {
+    const R = this.rig, t = this.deathT, s = this.dstyle || 'back', big = !!(this.T.boss || this.T.doorDmg);
+    if (this.slideV > 0 && ground) { // a runner skids on with its momentum
+      const fx = Math.sin(this.face), fz = Math.cos(this.face), d = this.slideV * dt;
+      if (ground.walkable(this.pos.x - fx * d, this.pos.z - fz * d)) { this.pos.x -= fx * d; this.pos.z -= fz * d; this.pos.y = ground.height(this.pos.x, this.pos.z); }
+      this.slideV = Math.max(0, this.slideV - dt * 5);
+    }
+    const lift = big ? 0.24 : this.T.explode ? 0.3 : 0.15;
+    let bx = 0, bz = 0, y = 0, th = 0, kn = 0, sp = 0, sL = -0.3, sR = -0.3, zL = -0.3, zR = 0.3, el = -0.3, hit = 0.6;
+    if (s === 'knees') {
+      const kneel = ease(t / 0.45), fall = easeIn((t - 0.55) / 0.5);
+      kn = 1.55 * kneel * (1 - 0.6 * fall); th = -0.1 * kneel; y = -LEG.shin * 0.92 * kneel * (1 - fall) + lift * fall;
+      bx = 1.4 * fall; sp = 0.45 * kneel - 0.3 * fall; sL = sR = -0.2 - 1.4 * fall; zL = -0.5 * fall; zR = 0.5 * fall; hit = 1.05;
+    } else {
+      const buckle = ease(t / 0.18), fall = easeIn((t - 0.08) / 0.5);
+      kn = 0.9 * buckle * (1 - fall * 0.7); th = (s === 'fwd' ? -0.5 : 0.25) * buckle * (1 - fall * 0.5);
+      y = -0.22 * buckle * (1 - fall) + lift * fall;
+      if (s === 'back') { bx = -1.5 * fall; sp = -0.45 * buckle * (1 - 0.6 * fall); sL = sR = -0.8 * buckle - 1.8 * fall; zL = -0.6; zR = 0.6; }
+      else if (s === 'fwd') { bx = 1.48 * fall; sp = 0.35 * buckle; sL = -1.3 * fall; sR = -0.9 * fall; zL = -0.4; zR = 0.5; }
+      else { bz = 1.45 * fall * this.dside; sp = 0.3 * buckle; sL = -0.5 - 0.8 * fall; sR = -0.3; zL = -0.9 * fall; zR = 0.4; }
+    }
+    const b = t > hit ? Math.exp(-(t - hit) * 9) * Math.sin((t - hit) * 28) * 0.07 : 0; // a bounce as it lands
+    const tw = t > 1.2 && t < 1.9 ? Math.sin(t * 40) * 0.08 * (1.9 - t) : 0; // a last twitch
+    R.body.rotation.set(bx + (s === 'side' ? 0 : b * Math.sign(bx || 1)), 0, bz + (s === 'side' ? b * this.dside : 0));
+    R.body.position.y = y;
+    R.spine.rotation.set(sp, 0, 0);
+    R.legL.rotation.set(th, 0, 0.08); R.legR.rotation.set(th * 0.7, 0, -0.1); R.kneeL.rotation.x = kn; R.kneeR.rotation.x = kn * 0.8;
+    R.armL.rotation.set(sL + tw, 0, zL); R.armR.rotation.set(sR, 0, zR); R.elbowL.rotation.x = el; R.elbowR.rotation.x = el - tw;
+    R.head.rotation.set(s === 'back' ? -0.4 : 0.2, 0, 0.5 * this.dside); R.jaw.rotation.x = 0.6;
+    if (t > hit && !this.impacted) { // it hits the ground: dust, the eyes go dark
+      this.impacted = true;
+      if (FX) FX.burst(_v.set(this.pos.x, this.pos.y + 0.1, this.pos.z), big ? 14 : 6, 0x8a7a5a, { speed: big ? 3 : 1.8, up: 0.5, life: 0.6, size: big ? 0.25 : 0.14, grow: 1.3, grav: 1 });
+      R.eyes.material = DEAD_EYE; if (R.glow) R.glow.material = DEAD_EYE; this.glowState = -1;
+    }
+    this.flashT = 0; this.updateFlash(dt);
+    R.root.position.copy(this.pos);
+    R.root.rotation.y = this.face;
   }
   // world point at height cy (rig units) on the body's centre line; above the hip it follows the hunch
   part(cy, out) {
@@ -284,6 +454,27 @@ export class Zombie {
   center(out) { return this.part(1.2, out); }
   headPoint(out) { return this.part(1.69, out); }
   dispose() { this.scene.remove(this.rig.root); }
+}
+
+// The fallen: a zombie leaves the game's list at the same moment as always, and its body stays here to finish
+// falling, lie a while and sink into the ground. Looks only; at most `max` lie around at once.
+export class Corpses {
+  constructor(max = 10) { this.list = []; this.max = max; }
+  add(z) {
+    if (z.exploded) { z.dispose(); return; } // nothing left of a bloater
+    this.list.push(z);
+    while (this.list.length > this.max) this.remove(0);
+  }
+  remove(i) { const z = this.list[i]; if (FX) FX.smoke(z.center(_v), 0x5e584c); z.dispose(); this.list.splice(i, 1); }
+  update(dt, ground) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const z = this.list[i];
+      z.deathT += dt; z.animateDeath(dt, ground);
+      const hold = z.T.boss ? 6 : 3, k = z.deathT - hold;
+      if (k > 0) { z.rig.root.position.y = z.pos.y - k * 0.45 * z.size; if (k > 1.2) this.remove(i); }
+    }
+  }
+  clear() { for (const z of this.list) z.dispose(); this.list = []; }
 }
 
 // Spawns zombies on dry land in a ring around the player, preferring spots out of view.
@@ -304,19 +495,27 @@ export function findSpawn(ground, player, camDir, rmin = 30, rmax = 58, houses =
 // Spitter acid: lobbed globs that splash into puddles which burn while you stand in them.
 const ACID_MAT = new THREE.MeshBasicMaterial({ color: 0x9cff3a });
 const PUDDLE_MAT = new THREE.MeshBasicMaterial({ color: 0x7ee02a, transparent: true, opacity: 0.7, depthWrite: false });
-const GLOB = new THREE.IcosahedronGeometry(0.13, 0), PUDDLE = new THREE.CircleGeometry(1.25, 10).rotateX(-Math.PI / 2);
+const HALO_MAT = new THREE.MeshBasicMaterial({ color: 0xb8ff5a, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
+const GLOB = new THREE.IcosahedronGeometry(0.13, 0), HALO = new THREE.IcosahedronGeometry(0.24, 1), PUDDLE = new THREE.CircleGeometry(1.25, 10).rotateX(-Math.PI / 2);
 const ROCK = new THREE.DodecahedronGeometry(0.38, 0), ROCK_MAT = new THREE.MeshLambertMaterial({ color: 0x6e6658, flatShading: true });
 const GRAV = 9;
 export class Acid {
-  constructor(scene) { this.scene = scene; this.globs = []; this.puddles = []; }
+  constructor(scene) { this.scene = scene; this.globs = []; this.puddles = []; this.free = { acid: [], rock: [], puddle: [] }; }
+  // meshes are reused: a glob (with its glow), a rock, a puddle (each puddle fades on its own material)
+  take(kind) {
+    const f = this.free[kind].pop(); if (f) return f;
+    if (kind === 'puddle') return new THREE.Mesh(PUDDLE, PUDDLE_MAT.clone());
+    if (kind === 'rock') { const m = new THREE.Mesh(ROCK, ROCK_MAT); m.castShadow = true; return m; }
+    const m = new THREE.Mesh(GLOB, ACID_MAT); m.add(new THREE.Mesh(HALO, HALO_MAT)); return m;
+  }
   // aims where the player will be, with a little error
   // kind 'rock': the boss's thrown boulder (bigger, no puddle)
   launch(from, player, dmg = 12, kind = 'acid') {
     const rock = kind === 'rock';
     const lead = rock ? 0.7 : 0.5, tx = player.pos.x + player.vel.x * lead + (Math.random() - 0.5) * 1.2, tz = player.pos.z + player.vel.z * lead + (Math.random() - 0.5) * 1.2, ty = player.pos.y + 1.0;
     const dx = tx - from.x, dz = tz - from.z, d = Math.hypot(dx, dz), t = Math.min(rock ? 2 : 1.5, Math.max(0.45, d / (rock ? 17 : 13)));
-    const m = new THREE.Mesh(rock ? ROCK : GLOB, rock ? ROCK_MAT : ACID_MAT); m.position.copy(from); m.castShadow = rock; this.scene.add(m);
-    this.globs.push({ m, p: from.clone(), v: new THREE.Vector3(dx / t, (ty - from.y + 0.5 * GRAV * t * t) / t, dz / t), dmg, life: 3, rock });
+    const m = this.take(rock ? 'rock' : 'acid'); m.position.copy(from); this.scene.add(m);
+    this.globs.push({ m, p: from.clone(), v: new THREE.Vector3(dx / t, (ty - from.y + 0.5 * GRAV * t * t) / t, dz / t), dmg, life: 3, rock, trail: 0 });
   }
   // onHit(dmg, burn): a direct hit or standing in a puddle
   update(dt, player, ground, houses, fx, onHit) {
@@ -325,23 +524,25 @@ export class Acid {
       g.life -= dt;
       _o.copy(g.p);
       g.v.y -= GRAV * dt; g.p.addScaledVector(g.v, dt); g.m.position.copy(g.p); g.m.rotation.x += dt * 8;
+      g.trail -= dt; if (fx && g.trail <= 0) { g.trail = g.rock ? 0.06 : 0.035; fx.burst(g.p, 1, g.rock ? 0x8a7a5a : 0x9cff3a, g.rock ? { speed: 0.3, life: 0.4, size: 0.14, grow: 1, grav: 0 } : { speed: 0.3, life: 0.35, size: 0.06, grav: 3 }); } // a trail
       let end = g.life <= 0, puddle = false;
       if (!end && player.hp > 0 && Math.hypot(g.p.x - player.pos.x, g.p.z - player.pos.z) < (g.rock ? 0.85 : 0.55) && g.p.y > player.pos.y && g.p.y < player.pos.y + 1.9) { onHit(g.dmg, false); end = true; }
       if (!end && houses) { _w.subVectors(g.p, _o); const len = _w.length(); if (len > 1e-6 && houses.rayHit(_o, _w.divideScalar(len), 0, len) > 0) end = true; }
       if (!end && g.p.y <= ground.height(g.p.x, g.p.z)) { end = true; puddle = !g.rock && ground.depth(g.p.x, g.p.z) <= 0; }
       if (end) {
-        fx && (g.rock ? fx.burst(g.p, 16, 0x7a6e5a, { speed: 4, life: 0.6, size: 0.16 }) : fx.burst(g.p, 10, 0x9cff3a, { speed: 2.5, life: 0.45, size: 0.09 }));
+        fx && (g.rock ? fx.burst(g.p, 16, 0x7a6e5a, { speed: 4, life: 0.6, size: 0.16 }) : (fx.burst(g.p, 16, 0x9cff3a, { speed: 3, up: 1.6, life: 0.5, size: 0.08 }), fx.burst(g.p, 4, 0x6ab02a, { speed: 0.8, life: 0.6, size: 0.2, grow: 1.4, grav: -1 })));
         if (g.rock && this.onRock) this.onRock(g.p);
-        if (puddle) { const m = new THREE.Mesh(PUDDLE, PUDDLE_MAT.clone()); m.position.set(g.p.x, ground.height(g.p.x, g.p.z) + 0.04, g.p.z); this.scene.add(m); this.puddles.push({ m, life: 4.5 }); }
-        this.scene.remove(g.m); this.globs.splice(i, 1);
+        if (puddle) { const m = this.take('puddle'); m.material.opacity = 0.7; m.position.set(g.p.x, ground.height(g.p.x, g.p.z) + 0.04, g.p.z); this.scene.add(m); this.puddles.push({ m, life: 4.5 }); }
+        this.scene.remove(g.m); this.free[g.rock ? 'rock' : 'acid'].push(g.m); this.globs.splice(i, 1);
       }
     }
     for (let i = this.puddles.length - 1; i >= 0; i--) {
       const P = this.puddles[i];
       P.life -= dt; P.m.material.opacity = Math.min(0.7, P.life * 0.5);
+      if (fx && Math.random() < dt * 5) { _w.set(P.m.position.x + (Math.random() - 0.5) * 1.8, P.m.position.y, P.m.position.z + (Math.random() - 0.5) * 1.8); fx.burst(_w, 1, 0xb8ff5a, { speed: 0.2, up: 1, life: 0.5, size: 0.06, grav: -1.2 }); } // it bubbles
       if (player.hp > 0 && Math.hypot(P.m.position.x - player.pos.x, P.m.position.z - player.pos.z) < 1.2 && Math.abs(player.pos.y - P.m.position.y) < 0.6) onHit(9 * dt, true);
-      if (P.life <= 0) { this.scene.remove(P.m); P.m.material.dispose(); this.puddles.splice(i, 1); }
+      if (P.life <= 0) { this.scene.remove(P.m); this.free.puddle.push(P.m); this.puddles.splice(i, 1); }
     }
   }
-  clear() { for (const g of this.globs) this.scene.remove(g.m); for (const P of this.puddles) { this.scene.remove(P.m); P.m.material.dispose(); } this.globs = []; this.puddles = []; }
+  clear() { for (const g of this.globs) { this.scene.remove(g.m); this.free[g.rock ? 'rock' : 'acid'].push(g.m); } for (const P of this.puddles) { this.scene.remove(P.m); this.free.puddle.push(P.m); } this.globs = []; this.puddles = []; }
 }

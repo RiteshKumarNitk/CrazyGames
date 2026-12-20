@@ -1,6 +1,6 @@
 // Small synthesized sounds (no audio files): shots, hits, zombie groans.
 export class Sfx {
-  constructor() { this.ctx = null; this.master = null; this.muted = false; this.platformMuted = false; this.noiseBuf = null; }
+  constructor() { this.ctx = null; this.master = null; this.muted = false; this.platformMuted = false; this.vol = 1; this.noiseBuf = null; }
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     try {
@@ -13,8 +13,9 @@ export class Sfx {
     } catch (e) { this.ctx = null; }
   }
   setMuted(m) { this.muted = m; this.apply(); }
+  setVolume(v) { this.vol = Math.max(0, Math.min(1, v)); this.apply(); }
   setPlatformMuted(m) { this.platformMuted = m; this.apply(); }
-  apply() { if (this.master) this.master.gain.value = this.muted || this.platformMuted ? 0 : 0.6; }
+  apply() { if (this.master) this.master.gain.value = this.muted || this.platformMuted ? 0 : 0.6 * this.vol; }
   suspend(on) { if (!this.ctx) return; if (on) this.ctx.suspend(); else this.ctx.resume(); }
   noise(dur, freq, q, vol, type = 'lowpass', t0 = 0) {
     if (!this.ctx) return;
@@ -89,4 +90,27 @@ export class Sfx {
   turret(vol = 0.2) { this.noise(0.07, 3600, 1, vol); this.tone('square', 300, 120, 0.05, vol * 0.5); }
   mission() { [0, 0.1, 0.2, 0.32].forEach((d, i) => this.tone('triangle', [523, 659, 784, 1047][i], [523, 659, 784, 1047][i], 0.18, 0.2, d)); }
   wave() { [0, 0.18, 0.36].forEach((d, i) => this.tone('square', 330 + i * 110, 330 + i * 110, 0.16, 0.18, d)); }
+  // weather ambience: one looping noise for rain hiss and one for wind, faded to the weather's levels
+  weather(rain, wind) {
+    if (!this.ctx) return;
+    if (!this.amb) {
+      const c = this.ctx, mk = (type, freq, q) => {
+        const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+        s.buffer = this.noiseBuf; s.loop = true; s.playbackRate.value = 0.5 + Math.random() * 0.1; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0;
+        s.connect(f); f.connect(g); g.connect(this.master); s.start();
+        return { g, f };
+      };
+      this.amb = { rain: mk('bandpass', 2600, 0.5), wind: mk('lowpass', 420, 0.8), lvl: [0, 0] };
+    }
+    const A = this.amb, t = this.ctx.currentTime;
+    const r = Math.min(1, rain) * 0.16, w = Math.max(0, wind - 0.4) * 0.12;
+    if (Math.abs(r - A.lvl[0]) > 0.004) { A.lvl[0] = r; A.rain.g.gain.setTargetAtTime(r, t, 0.6); }
+    if (Math.abs(w - A.lvl[1]) > 0.004) { A.lvl[1] = w; A.wind.g.gain.setTargetAtTime(w, t, 0.8); A.wind.f.frequency.setTargetAtTime(300 + wind * 300, t, 1); }
+  }
+  // distant thunder: a crack (when close) and a long low rumble, after the flash
+  thunder(vol = 0.6, delay = 0.5) {
+    if (vol > 0.6) this.noise(0.25, 1800, 0.6, vol * 0.5, 'lowpass', delay);
+    this.noise(2.6, 160, 0.7, vol * 0.9, 'lowpass', delay + 0.05);
+    this.noise(1.8, 90, 1, vol * 0.7, 'lowpass', delay + 0.4);
+  }
 }
