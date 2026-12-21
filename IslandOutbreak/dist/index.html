@@ -328,6 +328,13 @@ body.touch .touchNote{display:block}
 .revBtns .btn{min-height:3.2em}
 .revBtns .btn.hidden{display:none}
 .revBtns .vid{display:inline-block;width:0;height:0;border-style:solid;border-width:.45em 0 .45em .75em;border-color:transparent transparent transparent currentColor}
+/* extraction after a boss wave, and the results when you made it out */
+#extract{background:radial-gradient(ellipse at 50% 40%,#0d2a1acc,#060707ee 70%)}
+#extract .box{width:min(94vw,620px);text-align:center;box-shadow:inset 0 0 0 1px #6fa84a55}
+.elim span.ok{color:var(--olive-hi);text-shadow:0 0 3vh #6fa84a66}
+#dead.won{background:radial-gradient(ellipse at 50% 40%,#0d2a1acc,#060707f2 70%)}
+#dead.won .box{box-shadow:inset 0 0 0 1px #6fa84a55}
+#dead.won .box::before{background:repeating-linear-gradient(-55deg,var(--olive-hi) 0 12px,#1b1d1e 12px 24px)}
 .revMsg{min-height:1.3em;margin:.9em 0 0;color:var(--dim);font-size:.9em}
 #dead .box::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:repeating-linear-gradient(-55deg,var(--red) 0 12px,#1b1d1e 12px 24px)}
 .elim{font-size:clamp(38px,8.4vh,86px);letter-spacing:.04em;line-height:.9;color:#f3ebe0;text-shadow:0 0 3vh #d42a2a88;animation:elim .9s var(--ease)}
@@ -735,7 +742,7 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
 
 <div class="overlay hidden" id="dead">
   <div class="box">
-    <h2 class="elim">SURVIVOR<span>ELIMINATED</span></h2>
+    <h2 class="elim" id="deadT">SURVIVOR<span>ELIMINATED</span></h2>
     <p id="deadSub"></p>
     <div class="dGrid">
       <div><b id="dWaves">0</b><small>Waves survived</small></div>
@@ -746,6 +753,17 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
     <div class="bestRow" id="deadBest"></div>
     <div class="misBox"><p class="secT" id="deadMissionsT">Missions</p><div id="deadMissions" class="list"></div></div>
     <div class="btnRow"><button class="btn primary" id="btnRetry">Retry</button><button class="btn" id="btnDeadShop">Armory</button><button class="btn ghost" id="btnHome">Main menu</button></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="extract">
+  <div class="box">
+    <h2 class="elim">CHOPPER<span class="ok">INBOUND</span></h2>
+    <p>The boss is down and a helicopter can lift you out. Leave now with a bonus of <span class="coin"></span><b id="extBonus">0</b>, or keep fighting for a higher wave. The next lift comes after wave <b id="extNext">20</b>.</p>
+    <div class="revBtns">
+      <button class="btn" id="btnExtract">Extract now</button>
+      <button class="btn" id="btnKeepFighting">Keep fighting</button>
+    </div>
   </div>
 </div>
 

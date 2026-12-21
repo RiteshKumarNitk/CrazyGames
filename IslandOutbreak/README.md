@@ -113,6 +113,22 @@ npm test                    # runs the real game modules without drawing: ground
                             # lost arms, the 12 zombie looks, mission outfits, gun skins and the emotes;
                             # the second-chance rules and revive, and the one-time tips
 ```
+Browser checks (Google Chrome needed; `CHROME_PATH` points elsewhere): `npm run e2e` builds, serves `dist/` on its
+own port and plays through a desktop wave, the phone controls (stick, no overlapping buttons in three layouts,
+portrait), the second chance, extraction and Retry, four graphics, camera and screen-size combinations (a wave, and
+the app going to the background), and an old save, each in a fresh browser profile.
+`node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
+not frame rates.
+
+Testing on an Android phone (not done yet; no frame rate in this README comes from a phone):
+1. `npm run build`, `npx cap sync android`, then in `android/`: `gradlew assembleDebug` (JAVA_HOME set to Android
+   Studio's `jbr` folder).
+2. Phone: Developer options > USB debugging on; `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`.
+3. In the game: Settings > Frame rate > Shown, Graphics on Auto. Play to wave 10 at night in a storm with the
+   most zombies on screen, and note fps, draw calls and resolution; then the same on Low.
+4. Optional: `chrome://inspect` on the computer shows the app's web view (console, performance recording).
+Start with the oldest phone you want to support.
+
 Debug links: `?debug=1` shows fps, zombie count and draw calls. `?debug=1&demo=1` lets a bot play.
 Add `&prewarm=20` to fast-forward 20 seconds of play before the first frame, `&sim=4` to run 4 updates
 per frame, and `&lowq=1` for low graphics. `?debug=1&lineup=1` lines up all 8 zombie models in front
@@ -131,7 +147,8 @@ blood into dust. With `?debug=1`, `window.__dbg` can place zombies (`spawn('brut
 stop the waves (`calm()`), step time by hand (`step(10)`) and hold a frame (`frozen = true`). For the
 gameplay extras: `melee()`, `roll()`, `build()`, `flare()`, `torch()`, `objDone()`, `gp()` (barricades,
 flares, objective, haptics), `blobs()`, `sfx()`, `tips()`, `state`, `kill()` (dies now) and
-`revive.ad()`, `revive.coins()`, `revive.no()` (the second-chance card). `&cls=medic` (or `engineer`, `scout`) starts a run as that class.
+`revive.ad()`, `revive.coins()`, `revive.no()` (the second-chance card), `extract.show()`, `extract.now()`,
+`extract.fight()` and `retry()`. `&cls=medic` (or `engineer`, `scout`) starts a run as that class.
 For the environment: `&weather=storm` (or `clear`, `mist`, `fog`, `rain`, `dust`) holds one weather for a
 run, `&gfx=high` (or `low`, `medium`) overrides the graphics setting, and `window.__dbg` has
 `weather('fog')`, `tod(0.5)` (time of day: 0 day, 0.5 sunset, 1 night), `cam([x, y, z], [x, y, z])` for a
@@ -338,6 +355,17 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   the sound is suspended while the ad plays, and nothing is given unless the ad finishes (`adFinished`); if no ad
   comes, the ad button goes and the coin choice stays. Revived: half health, 3 s where nothing hurts, and the
   zombies within 6 m are thrown back. Inside the iOS and Android apps there is no SDK, so only coins are offered.
+- **Extraction** (`EXTRACT` in `src/gameplay.js`): after each boss wave (10, 20, ...) a card offers a helicopter
+  out: the run ends as a win ("Extracted, alive") with a bonus of half the coins it earned plus 50 per ten waves,
+  or Keep fighting goes on to the upgrade cards and the next, bigger chance. Not in the daily challenge.
+- **Ads between runs**: Retry on the results plays a CrazyGames midgame ad first, only when the run lasted 90 s
+  or more and no rewarded ad played in it (the two are never combined); the game waits and the sound is off
+  while it plays, and the run starts whatever happens. Main menu and Armory never show an ad. The SDK spaces
+  midgame ads out itself.
+- **Results**: besides waves, kills, headshots and coins: waves past your best, the best kill streak (kills
+  less than 2.2 s apart) and knife kills.
+- **Local counters** (`save.metrics`): runs, second-chance offers, revives by ad and by coins, give-ups,
+  extractions and midgame ads, kept in the save for tuning prices; nothing is sent anywhere.
 - **Difficulty** (Settings): Easy (zombie health x0.75, damage x0.7, speed x0.92, coins x0.8), Normal, Hard
   (x1.3, x1.3, x1.08, coins x1.35). The daily challenge always runs at Normal.
 - **Classes** (Settings): Medic (medkits heal 50 more, slow healing after 4 s without a hit), Engineer
@@ -392,6 +420,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the CrazyGames SDK wrapper copied from Island Rush (own save key).
 - `src/gameplay.js` difficulty, classes, aim help, knife, flashlight battery, barricades, flares and wave
-  objectives, second chance. `src/haptics.js` vibration. `src/tips.js` one-time tips.
+  objectives, second chance, extraction, midgame ad rules, local counters. `src/haptics.js` vibration. `src/tips.js` one-time tips.
+- `tools/sim-test.mjs` the Node tests (`npm test`); `tools/e2e.mjs` the browser checks (`npm run e2e`).
 - `src/touch.js` phone controls. `src/collision.js` solid shapes. `src/nav.js` zombie flow field. `src/arena.js` the play area checks.
 - `ios/` the Capacitor iOS project, `android/` the Android one. `tools/app-art.html` draws the app icon and launch screen.

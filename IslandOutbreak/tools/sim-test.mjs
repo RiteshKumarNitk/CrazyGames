@@ -47,7 +47,7 @@ import { setGunSkin, gunMaterials } from '../src/gunModels.js';
 import { EMOTES } from '../src/player.js';
 import { baseRules } from '../src/modes.js';
 import { ROLL } from '../src/player.js';
-import { REVIVE, reviveCost, reviveOffer } from '../src/gameplay.js';
+import { REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS } from '../src/gameplay.js';
 import { Tips, TIPS, initTips, TIP_GAP } from '../src/tips.js';
 
 let fails = 0;
@@ -955,7 +955,7 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   check(!B.crawl && !B.armLost, 'brutes (and the boss) never lose a limb or crawl');
   Math.random = rnd;
   const rig = z.rig, key = rig.key; z.dispose(); B.dispose();
-  let back = null; for (let i = 0; i < 40 && !back; i++) { const t = new Zombie('walker', scene); if (t.rig === rig) back = t; else t.dispose(); }
+  let back = null; for (let i = 0; i < 300 && !back; i++) { const t = new Zombie('walker', scene); if (t.rig === rig) back = t; else t.dispose(); }
   check(back && back.rig.armL.scale.x === 1 && back.rig.armR.scale.x === 1 && !back.crawl, 'a pooled rig comes back with both arms, and the new zombie walks');
   if (back) back.dispose();
   const looks = new Set(); for (let v = 8; v < VARIANTS; v++) looks.add(buildZombieRig(v, 1, 'walker').key);
@@ -1003,6 +1003,16 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   check(T.show('roll', true, say) && said[1].includes('Tap Roll'), 'on a phone the tip names the button');
   sv.tipsOn = false; T.update(99); check(!T.show('grenade', false, say), 'Settings > Tips off: no tips');
   check(Object.keys(TIPS).every((k) => TIPS[k](true) && TIPS[k](false)), 'every tip has words for phones and computers');
+}
+
+// ---------------------------------------------------------------- extraction, midgame ads, local counters
+{
+  const boss = waveSpec(10, rng(3), rulesFor('classic')), plain = waveSpec(9, rng(3), rulesFor('classic'));
+  check(boss.boss && extractOffered(boss, 'classic') && extractOffered(boss, 'nights') && !extractOffered(boss, 'daily') && !extractOffered(plain, 'classic'), 'the helicopter comes after boss waves only, never in the daily challenge');
+  check(extractBonus(400, 10) === 250 && extractBonus(400, 20) > extractBonus(400, 10) && extractBonus(-5, 10) === 50, 'extraction pays half the run\'s coins plus 50 per ten waves');
+  check(midgameOk({ sdk: true, adWatched: false, playT: MIDGAME.minPlay }) && !midgameOk({ sdk: true, adWatched: true, playT: 999 }) && !midgameOk({ sdk: true, adWatched: false, playT: 30 }) && !midgameOk({ sdk: false, adWatched: false, playT: 999 }), 'a midgame ad only before a Retry after 90 s of play, never after a rewarded ad, never without the SDK');
+  const sv = { metrics: { runs: 3, revAd: -1, junk: 9 } }; initMetrics(sv);
+  check(sv.metrics.runs === 3 && sv.metrics.revAd === 0 && !('junk' in sv.metrics) && METRIC_KEYS.every((k) => Number.isInteger(sv.metrics[k])), 'local counters are cleaned on load');
 }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

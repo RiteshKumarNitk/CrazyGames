@@ -256,3 +256,19 @@ export function reviveOffer({ wave, mode, revived, coins, adReady }) {
   if (!adReady && !canPay) return null;
   return { ad: !!adReady, coins: canPay, cost };
 }
+
+// ------------------------------------------------------------------ extraction
+// After each boss wave (10, 20, ...) a helicopter can take you out: the run ends with a bonus of half the coins it
+// earned, or you keep fighting for a higher wave and the next, bigger chance. Not in the daily challenge.
+export const EXTRACT = { share: 0.5, per10: 50 };
+export const extractOffered = (W, mode) => !!(W && W.boss) && mode !== 'daily';
+export const extractBonus = (runCoins, wave) => Math.round(Math.max(0, runCoins) * EXTRACT.share + EXTRACT.per10 * Math.floor(wave / 10));
+// what a midgame ad may follow: a Retry after a run of 90 s or more in which no rewarded ad played
+export const MIDGAME = { minPlay: 90 };
+export const midgameOk = ({ sdk, adWatched, playT }) => !!sdk && !adWatched && playT >= MIDGAME.minPlay;
+// counters kept in the save, for tuning (nothing leaves the device)
+export const METRIC_KEYS = ['runs', 'revOffer', 'revAd', 'revCoins', 'revNo', 'extracted', 'midAds'];
+export function initMetrics(S) {
+  const m = S.metrics && typeof S.metrics === 'object' ? S.metrics : {};
+  S.metrics = {}; for (const k of METRIC_KEYS) S.metrics[k] = Number.isFinite(m[k]) && m[k] >= 0 ? Math.floor(m[k]) : 0;
+}

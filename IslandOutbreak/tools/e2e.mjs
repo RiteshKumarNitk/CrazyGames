@@ -1,0 +1,185 @@
+// Browser checks of the built game (npm run e2e): starts its own server for dist/, opens Chrome headless with a
+// software renderer, and plays through what the Node tests cannot see: a desktop wave, the phone controls, the
+// second chance, extraction, and an old save. Needs Google Chrome; set CHROME_PATH if it is somewhere else.
+// Exit code 0 when everything passes. Frame times here come from a software renderer and mean nothing for phones.
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import puppeteer from 'puppeteer-core';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = +process.env.E2E_PORT || 8765, URL = `http://localhost:${PORT}/`;
+const CHROME = process.env.CHROME_PATH || {
+  win32: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+}[process.platform] || '/usr/bin/google-chrome';
+if (!existsSync(CHROME)) { console.error(`Chrome not found at ${CHROME}. Set CHROME_PATH to your Chrome or Chromium.`); process.exit(1); }
+if (!existsSync(join(root, 'dist', 'game.js'))) { console.error('dist/ is missing: run npm run build first.'); process.exit(1); }
+
+let fails = 0;
+const check = (ok, name) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); if (!ok) fails++; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// the server
+const server = spawn(process.execPath, [join(root, 'tools', 'serve.mjs'), String(PORT)], { stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise((res, rej) => { server.stdout.on('data', (d) => { if (String(d).includes('http://')) res(); }); server.on('exit', () => rej(new Error('the server stopped'))); setTimeout(() => rej(new Error('the server did not start')), 10000); });
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--hide-scrollbars'] });
+
+// a fresh page in its own browser context (its own storage, so no save leaks from one scenario to the next):
+// viewport, optional save, ?debug (and ?touch); waits for the main page. page.close() closes the context too.
+async function open({ w = 1280, h = 720, touch = false, save = null, q = '' } = {}) {
+  const ctx = await browser.createBrowserContext(), page = await ctx.newPage();
+  const close = page.close.bind(page); page.close = async () => { await close(); await ctx.close(); };
+  await page.setViewport({ width: w, height: h, isMobile: touch, hasTouch: touch, deviceScaleFactor: 1 });
+  const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  if (save) await page.evaluateOnNewDocument((s) => localStorage.setItem('islandOutbreak.save', s), JSON.stringify(save));
+  await page.goto(`${URL}?debug${touch ? '&touch' : ''}${q}`, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.getElementById('loading')?.classList.contains('hidden'), { timeout: 180000 });
+  return { page, errs };
+}
+const play = async (page) => { await page.evaluate(() => document.getElementById('btnPlay').click()); await sleep(1200); };
+// clears the current wave by hand (hits every risen zombie) until the state changes or the wave ends
+const clearWave = (page) => page.evaluate(() => { const D = window.__dbg; for (let i = 0; i < 4000 && D.state === 'play' && D.run.phase === 'fight'; i++) { for (const z of D.zombies) if (z.alive && z.rise === 0) D.hit(z, 1e7, true); D.step(1); } for (let i = 0; i < 200 && D.state === 'play' && D.run.phase === 'cleared'; i++) D.step(1); return D.state; });
+
+const scenarios = {
+  async desktopWave() {
+    const { page, errs } = await open();
+    await play(page);
+    const r = await page.evaluate(() => {
+      const D = window.__dbg, P = D.player, S = D.ground.solids; P.maxHp = P.hp = 1e9; D.wave(4); const size = D.run.queue.length; let inside = 0;
+      for (let i = 0; i < 30 * 90 && (D.run.queue.length || D.zombies.some((z) => z.alive)); i++) {
+        D.step(1);
+        for (const z of D.zombies) { if (z.alive && z.rise === 0 && z.pos.distanceTo(P.pos) < 4) D.hit(z, 1e6, true); if (z.alive && z.rise === 0 && S.blocked(z.pos.x, z.pos.z, 0.25)) inside++; }
+      }
+      return { size, spawned: Object.values(D.run.spawnTier).reduce((a, b) => a + b, 0), left: D.run.queue.length, inside };
+    });
+    check(r.spawned === r.size && r.left === 0, `desktop: wave 4 spawns all ${r.size} zombies`);
+    check(r.inside <= 2, `desktop: zombies stay out of solid things (${r.inside} brief overlaps)`);
+    check(!errs.length, `desktop: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
+  async phoneControls() {
+    const { page, errs } = await open({ w: 844, h: 390, touch: true });
+    const cdp = await page.target().createCDPSession();
+    const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y, id]) => ({ x, y, id, radiusX: 6, radiusY: 6, force: 1 })) });
+    const center = (sel) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width]; }, sel);
+    const [px, py] = await center('#btnPlay'); await touch('touchStart', [[px, py, 9]]); await sleep(60); await touch('touchEnd', []); await sleep(1200);
+    await page.evaluate(() => window.__dbg.calm());
+    const [sx, sy, sw] = await center('#tStick');
+    const p0 = await page.evaluate(() => ({ x: window.__dbg.player.pos.x, z: window.__dbg.player.pos.z }));
+    await touch('touchStart', [[sx, sy, 1]]); await touch('touchMove', [[sx, sy - sw * 0.45, 1]]);
+    await page.evaluate(() => window.__dbg.step(30));
+    const p1 = await page.evaluate(() => ({ x: window.__dbg.player.pos.x, z: window.__dbg.player.pos.z }));
+    await touch('touchEnd', []);
+    check(Math.hypot(p1.x - p0.x, p1.z - p0.z) > 3, 'phone: the stick moves the survivor');
+    const overlaps = await page.evaluate(() => {
+      const T = window.__dbg.touch(), out = {};
+      const test = () => {
+        const els = [...document.querySelectorAll('.tBtn,.tStick')].filter((e) => getComputedStyle(e).display !== 'none').concat(['botL', 'botR', 'topL', 'miniWrap'].map((id) => document.getElementById(id)));
+        const R = els.map((e) => [e.dataset.t || e.id || e.className, e.getBoundingClientRect(), e.matches('.tStick,.tBtn:not(.top)')]), hits = [];
+        for (let i = 0; i < R.length; i++) for (let j = i + 1; j < R.length; j++) {
+          const a = R[i][1], b = R[j][1];
+          if (R[i][2] && R[j][2]) { if (Math.hypot(a.left + a.width / 2 - b.left - b.width / 2, a.top + a.height / 2 - b.top - b.height / 2) < (a.width + b.width) / 2 + 4) hits.push(`${R[i][0]}x${R[j][0]}`); continue; }
+          if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) hits.push(`${R[i][0]}x${R[j][0]}`);
+        }
+        return hits.concat(R.filter(([, r]) => r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight).map((x) => `${x[0]} off screen`));
+      };
+      out.plain = test();
+      T.setContext(true, false, { build: true, light: true, flare: true }); out.context = test();
+      T.setLayout({ left: true }); out.lefty = test();
+      T.setContext(false, false, {}); T.setLayout({});
+      return out;
+    });
+    for (const k of Object.keys(overlaps)) check(!overlaps[k].length, `phone: no controls overlap (${k})${overlaps[k].length ? `: ${overlaps[k].join(', ')}` : ''}`);
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true }); await sleep(400);
+    check(await page.evaluate(() => getComputedStyle(document.getElementById('rotate')).display !== 'none'), 'phone: portrait asks to turn the phone');
+    check(!errs.length, `phone: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
+  async secondChance() {
+    const { page, errs } = await open({ save: { coins: 900, best: 6 } });
+    await play(page);
+    const r = await page.evaluate(async () => {
+      const D = window.__dbg; D.calm(); D.run.wave = 5; D.player.maxHp = 100; D.kill();
+      await new Promise((res) => setTimeout(res, 1300));
+      const card = D.state === 'revive' && !document.getElementById('revive').classList.contains('hidden');
+      const c0 = D.save.coins, cost = +document.getElementById('revCost').textContent;
+      document.getElementById('btnRevCoins').click(); await new Promise((res) => setTimeout(res, 300));
+      const back = { state: D.state, hp: D.player.hp, safe: D.player.safe, paid: c0 - D.save.coins };
+      D.kill(); await new Promise((res) => setTimeout(res, 1300));
+      return { card, cost, back, again: D.state, results: !document.getElementById('dead').classList.contains('hidden') };
+    });
+    check(r.card, 'second chance: the card comes up on death after wave 3');
+    check(r.back.state === 'play' && r.back.hp === 50 && r.back.safe && r.back.paid === r.cost, `second chance: coins revive with half health and cover (paid ${r.back.paid})`);
+    check(r.again === 'dead' && r.results, 'second chance: only once; the next death shows the results');
+    check(!errs.length, `second chance: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
+  async extraction() {
+    const { page, errs } = await open({ save: { coins: 100, best: 12 } });
+    await play(page);
+    await page.evaluate(() => { const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; D.wave(10); });
+    const s1 = await clearWave(page);
+    check(s1 === 'extract', `extraction: offered after the boss wave (state ${s1})`);
+    const r = await page.evaluate(async () => {
+      const D = window.__dbg, bonus = +document.getElementById('extBonus').textContent;
+      document.getElementById('btnExtract').click(); await new Promise((res) => setTimeout(res, 300));
+      return { bonus, state: D.state, won: document.getElementById('dead').classList.contains('won'), title: document.getElementById('deadT').textContent, counted: D.save.metrics.extracted };
+    });
+    check(r.bonus > 0 && r.state === 'dead' && r.won && r.title.startsWith('EXTRACTED') && r.counted === 1, `extraction: Extract ends the run as a win with +${r.bonus} coins`);
+    await page.evaluate(() => document.getElementById('btnRetry').click());
+    await page.waitForFunction(() => window.__dbg.state === 'play', { timeout: 30000 }).catch(() => {});
+    check(await page.evaluate(() => window.__dbg.state === 'play' && !window.__dbg.run.extracted), 'extraction: Retry starts a new run');
+    await page.evaluate(() => { const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; D.wave(10); });
+    await clearWave(page);
+    const k = await page.evaluate(async () => { document.getElementById('btnKeepFighting').click(); await new Promise((res) => setTimeout(res, 300)); return window.__dbg.state; });
+    check(k === 'cards', 'extraction: Keep fighting goes on to the upgrade cards');
+    check(!errs.length, `extraction: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
+  // graphics presets x camera views x screen sizes: a wave runs without errors; the app going to the background
+  // pauses the run, quiets the sound and saves
+  async settingsMatrix() {
+    for (const [gfx, view, w, h, touch] of [['low', 'first', 844, 390, true], ['medium', 'third', 1280, 720, false], ['high', 'first', 1366, 768, false], ['low', 'third', 667, 375, true]]) {
+      const { page, errs } = await open({ w, h, touch, q: `&gfx=${gfx}&view=${view}` });
+      await play(page);
+      const r = await page.evaluate(() => {
+        const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; D.wave(3); const size = D.run.queue.length;
+        for (let i = 0; i < 30 * 40 && D.run.queue.length; i++) D.step(1);
+        return { size, spawned: Object.values(D.run.spawnTier).reduce((a, b) => a + b, 0), view: D.player.view };
+      });
+      check(r.spawned === r.size && r.view === view, `matrix ${gfx}/${view}/${w}x${h}: wave 3 spawns in full`);
+      const bg = await page.evaluate(async () => {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+        document.dispatchEvent(new Event('visibilitychange')); await new Promise((res) => setTimeout(res, 300));
+        const a = window.__dbg.sfx().ctx; return { state: window.__dbg.state, audio: a ? a.state : 'none', saved: !!localStorage.getItem('islandOutbreak.save') };
+      });
+      check(bg.state === 'pause' && bg.audio !== 'running' && bg.saved, `matrix ${gfx}/${view}: the background pauses, quiets and saves (${bg.state}, ${bg.audio})`);
+      check(!errs.length, `matrix ${gfx}/${view}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+      await page.close();
+    }
+  },
+  async oldSave() {
+    const { page, errs } = await open({ save: { coins: 201, best: 0, sens: 1, vol: 1, primary: null } });
+    const r = await page.evaluate(() => { const S = window.__dbg.save; return { coins: S.coins, cls: S.cls, dif: S.difficulty, tips: S.tipsOn, metrics: !!S.metrics }; });
+    check(r.coins === 201 && r.cls === 'none' && r.dif === 'normal' && r.tips === true && r.metrics, 'old save: loads with its coins and the default new settings');
+    check(!errs.length, `old save: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
+};
+
+const only = process.argv.slice(2);
+try {
+  for (const [name, fn] of Object.entries(scenarios)) {
+    if (only.length && !only.includes(name)) continue;
+    const t0 = Date.now();
+    try { await fn(); } catch (e) { check(false, `${name}: ${e.message}`); }
+    console.log(`     ${name} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  }
+} finally {
+  await browser.close(); server.kill();
+}
+console.log(fails ? `\n${fails} browser check(s) failed` : '\nall browser checks passed');
+process.exit(fails ? 1 : 0);
