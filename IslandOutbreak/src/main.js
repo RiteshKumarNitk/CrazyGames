@@ -28,7 +28,7 @@ import { initShop, mods, owns, killCoins, waveBonus, gunMods, MELEES } from './s
 import { HomeMenu, AvatarEditor, ArmoryPanel, LoadoutPanel, UpgradesPanel, CampPanel, MissionsPanel, DailyPanel, SettingsPanel, missionRows, MODE_NAMES } from './menu.js';
 import { Hud } from './hud.js';
 import { ICON, TOUCH_ICONS } from './icons.js';
-import { TouchControls, lookScale, LAYOUT_DEFAULTS } from './touch.js';
+import { TouchControls, lookScale, LAYOUT_DEFAULTS, cleanPos, buttonLabel, NO_HIDE } from './touch.js';
 import { Colliders, TREE_R } from './collision.js';
 import { NavField } from './nav.js';
 import { buildArena } from './arena.js';
@@ -41,6 +41,7 @@ import { WEATHER } from './env/weather.js';
 import { DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, meleeStats, batteryStep, torchLevel, BARRICADE, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, extractOffered, extractBonus, midgameOk, initMetrics, initRecords, recordRun } from './gameplay.js';
 import { Haptics } from './haptics.js';
 import { Tips, initTips } from './tips.js';
+import { initKeys, keyLookup, keyName } from './controls.js';
 import { Captions, ThreatArrows, threats, viewAngle, initAlerts } from './alerts.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,6 +57,12 @@ let zwarm = null; // builds every zombie look before play (src/zombieModel.js)
 // gameplay extras (src/gameplay.js): barricades, flares, the bonus objective, phone haptics, melee and torch state
 let barricades = null, flares = null, objective = null, meleeCool = 0, torchOn = true, autoShot = false, lastInp = { mx: 0, mz: 0 };
 const haptics = new Haptics();
+// keyboard (Settings > Keys): code -> action and action -> codes; K(action) names the chosen key for messages
+let keyMap = new Map(), keyCodes = {}, touchUse = false;
+function refreshKeys() { keyMap = keyLookup(save.keys); keyCodes = {}; for (const [c, a] of keyMap) (keyCodes[a] || (keyCodes[a] = [])).push(c); }
+const held = (a) => { const cs = keyCodes[a]; if (cs) for (const c of cs) if (keys[c]) return true; return false; };
+const useHeld = () => held('use') || touchUse; // the Use key, or the phone's Use button
+const K = (a) => keyName(save.keys[a]);
 let caps = null, arrows = null; const _threats = []; // subtitles and danger arrows (src/alerts.js)
 let tips = null, reviveBusy = false, retryBusy = false; // one-time tips (src/tips.js); a revive ad is loading or playing
 const lureTarget = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), hp: 1 }; // what a zombie drawn to a flare walks at
@@ -180,7 +187,7 @@ async function boot() {
   const onPanel = (id) => openPanel(id);
   const onWear = (slot, value) => { save.avatar[slot] = value; player.setAvatar(save.avatar); };
   home$ = new HomeMenu({ save, sfx, onPlay, onPanel, onSetting: (k) => settingChanged(k) });
-  tips = new Tips(save);
+  tips = new Tips(save); tips.key = K; refreshKeys();
   caps = new Captions($('caps')); arrows = new ThreatArrows($('threat'));
   panels = {
     avatar: new AvatarEditor($('panelAvatar'), { save, sfx, onPreview: (a) => player.setAvatar(a), onSave, onClose, toast }),
@@ -190,9 +197,10 @@ async function boot() {
     camp: new CampPanel($('panelCamp'), { save, sfx, onBuy: () => { camp.refresh(save.camp); onSave(); }, onClose, toast }),
     missions: new MissionsPanel($('panelMissions'), { save, sfx, onClose }),
     daily: new DailyPanel($('panelDaily'), { save, sfx, onClose, onPlay }),
-    settings: new SettingsPanel($('panelSettings'), { save, sfx, onClose, onChange: settingChanged }),
+    settings: new SettingsPanel($('panelSettings'), { save, sfx, onClose, onChange: settingChanged, onEditLayout: () => editLayout() }),
   };
-  panels.pause = new SettingsPanel($('pauseSettings'), { save, sfx, compact: true, onClose: () => {}, onChange: settingChanged });
+  panels.pause = new SettingsPanel($('pauseSettings'), { save, sfx, compact: true, onClose: () => {}, onChange: settingChanged, onEditLayout: () => editLayout() });
+  $('tEdit').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.te) editLayoutCmd(b.dataset.te); });
   $('howBack').innerHTML = ICON.back;
   bindInput();
   window.addEventListener('resize', onResize); onResize();
@@ -271,6 +279,8 @@ function initSettings(S) {
   S.difficulty = DIFFICULTY[S.difficulty] ? S.difficulty : 'normal'; S.cls = CLASSES[S.cls] ? S.cls : 'none';
   initTips(S); // tips shown once each (and Settings > Tips)
   initAlerts(S); // Settings > Danger arrows (on) and Subtitles (off)
+  initKeys(S); // Settings > Keys (computers)
+  S.tPos = cleanPos(S.tPos); // Settings > Button layout (phones)
   initRecords(S); // lifetime records (Missions > Records)
   initMetrics(S); // local counters (revives, extractions, ads) for tuning
   S.aimAssist = S.aimAssist !== false; S.autoFire = S.autoFire === true; S.haptics = S.haptics !== false; S.cover = S.cover === true; S.battery = S.battery === true;
@@ -298,6 +308,7 @@ function settingChanged(key, live = false) {
   if (key === 'gfx') toast('Graphics change on the next load', 2.2);
   if (key === 'view') applyView();
   if (key === 'blood') fx.blood = save.blood;
+  if (key === 'keys') refreshKeys();
   if (key === 'subs' && !save.subs) caps.clear();
   if (key === 'haptics') haptics.on = save.haptics;
   if (key === 'gunSkin') setGunSkin(save.gunSkin);
@@ -381,7 +392,7 @@ function startRun(mode = 'classic') {
   show(null);
   lockPointer();
   const R = run.rules;
-  banner(R.mode === 'classic' ? 'Survive the outbreak' : modeName(R), R.mode === 'daily' ? dailyMods().map((m) => m.name).join(' + ') : R.mode === 'nights' ? 'Every wave is a night. Coins x2.' : 'The cabin behind you is your camp. E opens the door, L locks it.', 3);
+  banner(R.mode === 'classic' ? 'Survive the outbreak' : modeName(R), R.mode === 'daily' ? dailyMods().map((m) => m.name).join(' + ') : R.mode === 'nights' ? 'Every wave is a night. Coins x2.' : touch ? 'The cabin behind you is your camp. Use opens the door, Lock locks it.' : `The cabin behind you is your camp. ${K('use')} opens the door, ${K('lock')} locks it.`, 3);
   if (run.mut) setTimeout(() => run.mut && state === 'play' && run.wave <= 1 && toast(`Weekly mutator: ${run.mut.name}. ${run.mut.desc}.`, 3.2), 3200);
   Platform.gameplayStart();
 }
@@ -588,10 +599,10 @@ function startWave(n) {
   dayNight.set(W.night);
   if (!(DEBUG && WEATHER[params.get('weather')])) env.weatherForWave(n, W); // scenery only: the wave is the same in any weather
   sfx.wave();
-  if (W.night && run.flares < FLARE.max) { run.flares++; setTimeout(() => state === 'play' && toast(touch ? 'You have a flare: tap Flare to draw them away' : 'You have a flare: X throws it to draw them away', 3), 2600); }
+  if (W.night && run.flares < FLARE.max) { run.flares++; setTimeout(() => state === 'play' && toast(touch ? 'You have a flare: tap Flare to draw them away' : `You have a flare: ${K('flare')} throws it to draw them away`, 3), 2600); }
   if (objectiveWave(n, W.boss)) { // a bonus: a supply cache to open or a radio to guard
     const kind = objectiveKind(n), o = objective.start(kind, n, player, ground, houses, ground.solids);
-    if (o) setTimeout(() => state === 'play' && objective.cur === o && toast(kind === 'cache' ? `Bonus: a supply cache is nearby. ${touch ? 'Hold Use' : 'Hold E'} at it to open it` : 'Bonus: guard the radio. Stay near it for 15 s', 3.5), 2600);
+    if (o) setTimeout(() => state === 'play' && objective.cur === o && toast(kind === 'cache' ? `Bonus: a supply cache is nearby. ${touch ? 'Hold Use' : `Hold ${K('use')}`} at it to open it` : 'Bonus: guard the radio. Stay near it for 15 s', 3.5), 2600);
   }
   const intro = W.intro && TYPES[W.intro];
   const title = `Wave ${n}${W.horde ? ' \u00B7 Horde!' : W.boss ? ' \u00B7 BOSS' : ''}`;
@@ -768,7 +779,7 @@ function takePickup(P) {
   if (state !== 'play') return false;
   if (P.kind === 'med') { if (player.hp >= player.maxHp) return false; const n = classOf(run.cls).med || 35; player.hp = Math.min(player.maxHp, player.hp + n); sfx.heal(); toast(`+${n} health`, 1); return true; }
   if (P.kind === 'ammo') { const w = arsenal.primary; if (!w || !w.addAmmo(Math.ceil(w.G.reserve * 0.4))) return false; sfx.pickup(); toast(`${w.G.name} ammo`, 1); return true; }
-  if (P.kind === 'grenade') { if (run.grenades >= MAX_NADES) return false; run.grenades++; sfx.pickup(); toast('+1 grenade (G to throw)', 1.2); return true; }
+  if (P.kind === 'grenade') { if (run.grenades >= MAX_NADES) return false; run.grenades++; sfx.pickup(); toast(touch ? '+1 grenade' : `+1 grenade (${K('grenade')} to throw)`, 1.2); return true; }
   if (P.kind === 'crate') {
     const got = arsenal.give(P.gun); player.setGun(arsenal.w.id);
     run.grenades = Math.min(MAX_NADES, run.grenades + P.grenades);
@@ -914,20 +925,20 @@ function zombieDoor(H, broke, kind) {
   const c = H.doorCenter(), d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z), near = d < 30;
   if (kind === 'open' && near) { sfx.door(true); if (houses.houseOf(player.pos.x, player.pos.z) === H) toast(touch ? 'They opened the door! Tap Lock' : 'They opened the door! Lock it with L'); }
   if (kind === 'hit' && near) { sfx.thud(0.6 * (1 - d / 30)); if (!broke) shake = Math.max(shake, 0.12); }
-  if (broke && near) { sfx.breakDoor(); toast(touch ? 'The door broke! Hold Use at the door to repair it' : 'The door broke! Hold E at the door to repair it', 2.6); }
+  if (broke && near) { sfx.breakDoor(); toast(touch ? 'The door broke! Hold Use at the door to repair it' : `The door broke! Hold ${K('use')} at the door to repair it`, 2.6); }
 }
 
 // ------------------------------------------------------------------ doors: E open / close (hold to repair), L lock / unlock
 function bodies() { const b = [player.pos]; for (const z of zombies) if (z.alive) b.push(z.pos); return b; }
 function useDoor() {
   const H = houses.doorNear(player.pos); if (!H || H.broken) return;
-  if (H.locked) { sfx.deny(); toast('Locked. Press L to unlock'); return; }
+  if (H.locked) { sfx.deny(); toast(touch ? 'Locked. Tap Lock to unlock' : `Locked. Press ${K('lock')} to unlock`); return; }
   if (H.open && !houses.doorwayClear(H, bodies())) { sfx.deny(); toast('Something is in the doorway'); return; }
   H.open = !H.open; sfx.door(H.open);
 }
 function lockDoor() {
   const H = houses.doorNear(player.pos); if (!H) return;
-  if (H.broken) { sfx.deny(); toast(touch ? 'The door is broken. Hold Use to repair it' : 'The door is broken. Hold E to repair it'); return; }
+  if (H.broken) { sfx.deny(); toast(touch ? 'The door is broken. Hold Use to repair it' : `The door is broken. Hold ${K('use')} to repair it`); return; }
   if (H.open) { if (!houses.doorwayClear(H, bodies())) { sfx.deny(); toast('Something is in the doorway'); return; } H.open = false; sfx.door(false); }
   H.locked = !H.locked; sfx.lock(H.locked); toast(H.locked ? 'Door locked' : 'Door unlocked', 1.2);
 }
@@ -935,17 +946,17 @@ function updateDoorPrompt(dt) {
   const H = houses.doorNear(player.pos), el = $('prompt'), O = objective.cur;
   if (touch) touch.setContext(H, O && O.near && O.kind === 'cache' && !O.done, { build: run.phase === 'break' && barricades.list.length < BARRICADE.max, flare: run.flares > 0 && dayNight.night, light: save.battery && dayNight.night });
   if (!H && O && O.near && !O.done) {
-    el.innerHTML = O.kind === 'cache' ? `<b>Supply cache</b> \u00B7 hold <kbd>${touch ? 'Use' : 'E'}</kbd> to open <span class="bar"><i style="width:${objective.progress * 100}%"></i></span>` : `<b>Guarding the radio</b> <span class="bar"><i style="width:${objective.progress * 100}%"></i></span>`;
+    el.innerHTML = O.kind === 'cache' ? `<b>Supply cache</b> \u00B7 hold <kbd>${touch ? 'Use' : K('use')}</kbd> to open <span class="bar"><i style="width:${objective.progress * 100}%"></i></span>` : `<b>Guarding the radio</b> <span class="bar"><i style="width:${objective.progress * 100}%"></i></span>`;
     el.classList.add('show'); return;
   }
   if (!H) { el.classList.remove('show'); return; }
   let txt;
   if (H.broken) {
-    if (keys.KeyE) { const rd = dt * (classOf(run.cls).repair || 1); if (Math.floor(H.repairT * 6) !== Math.floor((H.repairT + rd) * 6)) sfx.repair(); if (H.repairStep(rd)) { sfx.door(false); toast('Door repaired'); } }
+    if (useHeld()) { const rd = dt * (classOf(run.cls).repair || 1); if (Math.floor(H.repairT * 6) !== Math.floor((H.repairT + rd) * 6)) sfx.repair(); if (H.repairStep(rd)) { sfx.door(false); toast('Door repaired'); } }
     else H.repairT = Math.max(0, H.repairT - dt * 2);
-    txt = `<b>Door broken</b> \u00B7 hold <kbd>E</kbd> to repair <span class="bar"><i style="width:${(H.repairT / 2.5) * 100}%"></i></span>`;
-  } else if (H.locked) txt = `<b>&#128274; Locked</b> \u00B7 <kbd>L</kbd> unlock`;
-  else txt = `<kbd>E</kbd> ${H.open ? 'close' : 'open'} door \u00B7 <kbd>L</kbd> lock`;
+    txt = `<b>Door broken</b> \u00B7 hold <kbd>${touch ? 'Use' : K('use')}</kbd> to repair <span class="bar"><i style="width:${(H.repairT / 2.5) * 100}%"></i></span>`;
+  } else if (H.locked) txt = `<b>&#128274; Locked</b> \u00B7 <kbd>${touch ? 'Lock' : K('lock')}</kbd> unlock`;
+  else txt = `<kbd>${touch ? 'Use' : K('use')}</kbd> ${H.open ? 'close' : 'open'} door \u00B7 <kbd>${touch ? 'Lock' : K('lock')}</kbd> lock`;
   if (!H.broken && H.hp < H.maxHp) txt += ` <span class="bar door"><i style="width:${(H.hp / H.maxHp) * 100}%"></i></span>`;
   el.innerHTML = txt; el.classList.add('show');
 }
@@ -971,7 +982,7 @@ function extras(dt) {
     if (before > 0 && run.battery <= 0) toast('The flashlight is dead', 2);
     if (touch) touch.btn.light.querySelector('span').textContent = `Light ${Math.round(run.battery * 100)}%`;
   } else dayNight.torchK = torchOn ? 1 : 0;
-  if (objective.cur && !objective.cur.done && objective.update(dt, player, !!keys.KeyE, time) === 'done') objectiveDone();
+  if (objective.cur && !objective.cur.done && objective.update(dt, player, useHeld(), time) === 'done') objectiveDone();
 }
 // one-time tips, each when it is useful (src/tips.js)
 function tipsFrame(dt) {
@@ -1194,7 +1205,7 @@ function touchInput(inp) {
   const m = touch.move;
   inp.mx = Math.max(-1, Math.min(1, inp.mx + m.x)); inp.mz = Math.max(-1, Math.min(1, inp.mz + m.y));
   inp.sprint = inp.sprint || touch.sprint; inp.jump = inp.jump || !!touch.held.jump;
-  keys.KeyE = !!touch.held.use; // hold Use at a broken door to repair it
+  touchUse = !!touch.held.use; // hold Use at a broken door to repair it
   const [lx, ly] = touch.takeLook();
   if (lx || ly) {
     const k = lookScale(save.touchSens || 1, player.view, aiming ? arsenal.w.G.zoom / BASE_FOV : 1);
@@ -1221,7 +1232,25 @@ function touchTap(name, down) {
   else if (name === 'flare') throwFlare();
   else if (name === 'light') toggleTorch();
 }
-const touchLayout = () => ({ size: save.tSize, opacity: save.tOpacity, left: save.tLeft, floating: save.tFloat });
+const touchLayout = () => ({ size: save.tSize, opacity: save.tOpacity, left: save.tLeft, floating: save.tFloat, pos: save.tPos });
+// Settings > Button layout: the phone controls over a dark screen; drag, resize or hide, then Done saves
+function editLayout() {
+  if (!touch || touch.editing) return;
+  const name = $('tEditName'), hide = $('tEditHide'), bar = $('tEdit');
+  // the toolbar sits at the bottom, and moves to the top while the button being placed is in the lower half
+  const editY = (n) => { const el = n === 'stick' ? document.querySelector('#touchUI .tStick') : document.querySelector(`#touchUI .tBtn[data-t="${n}"]`), r = el && el.getBoundingClientRect(); return r ? (r.top + r.height / 2) / window.innerHeight : 0; };
+  touch.onEdit = (n, P) => { name.textContent = n ? buttonLabel(n) : 'Drag a button to move it'; hide.textContent = P.hide ? 'Show' : 'Hide'; hide.disabled = !n || NO_HIDE.has(n); bar.classList.toggle('atTop', !!n && editY(n) > 0.5); };
+  touch.startEdit(save.tPos); touch.onEdit(null, {}); bar.classList.remove('hidden');
+}
+function editLayoutCmd(cmd) {
+  if (!touch || !touch.editing) return;
+  if (cmd === 'smaller') touch.resize(-0.1);
+  else if (cmd === 'bigger') touch.resize(0.1);
+  else if (cmd === 'hide') touch.toggleHide();
+  else if (cmd === 'reset') touch.resetPos();
+  else if (cmd === 'done') { save.tPos = touch.stopEdit(); $('tEdit').classList.add('hidden'); touch.setLayout(touchLayout()); Platform.save(save); toast('Button layout saved', 1.4); return; }
+  sfx.repair();
+}
 // the player's feet: grass and dirt, the safehouse floor, or water; a jump and a landing
 function playerSteps() {
   if (player.onGround && player.speed > 0.8 && stepCrossed(lastWalkT, player.walkT)) {
@@ -1251,7 +1280,7 @@ function titleCam(dt) {
 }
 function update(dt) {
   [scene.fog.near, scene.fog.far] = dayNight.fog();
-  const inp = { mx: (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0), mz: (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0), sprint: !!(keys.ShiftLeft || keys.ShiftRight), jump: !!keys.Space };
+  const inp = { mx: (held('right') ? 1 : 0) - (held('left') ? 1 : 0), mz: (held('up') ? 1 : 0) - (held('down') ? 1 : 0), sprint: held('sprint'), jump: held('jump') };
   if (touch && touch.enabled && state === 'play') touchInput(inp);
   lastInp = inp;
   if (state === 'play') { extras(dt); tipsFrame(dt); run.playT += dt; }
@@ -1337,7 +1366,7 @@ function update(dt) {
   const alive = zombies.filter((z) => z.alive).length;
   hud.health(player.hp, player.maxHp, Math.round(100 * run.rules.playerHp), adrenalineOn());
   hud.weapon(arsenal);
-  hud.grenades(run.grenades, MAX_NADES);
+  hud.grenades(run.grenades, MAX_NADES, touch ? '' : K('grenade'));
   const fight = run.phase === 'fight', night = run.W ? run.W.night && fight : false, nextNight = nightAt(run.rules, run.wave + 1);
   const waveN = fight ? run.wave : run.wave + (run.phase === 'break' ? 1 : 0);
   hud.wave(waveN, fight ? night : run.phase === 'break' && nextNight, fight ? `${alive + run.toSpawn} zombies left` : run.phase === 'break' ? `${nextNight ? 'Night wave' : 'Next wave'} in ${Math.ceil(run.breakT)}` : 'Wave cleared', fight);
@@ -1403,22 +1432,25 @@ function bindInput() {
   window.addEventListener('keydown', (e) => {
     keys[e.code] = true;
     if (state === 'play') {
-      if (e.code === 'KeyR') arsenal.w.startReload(sfx);
-      if (e.code === 'KeyM') { if (map.open) closeMap(); else openMap(); }
-      if (e.code === 'KeyP') pauseGame();
-      if (e.code === 'KeyE' && !e.repeat) useDoor();
-      if (e.code === 'KeyL' && !e.repeat) lockDoor();
-      if (e.code === 'KeyG' && !e.repeat) throwGrenade();
-      if (e.code === 'KeyQ' && !e.repeat) switchGun('swap');
-      if (e.code === 'KeyV' && !e.repeat) doMelee();
-      if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !e.repeat) doRoll();
-      if (e.code === 'KeyB' && !e.repeat) buildBarricade();
-      if (e.code === 'KeyX' && !e.repeat) throwFlare();
-      if (e.code === 'KeyF' && !e.repeat) toggleTorch();
+      const A = keyMap.get(e.code); // the action the player gave this key (Settings > Keys)
+      if (A === 'reload') arsenal.w.startReload(sfx);
+      if (A === 'map') { if (map.open) closeMap(); else openMap(); }
+      if (A === 'pause') pauseGame();
+      if (!e.repeat) {
+        if (A === 'use') useDoor();
+        else if (A === 'lock') lockDoor();
+        else if (A === 'grenade') throwGrenade();
+        else if (A === 'swap') switchGun('swap');
+        else if (A === 'melee') doMelee();
+        else if (A === 'roll') doRoll();
+        else if (A === 'build') buildBarricade();
+        else if (A === 'flare') throwFlare();
+        else if (A === 'torch') toggleTorch();
+      }
       if (e.code === 'Digit1') switchGun(0);
       if (e.code === 'Digit2') switchGun(1);
-      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-    } else if (state === 'pause' && (e.code === 'KeyP' || e.code === 'Enter')) resumeGame();
+      if (A === 'jump' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    } else if (state === 'pause' && (keyMap.get(e.code) === 'pause' || e.code === 'Enter')) resumeGame();
     else if (state === 'cards' && /^Digit[1-3]$/.test(e.code)) pickCard(+e.code.slice(5) - 1);
     else if (state === 'title') { if (e.code === 'Enter' && panel === 'home' && !(e.target && e.target.closest && e.target.closest('button'))) startRun(home$.mode); if (e.code === 'Escape' && panel !== 'home') { if (panel === 'avatar') panels.avatar.click({ dataset: { act: 'back' } }); else openPanel('home'); } }
   });

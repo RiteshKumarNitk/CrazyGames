@@ -70,6 +70,8 @@ WASD move, mouse aim (click the game to lock the mouse), left-click shoot, right
 R reload, Shift sprint, Space jump, M map, E door (hold to repair), L lock, 1 / 2 / Q / wheel switch gun,
 G grenade, V knife, C or left Ctrl dodge roll, B barricade (between waves), X flare (at night),
 F flashlight, Esc or P pause.
+Every key except Esc, 1 and 2 can be moved to another key in Settings > Keys (click an action, press the new
+key; a key already in use swaps over; Esc cancels; Reset keys). The prompts and the HUD show the keys chosen.
 
 ## Controls (phones and tablets)
 Landscape only (portrait shows a "turn your phone" card). Left thumb: the joystick (push to the rim to
@@ -78,7 +80,10 @@ Jump; Grenade, Switch and a Sprint toggle beside them; Knife and Roll by the fir
 at a door; Build (between waves), Flare and Light (at night) appear beside them when they can be used; Pause at the top;
 tap the minimap for the map. Every finger works at once. Settings (on a touch device): look sensitivity,
 button size and opacity, stick on the left or right, fixed or under-your-thumb joystick, Aim help (on),
-Auto-fire (off) and Vibration (on). `?touch` forces the
+Auto-fire (off) and Vibration (on). Grenade, Flare and Build act when the finger lifts, and a finger that
+slides more than 22 px turns into a camera drag, so a look swipe that starts on one of them throws nothing.
+Settings > Button layout > Customize shows the buttons over a dark screen: drag one to move it, Smaller and
+Bigger (60% to 160%), Hide (not Fire, Pause, Use or the stick), Reset all, Done saves. `?touch` forces the
 phone controls on a computer (for testing with a touch screen or DevTools).
 
 ## Build and run (PowerShell, CMD, Git Bash, macOS, Linux)
@@ -114,13 +119,16 @@ npm test                    # runs the real game modules without drawing: ground
                             # the second-chance rules and revive, and the one-time tips
 ```
 The same tests also cover the Climber, danger arrows and subtitles, the app save (Capacitor Preferences), the
-Howler, weekly mutators, gun mods and melee weapons, and the survivor records.
+Howler, weekly mutators, gun mods and melee weapons, the survivor records, key rebinding, the safe grenade
+button and the button layout editor.
 
 Browser checks (Google Chrome needed; `CHROME_PATH` points elsewhere): `npm run e2e` builds, serves `dist/` on its
 own port and plays through a desktop wave, the phone controls (stick, no overlapping buttons in three layouts,
 portrait), the second chance, extraction and Retry, four graphics, camera and screen-size combinations (a wave, and
 the app going to the background), an old save, and the newer pieces (the weekly row on a phone main page, the Howler
-at wave 20, a danger arrow and a subtitle for a zombie behind you), each in a fresh browser profile.
+at wave 20, a danger arrow and a subtitle for a zombie behind you), and the player's own controls (moving and
+resizing a phone button, a swipe from Grenade that throws nothing, Grenade moved to T on a computer), each in a
+fresh browser profile.
 `node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
 not frame rates.
 
@@ -461,7 +469,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/sfx.js` the sound engine (bank, voices, buses, ambience); `src/audio/` sound recipes, 3D placement, reload foley and the music (see above).
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the CrazyGames SDK wrapper copied from Island Rush (own save key).
-- `src/alerts.js` danger arrows and subtitles. `tools/crazygames-zip.mjs` the CrazyGames zip and its checks.
+- `src/alerts.js` danger arrows and subtitles. `src/controls.js` the key list, defaults and rebinding. `tools/crazygames-zip.mjs` the CrazyGames zip and its checks.
 - `src/gameplay.js` difficulty, classes, aim help, knife (and the melee weapons' numbers), records, flashlight battery, barricades, flares and wave
   objectives, second chance, extraction, midgame ad rules, local counters. `src/haptics.js` vibration. `src/tips.js` one-time tips.
 - `tools/sim-test.mjs` the Node tests (`npm test`); `tools/e2e.mjs` the browser checks (`npm run e2e`).

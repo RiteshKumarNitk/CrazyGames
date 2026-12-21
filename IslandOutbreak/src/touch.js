@@ -20,6 +20,25 @@ export function stickVector(dx, dy, radius, dead = 0.14) {
 export function lookScale(sens, view, zoomK = 1) { return 0.0052 * sens * (view === 'third' ? 1.15 : 1) * zoomK; }
 
 export const LAYOUT_DEFAULTS = { size: 1, opacity: 0.85, left: false, floating: false };
+// buttons that act when the finger lifts, still on them: a swipe that happens to start on one turns the camera
+// instead (no more grenades thrown by a look swipe that began over the Grenade button)
+export const SAFE = new Set(['nade', 'flare', 'build']);
+export const SLOP = 22; // pixels a finger may move on a safe button and still count as a tap
+export const NO_HIDE = new Set(['fire', 'pause', 'use', 'stick']); // the layout editor never hides these
+// save.tPos: { [button or 'stick']: { x, y (centre, 0..1 of the screen, for the right-handed layout), s (size), hide } }
+export function cleanPos(P) {
+  const out = {}; if (!P || typeof P !== 'object') return out;
+  for (const k of Object.keys(P)) {
+    const v = P[k]; if (!v || typeof v !== 'object' || (k !== 'stick' && !BUTTONS.some((b) => b[0] === k))) continue;
+    const o = {};
+    if (Number.isFinite(v.x) && Number.isFinite(v.y)) { o.x = Math.min(0.97, Math.max(0.03, v.x)); o.y = Math.min(0.97, Math.max(0.05, v.y)); }
+    if (Number.isFinite(v.s)) o.s = Math.min(1.6, Math.max(0.6, v.s));
+    if (v.hide === true && !NO_HIDE.has(k)) o.hide = true;
+    if (Object.keys(o).length) out[k] = o;
+  }
+  return out;
+}
+export const buttonLabel = (n) => (n === 'stick' ? 'Joystick' : (BUTTONS.find((b) => b[0] === n) || [n, n])[1]);
 const BUTTONS = [
   // name, label, hold (true: down/up both matter), class
   ['fire', 'Fire', true, 'big'], ['aim', 'Aim', false, ''], ['reload', 'Reload', false, ''], ['jump', 'Jump', true, ''],
@@ -35,6 +54,7 @@ export class TouchControls {
     this.root = root; this.onTap = onTap;
     this.move = { x: 0, y: 0, mag: 0 }; this.sprintOn = false; this.held = {}; this.lookX = 0; this.lookY = 0;
     this.stick = null; this.looks = new Map(); this.layout = { ...LAYOUT_DEFAULTS }; this.enabled = false;
+    this.pos = {}; this.editing = false; this.sel = null; this.onEdit = null; // the layout editor
     root.innerHTML = `<div class="tStick" id="tStick"><i class="tKnob"></i></div>${BUTTONS.map(([n, l, , c]) => `<button class="tBtn ${c}" data-t="${n}" aria-label="${l}">${icons[n] || ''}<span>${l}</span></button>`).join('')}`;
     this.base = root.querySelector('#tStick'); this.knob = this.base.firstChild;
     this.btn = {}; for (const b of root.querySelectorAll('.tBtn')) this.btn[b.dataset.t] = b;
@@ -42,7 +62,7 @@ export class TouchControls {
     this.fingers = new Map(); // touch identifier -> { kind: 'stick' | 'look' | 'btn', name }
     // Touch Events (iOS Safari and WKWebView, Android): every finger is a Touch with its own identifier,
     // and its moves and its end always come back to the element it started on, so one listener does all
-    root.addEventListener('touchstart', (e) => { if (!this.enabled) return; e.preventDefault(); for (const t of e.changedTouches) this.down(t); }, { passive: false });
+    root.addEventListener('touchstart', (e) => { if (!this.enabled && !this.editing) return; e.preventDefault(); for (const t of e.changedTouches) (this.editing ? this.editDown(t) : this.down(t)); }, { passive: false });
     root.addEventListener('touchmove', (e) => { e.preventDefault(); for (const t of e.changedTouches) this.moveT(t); }, { passive: false });
     const end = (e) => { for (const t of e.changedTouches) this.up(t); };
     root.addEventListener('touchend', end); root.addEventListener('touchcancel', end);
@@ -51,6 +71,7 @@ export class TouchControls {
     const el = document.elementFromPoint(t.clientX, t.clientY), b = el && el.closest && el.closest('.tBtn');
     if (b) { // a button: held ones report down and up; the fire button also drags the view
       const name = b.dataset.t; b.classList.add('down');
+      if (SAFE.has(name)) { this.fingers.set(t.identifier, { kind: 'btn', name, b, safe: true, x: t.clientX, y: t.clientY }); return; } // acts on lift
       this.fingers.set(t.identifier, { kind: 'btn', name, b });
       if (this.hold.has(name)) this.held[name] = true;
       if (name === 'fire') this.looks.set(t.identifier, { x: t.clientX, y: t.clientY });
@@ -58,7 +79,8 @@ export class TouchControls {
       this.onTap(name, true);
       return;
     }
-    const W = window.innerWidth, inStickSide = this.layout.left ? t.clientX > W * 0.6 : t.clientX < W * 0.4;
+    const W = window.innerWidth, SP = this.pos.stick, sx = SP && SP.x !== undefined ? (this.layout.left ? 1 - SP.x : SP.x) : this.layout.left ? 0.8 : 0.2;
+    const inStickSide = sx >= 0.5 ? t.clientX > W * 0.6 : t.clientX < W * 0.4; // the side of the screen the stick is on
     if (!this.stick && inStickSide && t.clientY > window.innerHeight * 0.35) {
       const r = this.base.getBoundingClientRect();
       let cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -68,12 +90,20 @@ export class TouchControls {
       this.base.classList.add('on'); this.stickMove(t);
     } else { this.fingers.set(t.identifier, { kind: 'look' }); this.looks.set(t.identifier, { x: t.clientX, y: t.clientY }); this.onTap('look', true, t.clientX, t.clientY); }
   }
-  moveT(t) { if (this.stick && t.identifier === this.stick.id) this.stickMove(t); else this.drag(t); }
+  moveT(t) {
+    const F = this.fingers.get(t.identifier);
+    if (F && F.kind === 'edit') { this.editMove(t, F); return; }
+    if (F && F.safe) { // moved off a safe button: not a tap, the swipe turns the camera from here
+      if (Math.hypot(t.clientX - F.x, t.clientY - F.y) > SLOP) { F.b.classList.remove('down'); this.fingers.set(t.identifier, { kind: 'look' }); this.looks.set(t.identifier, { x: t.clientX, y: t.clientY }); }
+      return;
+    }
+    if (this.stick && t.identifier === this.stick.id) this.stickMove(t); else this.drag(t);
+  }
   up(t) {
     const F = this.fingers.get(t.identifier); this.fingers.delete(t.identifier); this.looks.delete(t.identifier);
     if (!F) return;
     if (F.kind === 'stick') { this.stick = null; this.move = { x: 0, y: 0, mag: 0 }; this.knob.style.transform = ''; this.base.classList.remove('on'); if (this.layout.floating) this.base.style.transform = ''; }
-    if (F.kind === 'btn') { F.b.classList.remove('down'); if (this.hold.has(F.name)) { this.held[F.name] = false; this.onTap(F.name, false); } }
+    if (F.kind === 'btn') { F.b.classList.remove('down'); if (F.safe) this.onTap(F.name, true); else if (this.hold.has(F.name)) { this.held[F.name] = false; this.onTap(F.name, false); } }
   }
   stickMove(e) {
     const S = this.stick, dx = e.clientX - S.cx, dy = e.clientY - S.cy, d = Math.hypot(dx, dy), k = d > S.r ? S.r / d : 1;
@@ -101,7 +131,42 @@ export class TouchControls {
   // { size (0.8..1.3), opacity (0.3..1), left (swap sides), floating (stick appears under the thumb) }
   setLayout(L) {
     this.layout = { ...LAYOUT_DEFAULTS, ...L };
+    if (L && L.pos) this.pos = cleanPos(L.pos);
+    this.applyPos();
     const s = this.root.style; s.setProperty('--tk', this.layout.size); s.setProperty('--to', this.layout.opacity);
     this.root.classList.toggle('lefty', !!this.layout.left); this.root.classList.toggle('floating', !!this.layout.floating);
   }
+  // the player's own places, sizes and hidden buttons (save.tPos) over the built-in layout
+  applyPos() {
+    const all = [['stick', this.base], ...Object.entries(this.btn)];
+    for (const [name, el] of all) {
+      if (!el || !el.style || !el.classList) continue;
+      const P = this.pos[name], placed = !!(P && P.x !== undefined);
+      el.classList.toggle('custom', placed);
+      el.style.left = placed ? `${((this.layout.left ? 1 - P.x : P.x) * 100).toFixed(2)}%` : '';
+      el.style.top = placed ? `${(P.y * 100).toFixed(2)}%` : '';
+      el.style.scale = P && P.s ? String(P.s) : '';
+      el.classList.toggle('hid', !!(P && P.hide));
+      el.classList.toggle('sel', this.editing && this.sel === name);
+    }
+  }
+  // ---- the layout editor: every button shows; drag one to move it, then resize or hide the selected one
+  startEdit(pos) { this.release(); this.editing = true; this.pos = cleanPos(pos); this.sel = null; this.root.classList.toggle('edit', true); this.applyPos(); }
+  stopEdit() { this.editing = false; this.sel = null; this.fingers.clear(); this.root.classList.toggle('edit', false); this.applyPos(); return cleanPos(this.pos); }
+  select(name) { this.sel = name; this.applyPos(); if (this.onEdit) this.onEdit(name, this.pos[name] || {}); }
+  editDown(t) {
+    const el = document.elementFromPoint(t.clientX, t.clientY), b = el && el.closest && el.closest('.tBtn, .tStick');
+    if (!b) return;
+    const name = b.classList.contains('tStick') ? 'stick' : b.dataset.t, r = b.getBoundingClientRect();
+    this.fingers.set(t.identifier, { kind: 'edit', name, dx: t.clientX - (r.left + r.width / 2), dy: t.clientY - (r.top + r.height / 2) });
+    this.select(name);
+  }
+  editMove(t, F) {
+    const P = this.pos[F.name] || (this.pos[F.name] = {}), x = (t.clientX - F.dx) / window.innerWidth, y = (t.clientY - F.dy) / window.innerHeight;
+    P.x = Math.min(0.97, Math.max(0.03, this.layout.left ? 1 - x : x)); P.y = Math.min(0.97, Math.max(0.05, y));
+    this.applyPos(); if (this.onEdit) this.onEdit(F.name, P);
+  }
+  resize(d) { if (!this.sel) return; const P = this.pos[this.sel] || (this.pos[this.sel] = {}); P.s = Math.round(Math.min(1.6, Math.max(0.6, (P.s || 1) + d)) * 100) / 100; this.select(this.sel); }
+  toggleHide() { if (!this.sel || NO_HIDE.has(this.sel)) return false; const P = this.pos[this.sel] || (this.pos[this.sel] = {}); P.hide = !P.hide; this.select(this.sel); return true; }
+  resetPos() { this.pos = {}; this.sel = null; this.applyPos(); if (this.onEdit) this.onEdit(null, {}); }
 }

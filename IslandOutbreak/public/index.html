@@ -121,6 +121,12 @@ kbd{font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:
 .rsRow button.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--olive-hi)}
 .rsRow button:disabled{opacity:.45;cursor:default}
 .rsRow button:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
+.keys{display:grid;grid-template-columns:repeat(2,1fr);gap:2px 18px;margin-bottom:.4em}
+.key{display:flex;justify-content:space-between;align-items:center;gap:.6em;padding:.15em 0;border-bottom:1px solid #ffffff0d}
+.key span{color:var(--dim);font-size:.86em}
+.key .btn{min-width:7.5em}
+.keyFoot{display:flex;align-items:center;justify-content:space-between;gap:1em;margin-bottom:1em}
+.keyMsg{margin:0;color:var(--dim);font-size:.85em;min-height:1.2em}
 .rsNote{margin:0;padding:.45em .8em;background:#101314d0;color:var(--dim);font-size:.8em;line-height:1.35}
 .rsNote:empty{display:none}
 
@@ -621,6 +627,19 @@ body.touch.playing #touchUI.on{display:block}
 #touchUI.lefty .tBtn[data-t=roll]{right:auto;left:calc(var(--R0) + 86 * var(--u))}
 #touchUI.lefty .tBtn[data-t=build],#touchUI.lefty .tBtn[data-t=flare],#touchUI.lefty .tBtn[data-t=light]{right:auto;left:calc(var(--R0) + 298 * var(--u))}
 #touchUI.lefty .tBtn.down{transform:scale(.94)}
+/* the player's own layout (Settings > Button layout): placed by the centre, sized with scale */
+.tBtn.custom,.tStick.custom{right:auto!important;bottom:auto!important;margin:0!important;translate:-50% -50%}
+.tBtn.hid{display:none!important}
+#touchUI.edit{display:block!important;z-index:70;background:#0b0d0ee0}
+#touchUI.edit .tBtn{display:flex}
+#touchUI.edit .tStick{opacity:.9}
+#touchUI.edit .tBtn.hid{display:flex!important;opacity:.28;outline:2px dashed #ffffff88}
+#touchUI.edit .sel{outline:3px solid var(--orange-hi)!important;outline-offset:3px}
+#tEdit{position:fixed;left:0;right:0;margin:0 auto;width:max-content;top:auto;bottom:calc(max(var(--sb,0px),6px) + 8px);z-index:71;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;align-items:center;background:#15181af2;padding:6px 8px;box-shadow:0 4px 18px #000a;max-width:96vw}
+#tEdit.hidden{display:none}
+#tEdit.atTop{top:calc(max(var(--st,0px),6px) + 8px);bottom:auto}
+#tEdit b{font-family:var(--display);font-stretch:condensed;padding:0 .5em;min-width:9em;text-align:center}
+#tEdit button{min-height:40px}
 /* the HUD on a phone: health at the bottom centre, the gun and ammo at the top right beside the map */
 body.touch #botL{left:50%;transform:translateX(-50%);bottom:max(env(safe-area-inset-bottom),6px);width:min(34vw,300px)}
 body.touch #botL #picks{display:none}
@@ -809,6 +828,7 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
 </div>
 
 <div id="toast"></div>
+<div id="tEdit" class="hidden" role="toolbar" aria-label="Button layout"><b id="tEditName">Drag a button to move it</b><button class="btn small" data-te="smaller">Smaller</button><button class="btn small" data-te="bigger">Bigger</button><button class="btn small" data-te="hide" id="tEditHide">Hide</button><button class="btn small" data-te="reset">Reset all</button><button class="btn small primary" data-te="done">Done</button></div>
 <script src="game.js"></script>
 </body>
 </html>

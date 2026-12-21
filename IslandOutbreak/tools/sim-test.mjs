@@ -41,7 +41,8 @@ import { NavField } from '../src/nav.js';
 import { buildArena, ARENA_RULES } from '../src/arena.js';
 import { buildVegetation } from '../src/island/world.js';
 import { makeMaterials } from '../src/island/util.js';
-import { stickVector, lookScale, TouchControls, LAYOUT_DEFAULTS } from '../src/touch.js';
+import { stickVector, lookScale, TouchControls, LAYOUT_DEFAULTS, SAFE, SLOP, cleanPos, NO_HIDE } from '../src/touch.js';
+import { KEY_ACTIONS, initKeys, bindKey, keyLookup, keyName, defaultKeys } from '../src/controls.js';
 import { takeZombieRig, releaseZombieRig, poolStats, zombieWarmer } from '../src/zombieModel.js';
 import { makePlants } from '../src/island/trees.js';
 import { getTrail } from '../src/island/course.js';
@@ -497,7 +498,7 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   for (let d = 1; d <= 60; d++) { const k = `2027-01-${String(1 + (d % 28)).padStart(2, '0')}`; const ms = dailyMods(`${k}${d}`); ms.forEach((m) => seen.add(m.id)); if (ms.filter((m) => m.gun).length > 1) twoGuns++; }
   check(a === b && a.split(',').length === 2 && seen.size >= DAILY_MODS.length - 1 && !twoGuns, `daily: same 2 modifiers all day (${a}), varied over days (${seen.size}), never two guns`);
   const D = rulesFor('daily', '2026-12-19'); check(D.mods.length === 2, `daily rules apply its modifiers (${D.mods.join(', ')})`);
-  const g = rulesFor('daily'); g.bias = { bloater: 3 }; g.allTypes = true; const gq = waveSpec(1, Math.random, g).queue;
+  const g = rulesFor('daily'); g.bias = { bloater: 3 }; g.allTypes = true; const gq = [0, 1, 2, 3, 4, 5].flatMap(() => waveSpec(1, Math.random, g).queue); // a few draws: one small wave can be all walkers by chance
   check(gq.some((t) => t !== 'walker'), 'Gas Leak style rules bring special zombies from wave 1');
   const sv = { coins: 0 }; initDaily(sv, '2026-12-18');
   check(finishDaily(sv, 3, '2026-12-18') === 0 && sv.daily.streak === 1, 'daily: below the goal pays nothing, streak starts');
@@ -1119,6 +1120,47 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   check(K.dmg === MELEE.dmg && K.range === MELEE.range && Mc.dmg > K.dmg && Mc.cone > K.cone && B.range > K.range && B.knock > Mc.knock && B.stagger > K.stagger && meleeStats(null) === MELEE, 'the machete hits harder and wider; the bat reaches further and knocks harder');
   const zz = { alive: true, rise: 0, pos: new THREE.Vector3(0, 0, 2.6), T: { radius: 0.35, scale: 1 }, size: 1 };
   check(!meleeTargets(new THREE.Vector3(), 0, [zz]).length && meleeTargets(new THREE.Vector3(), 0, [zz], null, B).length === 1, 'the bat reaches a zombie the knife cannot');
+}
+
+// ---------------------------------------------------------------- keys a player can change (computers)
+{
+  const S = { keys: { grenade: 'KeyT', melee: 'KeyT', jump: 'Escape', up: 'Nope' } }; initKeys(S);
+  check(S.keys.grenade === 'KeyT' && S.keys.melee === 'KeyV' && S.keys.jump === 'Space' && S.keys.up === 'KeyW' && KEY_ACTIONS.every((a) => S.keys[a.id]), 'saved keys are cleaned: no key twice, nothing reserved or unknown, the rest default');
+  const S2 = { keys: defaultKeys() }; initKeys(S2);
+  const sw = bindKey(S2, 'grenade', 'KeyV');
+  check(sw.ok && sw.swapped === 'melee' && S2.keys.grenade === 'KeyV' && S2.keys.melee === 'KeyG', 'a key already in use swaps over: the other action takes the old key');
+  check(!bindKey(S2, 'jump', 'Escape').ok && !bindKey(S2, 'jump', 'Digit1').ok && !bindKey(S2, 'nope', 'KeyK').ok && bindKey(S2, 'jump', 'KeyK').ok, 'Esc, Enter, Tab and 1 to 3 stay with the game');
+  const L = keyLookup(S2.keys);
+  check(L.get('KeyV') === 'grenade' && L.get('ArrowUp') === 'up' && L.get('ControlLeft') === 'roll' && L.get('ShiftRight') === 'sprint' && L.get('KeyK') === 'jump', 'the arrows, right Shift and left Ctrl always work too');
+  check(keyName('KeyG') === 'G' && keyName('ShiftLeft') === 'Left Shift' && keyName('ControlRight') === 'Right Ctrl' && keyName('Digit4') === '4' && keyName('Space') === 'Space' && keyName('') === 'None', 'keys read as people name them');
+  check(TIPS.grenade(false, (a) => keyName(S2.keys[a])).includes('Press V') && TIPS.grenade(false).includes('Press G'), 'tips name the chosen key');
+}
+// ---------------------------------------------------------------- phone buttons: safe taps and the player's own layout
+{
+  const W = 800, H = 400, mk = (t) => ({ dataset: { t }, classList: { s: new Set(), add(c) { this.s.add(c); }, remove(c) { this.s.delete(c); }, toggle(c, on) { if (on ?? !this.s.has(c)) this.s.add(c); else this.s.delete(c); }, contains(c) { return this.s.has(c); } }, style: { setProperty() {} }, closest() { return this; }, getBoundingClientRect: () => ({ left: 600, top: 200, width: 50, height: 50 }) });
+  const btns = ['fire', 'nade', 'pause', 'aim'].map(mk), L = {};
+  const base = { ...mk(''), firstChild: { style: {} }, getBoundingClientRect: () => ({ left: 30, top: 250, width: 128, height: 128 }) }; base.classList.add('tStick'); base.closest = (q) => (q.includes('tStick') ? base : null);
+  const root = { style: { setProperty() {} }, classList: { toggle() {} }, set innerHTML(v) {}, querySelector: () => base, querySelectorAll: () => btns, addEventListener: (k, fn) => { L[k] = fn; } };
+  globalThis.window = { innerWidth: W, innerHeight: H };
+  globalThis.document = { elementFromPoint: (x, y) => (x > 700 && y > 300 ? btns[0] : x > 590 && x < 660 && y > 190 && y < 260 ? btns[1] : x < 160 && y > 240 ? base : { closest: () => null }) };
+  const taps = []; const T = new TouchControls(root, {}, (n, d) => taps.push(n + (d ? '+' : '-')));
+  T.setEnabled(true); T.setLayout({});
+  const ev = (list) => ({ preventDefault() {}, changedTouches: list.map(([identifier, clientX, clientY]) => ({ identifier, clientX, clientY })) });
+  L.touchstart(ev([[1, 625, 225]])); const early = taps.includes('nade+'); L.touchend(ev([[1, 628, 222]]));
+  check(SAFE.has('nade') && !early && taps.includes('nade+'), 'Grenade throws when the finger lifts on it, not the moment it lands');
+  taps.length = 0; L.touchstart(ev([[2, 625, 225]])); L.touchmove(ev([[2, 625 - SLOP - 20, 230]])); L.touchmove(ev([[2, 525, 232]])); L.touchend(ev([[2, 525, 232]]));
+  check(!taps.includes('nade+') && T.takeLook()[0] < -50, 'a swipe that starts on Grenade turns the camera and throws nothing');
+  // the editor: drag the grenade, make it bigger, hide it; the stick moves to the right side
+  T.startEdit({}); L.touchstart(ev([[3, 625, 225]])); L.touchmove(ev([[3, 425, 125]])); L.touchend(ev([[3, 425, 125]]));
+  T.resize(0.2); T.toggleHide();
+  L.touchstart(ev([[4, 94, 314]])); L.touchmove(ev([[4, 694, 314]])); L.touchend(ev([[4, 694, 314]]));
+  const pos = T.stopEdit();
+  check(Math.abs(pos.nade.x - 425 / 800) < 1e-6 && Math.abs(pos.nade.y - 125 / 400) < 1e-6 && pos.nade.s === 1.2 && pos.nade.hide === true && btns[1].style.left === '53.13%' && btns[1].classList.contains('hid'), `the layout editor moves, resizes and hides a button (${JSON.stringify(pos.nade)})`);
+  T.select('fire'); check(!T.toggleHide() && NO_HIDE.has('fire'), 'Fire, Use, Pause and the stick can never be hidden');
+  T.editing = false; T.setLayout({ pos }); L.touchstart(ev([[5, 94, 314]])); L.touchstart(ev([[6, 700, 250]]));
+  check(T.looks.has(5) && T.stick && T.stick.id === 6, 'a stick moved to the right takes its touches on the right');
+  check(Object.keys(cleanPos({ nade: { x: 9, y: -1, s: 5 }, fire: { hide: true }, junk: { x: 0.5, y: 0.5 } })).join() === 'nade' && cleanPos({ nade: { x: 9, y: -1, s: 5 } }).nade.x === 0.97 && cleanPos(null) && !cleanPos({ fire: { hide: true } }).fire, 'saved layouts are cleaned (on screen, sane sizes, no hidden Fire, no unknown buttons)');
+  delete globalThis.window; delete globalThis.document;
 }
 
 // ---------------------------------------------------------------- records

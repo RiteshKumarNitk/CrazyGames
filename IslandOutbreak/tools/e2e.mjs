@@ -1,7 +1,7 @@
 // Browser checks of the built game (npm run e2e): starts its own server for dist/, opens Chrome headless with a
 // software renderer, and plays through what the Node tests cannot see: a desktop wave, the phone controls, the
 // second chance, extraction, graphics and screen sizes, an old save, and the newer pieces (weekly row, the Howler,
-// danger arrows and subtitles). Needs Google Chrome; set CHROME_PATH if it is somewhere else.
+// danger arrows and subtitles), and the player's own controls (phone layout editor, key rebinding). Needs Google Chrome; set CHROME_PATH if it is somewhere else.
 // Exit code 0 when everything passes. Frame times here come from a software renderer and mean nothing for phones.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -192,6 +192,44 @@ const scenarios = {
     check(r.arrows === 1 && /behind you/.test(r.cap), `new: a zombie behind gets a danger arrow and a subtitle (${r.cap})`);
     check(!errs.length, `new: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
+  },
+  // the player's own controls: the phone button layout editor and safe grenade, then key rebinding on a computer
+  async controls() {
+    const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 3 } });
+    await page.evaluate(() => document.querySelector('[data-panel="settings"]').click()); await sleep(400);
+    await page.evaluate(() => document.querySelector('[data-act="editLayout"]').click()); await sleep(300);
+    const mid = (n) => page.evaluate((n) => { const r = document.querySelector(`.tBtn[data-t=${n}]`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, n);
+    const c = await mid('nade');
+    await page.touchscreen.touchStart(c[0], c[1]); for (let i = 1; i <= 6; i++) { await page.touchscreen.touchMove(c[0] - 40 * i, c[1] - 25 * i); await sleep(16); } await page.touchscreen.touchEnd();
+    await page.evaluate(() => document.querySelector('[data-te=bigger]').click());
+    const bar = await page.evaluate(() => { const r = document.getElementById('tEdit').getBoundingClientRect(); return r.height < 80 && r.bottom <= innerHeight; });
+    await page.evaluate(() => document.querySelector('[data-te=done]').click()); await sleep(300);
+    const saved = await page.evaluate(() => window.__dbg.save.tPos.nade || null);
+    check(!!saved && saved.y < 0.5 && saved.s > 1 && bar, `controls: a phone button can be dragged and resized, and the layout is saved (${JSON.stringify(saved)})`);
+    await page.evaluate(() => document.querySelector('#panelSettings [data-act=back]').click()); await sleep(300);
+    await play(page); await page.evaluate(() => window.__dbg.calm());
+    const g = await mid('nade'), nades = () => page.evaluate(() => window.__dbg.run.grenades);
+    const n0 = await nades();
+    await page.touchscreen.touchStart(g[0], g[1]); for (let i = 1; i <= 5; i++) { await page.touchscreen.touchMove(g[0] + 30 * i, g[1]); await sleep(16); } await page.touchscreen.touchEnd(); await sleep(200);
+    const n1 = await nades(); await page.touchscreen.tap(g[0], g[1]); await sleep(300); const n2 = await nades();
+    check(n0 > 0 && n1 === n0 && n2 === n0 - 1, `controls: a swipe that starts on Grenade turns the camera, a tap throws (${n0}, ${n1}, ${n2})`);
+    check(!errs.length, `controls: no page errors on the phone${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+    const D = await open({ save: { best: 3 } }), p = D.page;
+    await p.evaluate(() => document.querySelector('[data-panel="settings"]').click()); await sleep(400);
+    await p.evaluate(() => document.querySelector('[data-key="grenade"]').click()); await sleep(100);
+    await p.keyboard.press('KeyT'); await sleep(200);
+    await p.evaluate(() => document.querySelector('[data-key="jump"]').click()); await p.keyboard.press('Escape'); await sleep(200);
+    const open2 = await p.evaluate(() => !document.getElementById('panelSettings').classList.contains('hidden'));
+    await p.evaluate(() => document.querySelector('#panelSettings [data-act=back]').click()); await sleep(300);
+    await play(p); await p.evaluate(() => window.__dbg.calm());
+    const k = () => p.evaluate(() => window.__dbg.run.grenades), a = await k();
+    await p.keyboard.press('KeyG'); await sleep(150); const b = await k();
+    await p.keyboard.press('KeyT'); await sleep(150); const d = await k();
+    const hint = await p.evaluate(() => document.querySelector('#nades kbd').textContent);
+    check(open2 && a > 0 && b === a && d === a - 1 && hint === 'T', `controls: Grenade moved to T on a computer: G does nothing, T throws, the HUD shows T (${a}, ${b}, ${d}, ${hint})`);
+    check(!D.errs.length, `controls: no page errors on the computer${D.errs.length ? `: ${D.errs[0]}` : ''}`);
+    await p.close();
   },
 };
 

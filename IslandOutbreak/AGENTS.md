@@ -1,0 +1,142 @@
+# Handoff for coding agents: Island Outbreak
+
+Read this before changing anything. It holds what the code and README do not: how the owner works, the rules
+that must not break, the current state, and the traps already found. README.md describes every feature and file;
+IOS.md covers the iOS app. Last updated 2026-12-21.
+
+## The project in one paragraph
+
+A wave-based zombie survival shooter in the browser (three.js 0.187, bundled with esbuild into `dist/`), made
+for CrazyGames, and wrapped with Capacitor 8 for Android and iOS. The git repository root is the parent folder
+`CrazyGames/` (it also holds the separate Island Rush game, which must not be changed). This game lives in
+`IslandOutbreak/`; run every command below from there. Branch: `main`.
+
+## Working with the owner
+
+- **Language.** The owner writes in Hinglish (Hindi in Latin letters, mixed with English). Reply in Hinglish.
+- **Suggestions after every task.** End every finished task with improvement ideas from a product developer's
+  point of view: gameplay, retention, performance, release. Don't just report what was done.
+- **Ask before you commit.** Never commit or push without the owner's yes. Ask at the end of the reply, as its
+  own paragraph, naming the action and the branch in plain words. The owner sometimes commits on their own, so
+  check `git status` and `git log` first. Commit messages end with
+  `Co-Authored-By: <your model> <noreply@anthropic.com>` when the agent is Claude.
+- **Never publish.** Don't upload to CrazyGames, and don't submit to the Play Store or App Store. Build and check
+  the packages only.
+- **Report honestly.** Say what was tested and how (Node tests, headless Chrome). Never claim phone
+  performance or store compliance that was not tested on a device or checked against the store's rules.
+- **Original games only.** Never recreate an existing game's name, characters, art or levels.
+- **Privacy and config.** Keep personal details out of code, commits and outside requests. Never commit
+  secrets. Don't overwrite the Android or Capacitor config blindly; read it first.
+
+## CrazyGames rules the code already follows (keep them)
+
+- A rewarded ad always has a non-ad alternative, and the skip button is the same size as the ad button.
+- No reward on `adError`; the game mutes on `adStarted` and pauses until the ad ends (`src/sdk.js`).
+- No midgame ad in the same break as a rewarded continue (the second chance).
+- No ads on navigation buttons (Back, Menu, Settings).
+- Phone or computer is detected through the SDK: `TOUCH = () => Platform.device !== 'desktop' || params.has('touch')`.
+- The zip limits (1500 files, 20 MB, relative paths, SDK v3 script, no outside URLs) are checked by
+  `tools/crazygames-zip.mjs`.
+
+## Commands
+
+```
+npm install
+npm start                  # build, then serve dist/ on http://localhost:8000
+npm run build              # writes dist/index.html and dist/game.js (~1 MB)
+npm test                   # tools/sim-test.mjs: ~290 Node checks of the real game modules; must say "all checks passed"
+npm run e2e                # build, then tools/e2e.mjs: headless Chrome scenarios (needs Google Chrome or CHROME_PATH)
+node tools/e2e.mjs controls newFeatures   # run only some scenarios
+npm run crazygames         # build, then check and write release/island-outbreak-crazygames.zip
+```
+
+Android debug APK (Windows, Git Bash; the JDK comes from Android Studio):
+```
+npx cap sync android
+cd android && JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew assembleDebug -q
+cp app/build/outputs/apk/debug/app-debug.apk ../release/island-outbreak-debug.apk
+```
+`release/` is git-ignored. An iOS build needs a Mac with Xcode (see IOS.md); it has never been built.
+
+CI: `.github/workflows/island-outbreak.yml` (at the repo root) runs the tests, the build, e2e and the zip check
+on pushes and pull requests that touch `IslandOutbreak/`. It has not been seen running on GitHub yet.
+
+## Definition of done for a change
+
+1. `npm test` passes, and new logic has a check in `tools/sim-test.mjs`. The style is `check(ok, 'message')`.
+2. `npm run e2e` passes. Add a scenario to `tools/e2e.mjs` for anything the player sees or touches.
+3. Look at the screen: open `http://localhost:8000/?debug` (add `&touch` for the phone controls) or take a
+   puppeteer screenshot. Phone checks use an 844 x 390 viewport.
+4. README.md describes the change; new files go in its Files list.
+5. If the owner wants an APK: cap sync, assembleDebug, and copy it to `release/`.
+
+## Debug tools
+
+`?debug` exposes `window.__dbg`: `calm()` (no spawns), `wave(n)`, `step(frames)`, `spawn(kind, dist, side)`,
+`hit(z, dmg, head)`, `melee()`, `kill()`, `retry()`, `save`, `run`, `zombies`, `player`, `arsenal`, `vm`,
+`state`, `revive.*`, `extract.*`, `sfx()`, `tips()`, `frozen`. A save can be seeded before load through
+localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
+
+## Code conventions and traps
+
+- **Line endings.** Most files are CRLF in the working tree; IOS.md and a few others are LF. `sed -i` in Git
+  Bash can strip the CRs. Prefer the Edit tool, or a small Node script that normalises to LF, replaces text
+  that must match exactly once, and writes the CRs back.
+- **CSS class names are global.** `public/index.html` holds all CSS. Pick specific class names: a generic
+  `.up` on the layout editor's toolbar picked up the shop card style `.up` and broke its layout.
+- **Saves must stay backward compatible.** Every new save field gets a default in its `init*` function
+  (`initShop`, `initKeys`, `initAlerts`, `initWeekly`, `cleanPos`...). The `oldSave` e2e scenario loads an old
+  save and checks the defaults.
+- **Keys.** Never hard-code a key in a prompt; use `K('action')` in `main.js`, which shows the player's own key
+  (`src/controls.js`). Esc, Enter, Tab and Digit1-3 are reserved and cannot be bound.
+- **Phone buttons.** Buttons are listed in `BUTTONS` in `src/touch.js`. Those in `SAFE` (grenade, flare,
+  build) act when the finger lifts, and a slide over 22 px turns into a camera drag. Those in `NO_HIDE` (fire,
+  pause, use, stick) cannot be hidden in the layout editor.
+- **Performance.** Zombie rigs are pooled: 8 kinds x 12 looks = 96. Adding a zombie kind means updating
+  `KINDS` in `src/zombieModel.js`, `TYPES` in `src/zombies.js`, the sound map in `src/sfx.js`, the wave mix in
+  `src/waves.js` and the tests.
+- **Capacitor plugins** must match core 8.x (for example `@capacitor/preferences` 8.0.1). The 9.x plugins need
+  core 9.
+
+## Where things are
+
+- Game flow, input, HUD wiring: `src/main.js`. Menus and Settings: `src/menu.js`.
+- Phone controls and the layout editor: `src/touch.js`. Keyboard actions and rebinding: `src/controls.js`.
+- Zombies: `src/zombies.js` (AI), `src/zombieModel.js` (bodies), `src/waves.js` (the wave table, bosses at
+  10/30 Abomination and 20/40 Howler; waves are endless).
+- Guns: `src/weapons.js`, `src/armory.js`, `src/viewmodel.js`. Shop, gun mods, melee: `src/shop.js`.
+- Modes, daily and weekly mutators: `src/modes.js`. Records, melee and rules: `src/gameplay.js`.
+- Danger arrows and subtitles: `src/alerts.js`. SDK, ads, saves (CrazyGames Data, Capacitor Preferences,
+  localStorage): `src/sdk.js`.
+
+## State at handoff
+
+Committed up to `18a8ea8`. That includes CI, records, the Climber, danger arrows and subtitles, iOS saves through
+Preferences, the CrazyGames zip, the Howler, weekly mutators, gun mods and melee weapons.
+
+Not committed at handoff (check `git status`; the owner may have committed since). This is the controls work,
+asked for because the grenade kept firing during look swipes on a phone:
+- **Safe phone buttons.** Grenade, Flare and Build act on lift; a swipe that starts on them only turns the camera.
+- **Button layout editor.** Settings > Button layout > Customize: drag, Smaller/Bigger, Hide, Reset all, Done.
+  The layout is saved as `save.tPos`.
+- **Key rebinding** for computers (CrazyGames): Settings > Keys, saved as `save.keys`, in the new file
+  `src/controls.js`.
+- **Checks and docs.** Unit tests, the `controls` e2e scenario and README text.
+
+All tests and all 8 e2e scenarios passed on 2026-12-21. The debug APK was rebuilt with this work. Commit it only
+after the owner says yes.
+
+## Open ideas the owner has heard but not yet ordered
+
+- New guns: Assault Rifle, Crossbow, Flamethrower, Grenade Launcher, Revolver, a Minigun drop.
+- Mobile controls: layout presets, a grenade aim arc (hold and drag), a first-run hint about the layout editor.
+- Gamepad support on computers.
+- Analytics on which buttons players move or hide.
+
+## Needs the owner, not an agent
+
+- Testing on real phones.
+- The iPhone build (needs a Mac).
+- The CrazyGames upload and its QA tool.
+- Play Store and App Store submission.
+- Price tuning from real player data.

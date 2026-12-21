@@ -3,6 +3,7 @@
 // so the rules and the save stay exactly as they were.
 import { AVATAR, PRESETS, cleanAvatar, randomAvatar } from './survivorModel.js';
 import { DIFFICULTY, CLASSES, clock } from './gameplay.js';
+import { KEY_ACTIONS, bindKey, keyName, defaultKeys } from './controls.js';
 import { CAMP, campCost, buyCamp } from './camp.js';
 import { UPGRADES, OUTFITS, GUN_UNLOCKS, upgradeCost, buyUpgrade, buyOutfit, buyGun, equipGun, outfitFor, owns, mods, GUN_SKINS, skinUnlocked, missionsCompleted, GUN_MODS, gunMods, buyGunMod, MELEES, buyMelee, equipMelee } from './shop.js';
 import { missionText } from './missions.js';
@@ -376,12 +377,33 @@ export class SettingsPanel {
     this.root = root; this.ctx = ctx;
     onButton(root, (b, d) => {
       if (d.act === 'back') { ctx.onClose(); return; }
+      if (d.act === 'editLayout') { ctx.onEditLayout && ctx.onEditLayout(); return; }
+      if (d.act === 'resetKeys') { ctx.save.keys = defaultKeys(); this.msg = 'Keys are back to the defaults.'; ctx.sfx.repair(); ctx.onChange('keys'); this.render(); return; }
+      if (d.key) { this.listenKey(d.key); return; }
       if (d.set) { const v = d.v === 'true' ? true : d.v === 'false' ? false : d.v; ctx.save[d.set] = v; for (const x of b.parentNode.children) x.classList.toggle('on', x === b); ctx.sfx.repair(); ctx.onChange(d.set); }
     });
     root.addEventListener('input', (e) => { const r = e.target; if (!r.dataset.range) return; const v = +r.value / 100; ctx.save[r.dataset.range] = v; r.parentNode.querySelector('output').textContent = r.dataset.unit === '%' ? `${r.value}%` : `${v.toFixed(2)}x`; ctx.onChange(r.dataset.range, true); });
     root.addEventListener('change', (e) => { if (e.target.dataset.range) ctx.onChange(e.target.dataset.range); });
   }
-  open() { this.render(); }
+  open() { this.msg = ''; this.render(); }
+  // Settings > Keys: the next key pressed goes to action (Escape cancels); a key already in use swaps over
+  listenKey(action) {
+    const S = this.ctx.save, A = KEY_ACTIONS.find((a) => a.id === action);
+    if (this.onKey) window.removeEventListener('keydown', this.onKey, true);
+    this.listen = action; this.msg = `Press a key for ${A.name}. Esc cancels.`; this.render();
+    this.onKey = (e) => {
+      e.preventDefault(); e.stopImmediatePropagation(); // the game never sees this key press
+      window.removeEventListener('keydown', this.onKey, true); this.onKey = null; this.listen = null;
+      if (e.code === 'Escape') this.msg = '';
+      else {
+        const r = bindKey(S, action, e.code);
+        if (r.ok) { this.ctx.sfx.repair(); this.ctx.onChange('keys'); this.msg = r.swapped ? `${keyName(e.code)} was on ${KEY_ACTIONS.find((a) => a.id === r.swapped).name}; that now uses ${keyName(S.keys[r.swapped])}.` : `${A.name}: ${keyName(e.code)}`; }
+        else { this.ctx.sfx.deny(); this.msg = r.reason === 'reserved' ? `${keyName(e.code)} is kept for the game (Esc, Enter, Tab, 1, 2, 3).` : 'That key cannot be used.'; }
+      }
+      this.render();
+    };
+    window.addEventListener('keydown', this.onKey, true);
+  }
   render() {
     const S = this.ctx.save, seg = (key, opts) => `<div class="seg">${opts.map(([v, name]) => `<button data-set="${key}" data-v="${v}" class="${String(S[key]) === String(v) ? 'on' : ''}">${name}</button>`).join('')}</div>`;
     let h = this.ctx.compact ? '' : `${head('Settings', S)}<div class="list">`;
@@ -405,6 +427,7 @@ export class SettingsPanel {
       h += `<div class="set"><b>Joystick</b>${seg('tFloat', [[false, 'Fixed'], [true, 'Under your thumb']])}</div>`;
       h += `<div class="set"><b>Aim help</b>${seg('aimAssist', [[true, 'On'], [false, 'Off']])}<span>While you fire, aim or look, the view leans gently toward the zombie nearest the crosshair.</span></div>`;
       h += `<div class="set"><b>Auto-fire</b>${seg('autoFire', [[false, 'Off'], [true, 'On']])}<span>Fires on its own while a zombie is under the crosshair.</span></div>`;
+      h += '<div class="set"><b>Button layout</b><button class="btn small" data-act="editLayout">Customize</button><span>Drag each button where your thumb wants it, make it bigger or smaller, or hide the ones you never use.</span></div>';
       h += `<div class="set"><b>Vibration</b>${seg('haptics', [[true, 'On'], [false, 'Off']])}<span>A short buzz when you are hit, for headshot kills, melee hits and blasts nearby.</span></div>`;
     }
     h += `<div class="set"><b>Camera shake</b>${seg('shake', [[true, 'On'], [false, 'Off']])}</div>`;
@@ -412,6 +435,11 @@ export class SettingsPanel {
     h += `<div class="set"><b>Danger arrows</b>${seg('threatArrows', [[true, 'On'], [false, 'Off']])}<span>Arrows round the crosshair point at zombies close behind or beside you.</span></div>`;
     h += `<div class="set"><b>Subtitles</b>${seg('subs', [[false, 'Off'], [true, 'On']])}<span>Says what you hear and where from: groans, roars, acid, a ground slam. Works with the sound off.</span></div>`;
     h += `<div class="set"><b>Tips</b>${seg('tipsOn', [[true, 'On'], [false, 'Off']])}<span>Short hints during play (knife, roll, grenade), each shown once.</span></div>`;
+    if (!this.ctx.compact && !document.body.classList.contains('touch')) { // a computer: the keys can be changed
+      h += '<p class="secT">Keys <span style="font-family:var(--body);font-weight:400;font-size:.85em">click one, then press the new key. The arrow keys, right Shift, left Ctrl and 1 / 2 always work too.</span></p><div class="keys">';
+      for (const a of KEY_ACTIONS) h += `<div class="key"><span>${esc(a.name)}</span><button class="btn small${this.listen === a.id ? ' primary' : ''}" data-key="${a.id}" aria-label="${esc(a.name)}: ${esc(keyName(S.keys[a.id]))}">${this.listen === a.id ? 'Press a key' : esc(keyName(S.keys[a.id]))}</button></div>`;
+      h += `</div><div class="keyFoot"><p class="keyMsg" aria-live="polite">${esc(this.msg || '')}</p><button class="btn small" data-act="resetKeys">Reset keys</button></div>`;
+    }
     h += `<div class="set"><b>Frame rate</b>${seg('perf', [[false, 'Hidden'], [true, 'Shown']])}<span>Shows frames per second, draw calls, zombies and resolution while you play, to check how a device copes.</span></div>`;
     h += `<div class="set"><b>Weather</b>${seg('weather', [[true, 'On'], [false, 'Off']])}</div>`;
     if (!this.ctx.compact) h += `<div class="set"><b>Graphics</b>${seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}<span>Low runs best on older devices. High adds denser rain, softer shadows and more lamplight. Applies on the next load.</span></div></div>`;
