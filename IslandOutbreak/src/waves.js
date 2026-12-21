@@ -1,10 +1,12 @@
 // The wave table: which zombies come in wave n, how many, how tough, and whether it is night.
-// New types are introduced one at a time; every 3rd wave is a night, every 5th a horde, every 10th a boss.
+// New types are introduced one at a time; every 3rd wave is a night, every 5th a horde, every 10th a boss
+// (the Abomination; every 20th it is the Howler instead).
 // Endless: counts, mix and health keep growing after the table runs out.
 
-export const INTRO = { 2: 'runner', 4: 'spitter', 5: 'brute', 6: 'bloater' }; // the wave where a type first shows up
+export const INTRO = { 2: 'runner', 4: 'spitter', 5: 'brute', 6: 'bloater', 8: 'climber' }; // the wave where a type first shows up
 export const isNight = (n) => n > 0 && n % 3 === 0;
 export const isBoss = (n) => n > 0 && n % 10 === 0;
+export const bossFor = (n) => (n % 20 === 0 ? 'howler' : 'boss'); // which boss a boss wave brings
 export const isHorde = (n) => n > 0 && n % 5 === 0 && !isBoss(n);
 
 function weighted(mix, r) {
@@ -24,6 +26,7 @@ export function waveSpec(n, r = Math.random, R = null) {
   if (e >= 2 || all) mix.runner = Math.min(0.4, 0.12 + 0.03 * Math.max(0, e - 2)) * (night ? 1.5 : 1);
   if (e >= 4 || all) mix.spitter = Math.min(0.16, 0.07 + 0.015 * Math.max(0, e - 4));
   if (e >= 6 || all) mix.bloater = Math.min(0.14, 0.07 + 0.01 * Math.max(0, e - 6));
+  if (e >= 8 || all) mix.climber = Math.min(0.14, 0.06 + 0.01 * Math.max(0, e - 8)); // vaults barricades and low cover
   for (const k in bias) if (mix[k]) mix[k] *= bias[k];
   const brutes = e < 5 ? 0 : boss ? Math.floor((n - 10) / 10) : Math.floor((e - 3) / 4) + (horde ? 1 : 0);
   const queue = [];
@@ -33,9 +36,10 @@ export function waveSpec(n, r = Math.random, R = null) {
   // the newly introduced type shows up early, twice, so the player meets it
   const intro = off || all ? null : INTRO[n];
   if (intro && intro !== 'brute') { queue[1] = intro; queue[4] = intro; }
-  if (boss) queue.splice(2, 0, 'boss'); // the boss rises early; the rest keep coming
+  const bossKind = boss ? bossFor(n) : null;
+  if (boss) queue.splice(2, 0, bossKind); // the boss rises early; the rest keep coming
   return {
-    n, night, horde, boss, intro, queue,
+    n, night, horde, boss, bossKind, intro, queue,
     hpMul: (1 + Math.max(0, e - 6) * 0.06) * (R ? R.zombieHp : 1),
     maxAlive: Math.min(10 + e * 2, 36),
     spawnGap: Math.max(0.18, 0.7 - e * 0.03),

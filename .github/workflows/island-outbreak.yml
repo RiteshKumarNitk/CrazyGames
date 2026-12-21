@@ -1,0 +1,41 @@
+# Island Outbreak: the Node tests and the browser checks on every push and pull request that touches the game.
+name: Island Outbreak checks
+
+on:
+  push:
+    paths: ['IslandOutbreak/**', '.github/workflows/island-outbreak.yml']
+  pull_request:
+    paths: ['IslandOutbreak/**', '.github/workflows/island-outbreak.yml']
+  workflow_dispatch:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: IslandOutbreak
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: IslandOutbreak/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Node tests
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Browser checks
+        run: node tools/e2e.mjs
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - name: CrazyGames zip (checked, not uploaded)
+        run: node tools/crazygames-zip.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: island-outbreak-crazygames
+          path: IslandOutbreak/release/island-outbreak-crazygames.zip
+          retention-days: 14

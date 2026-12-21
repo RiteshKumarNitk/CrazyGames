@@ -1,7 +1,15 @@
 // Thin, failure-safe wrapper around the CrazyGames HTML5 v3 SDK.
 // Outside CrazyGames (or if the script is blocked) every call is a no-op and
-// saves fall back to localStorage.
+// saves fall back to localStorage. In the iOS and Android apps the save also goes to the Capacitor Preferences plugin
+// (UserDefaults / SharedPreferences), which the system never clears the way it may clear a web view's localStorage.
 const KEY = 'islandOutbreak.save';
+// the native key-value store in the Capacitor apps, or null in a browser
+export function nativePrefs(w = typeof window !== 'undefined' ? window : null) {
+  const C = w && w.Capacitor;
+  try { return C && C.isNativePlatform && C.isNativePlatform() && C.Plugins && C.Plugins.Preferences ? C.Plugins.Preferences : null; } catch (e) { return null; }
+}
+// which stored copy to load: the CrazyGames cloud save, then the app's native copy, then localStorage
+export function pickSave(sdkRaw, nativeRaw, localRaw) { return sdkRaw ?? nativeRaw ?? localRaw ?? null; }
 
 export const Platform = {
   ok: false,
@@ -11,7 +19,12 @@ export const Platform = {
   adsOff: false, // the SDK reported that ads are disabled (Basic Launch, kids mode, offline)
   adblock: false, // an ad request reported an ad blocker
   _playing: false,
+  _prefs: null, _nativeRaw: null, // the native store and what it held at start
   async init() {
+    this._prefs = nativePrefs();
+    if (this._prefs) { // read once at start (async); load() is synchronous after this
+      try { const r = await Promise.race([this._prefs.get({ key: KEY }), new Promise((res) => setTimeout(() => res(null), 2000))]); this._nativeRaw = r && typeof r.value === 'string' ? r.value : null; } catch (e) { this._nativeRaw = null; }
+    }
     try {
       const sdk = window.CrazyGames && window.CrazyGames.SDK;
       if (sdk) {
@@ -91,14 +104,19 @@ export const Platform = {
   leftRoom() { this.call(s => s.game.leftRoom()); },
   joinParam(key) { let v = null; try { if (this.ok) v = window.CrazyGames.SDK.game.getInviteParam(key); } catch (e) { v = null; } return typeof v === 'string' ? v : null; },
   load() {
-    let raw = null;
-    if (this.ok) { try { raw = window.CrazyGames.SDK.data.getItem(KEY); } catch (e) { raw = null; } }
-    if (raw == null) { try { raw = window.localStorage.getItem(KEY); } catch (e) { raw = null; } }
+    let sdkRaw = null, localRaw = null;
+    if (this.ok) { try { sdkRaw = window.CrazyGames.SDK.data.getItem(KEY); } catch (e) { sdkRaw = null; } }
+    try { localRaw = window.localStorage.getItem(KEY); } catch (e) { localRaw = null; }
+    const raw = pickSave(sdkRaw, this._nativeRaw, localRaw);
+    // an app update from a version that only used localStorage: copy that save into the native store now
+    if (this._prefs && this._nativeRaw == null && raw) this._nativeSet(raw);
     try { return raw ? JSON.parse(raw) : {}; } catch (e) { return {}; }
   },
   save(obj) {
     const raw = JSON.stringify(obj);
     if (this.ok) { try { window.CrazyGames.SDK.data.setItem(KEY, raw); } catch (e) { /* data module off */ } }
     try { window.localStorage.setItem(KEY, raw); } catch (e) { /* ignore */ }
+    if (this._prefs) this._nativeSet(raw);
   },
+  _nativeSet(raw) { this._nativeRaw = raw; try { const p = this._prefs.set({ key: KEY, value: raw }); if (p && p.catch) p.catch(() => {}); } catch (e) { /* the localStorage copy still holds it */ } },
 };

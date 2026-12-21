@@ -1,8 +1,9 @@
 // Zombies: the type table, chase AI with separation, rising out of the ground, melee attacks, hits and death.
 // Types: Walker (the crowd), Runner (fast, weak), Brute (huge, charges, smashes doors), Spitter (keeps its
 // distance and lobs acid), Bloater (swells up and explodes; the blast hurts zombies too).
+import { CLIMB_TOP } from './collision.js';
 import * as THREE from 'three';
-import { takeZombieRig, releaseZombieRig, VARIANTS, SPINE_Y, LEG, ZMAT, BOSS_GLOW } from './zombieModel.js';
+import { takeZombieRig, releaseZombieRig, VARIANTS, SPINE_Y, LEG, ZMAT, BOSS_GLOW, HOWL_GLOW } from './zombieModel.js';
 
 // visual effects (set by the game; tests run without): footstep dust, sparks, spit spray, death dust
 let FX = null;
@@ -35,6 +36,9 @@ export const TYPES = {
     hits: [[1.69, 0.24, true], [1.25, 0.4, false], [0.55, 0.34, false]], tip: 'Huge and tough. It charges, and it smashes doors.' },
   spitter: { name: 'Spitter', hp: 85, speed: 1.5, dmg: 6, reach: 1.3, rate: 1.2, scale: 1, radius: 0.45, coins: 9, knock: 1, color: '#8cff3a', hits: HITS, ranged: { min: 7, max: 17, rate: 3.2, dmg: 12 },
     tip: 'Keeps its distance and spits acid. Do not stand in the puddles.' },
+  // from wave 8: lean and quick, and it vaults barricades and low cover (sandbags, fences, cars), never cabin walls
+  climber: { name: 'Climber', hp: 70, speed: 3.1, dmg: 9, reach: 1.3, rate: 0.9, scale: 0.97, radius: 0.4, coins: 8, knock: 1.2, color: '#4ae0ff', hits: HITS, gait: 'run', climb: true,
+    tip: 'Vaults barricades, sandbags and cars. Only walls and doors stop it.' },
   bloater: { name: 'Bloater', hp: 140, speed: 1.15, dmg: 0, reach: 0, rate: 1, scale: 1.06, radius: 0.55, coins: 10, knock: 0.6, color: '#ffd84a', explode: { radius: 4.5, dmg: 38, zdmg: 160, door: 160, fuse: 0.9, trigger: 2.4 },
     hits: [[1.69, 0.24, true], [1.15, 0.42, false], [0.55, 0.28, false]], tip: 'Explodes when it gets close. Shoot it near other zombies.' },
   // every 10th wave. Phase 1: ground slams. Phase 2 (below 60%): throws rocks and calls the dead. Phase 3 (below 30%): enraged, charges.
@@ -42,6 +46,12 @@ export const TYPES = {
     hits: [[1.69, 0.26, true], [1.25, 0.42, false], [0.55, 0.36, false]],
     charge: { speed: 2.4, time: 1.6, cool: 7, min: 6, max: 22 }, slam: { radius: 6.5, dmg: 30, windup: 0.9, cool: 4.5, range: 5.5 },
     rock: { rate: 3.4, dmg: 22, min: 9, max: 45 }, summon: { n: 4, cool: 15 }, tip: 'Aim for the head. Keep moving when it raises its arms.' },
+  // every 20th wave (it takes the Abomination's place). Phase 1: pounces from range. Phase 2: its howl calls runners and
+  // climbers. Phase 3: frenzied, faster, pounces more often. Roll or sidestep as it crouches to leap.
+  howler: { name: 'The Howler', hp: 3400, speed: 2.1, dmg: 28, reach: 2.3, rate: 1.2, scale: 1.85, radius: 1.05, coins: 300, knock: 0, color: '#c8ff3a', doorDmg: 300, boss: true, howl: true, glow: HOWL_GLOW,
+    hits: [[1.69, 0.24, true], [1.22, 0.36, false], [0.55, 0.28, false]],
+    pounce: { windup: 0.65, air: 0.7, height: 2.6, min: 6, max: 17, cool: 6, radius: 3.2, dmg: 26 }, call: { n: 3, cool: 14, time: 1.4 },
+    tip: 'It crouches before it leaps: roll or sidestep. Its howl brings runners and climbers.' },
 };
 // set by the game: night makes them faster
 export const ZOMBIE_MODS = { speed: 1 };
@@ -50,9 +60,9 @@ export const ANIM_NEAR = 24, ANIM_FAR = 40; // zombie pose updates: every frame 
 const _tg = { x: 0, z: 0 };
 const _v = new THREE.Vector3(), _o = new THREE.Vector3(), _w = new THREE.Vector3(), _c = new THREE.Color(), _fl = { x: 0, z: 0 };
 // is the straight way from a to b shut by a solid thing or deep water? (sampled every 0.6 m)
-export function wayBlocked(ground, a, b, r) {
+export function wayBlocked(ground, a, b, r, low = 0) {
   const dx = b.x - a.x, dz = b.z - a.z, n = Math.ceil(Math.hypot(dx, dz) / 0.6);
-  for (let i = 1; i <= n; i++) { const t = i / n, x = a.x + dx * t, z = a.z + dz * t; if (!ground.walkable(x, z) || (ground.solids && ground.solids.blocked(x, z, r))) return true; }
+  for (let i = 1; i <= n; i++) { const t = i / n, x = a.x + dx * t, z = a.z + dz * t; if (!ground.walkable(x, z) || (ground.solids && ground.solids.blocked(x, z, r, low))) return true; }
   return false;
 }
 let time = 0; // advances in update for small idle motions
@@ -74,6 +84,7 @@ export class Zombie {
     this.chargeT = 0; this.chargeCool = 2 + Math.random() * 3; this.spitT = 1.5 + Math.random() * 2; this.spitAnim = 0;
     this.fuse = -1; this.boomT = -1; this.exploded = false;
     this.phase = 1; this.slamT = 0; this.slamCool = 3; this.slamAnim = 0; this.rockT = 2; this.throwAnim = 0; this.summonT = 6;
+    this.leapT = 0; this.leapH = 0; this.leapSX = 0; this.leapSZ = 0; this.leapTX = 0; this.leapTZ = 0; this.howlT = 0; // the Howler
     // looks only: smoothed movement, flinch springs, stagger, hit flash, attack blend, death style
     this.moveK = 0; this.breath = Math.random() * 6; this.fl = { x: 0, vx: 0, z: 0, vz: 0, h: 0, vh: 0 }; this.animAcc = 0; this.animN = 0; this.poses = 0;
     this.stagT = 0; this.stagS = 1; this.flashT = 0; this.flashHead = false; this.flashing = false; this.atkK = 0;
@@ -84,8 +95,9 @@ export class Zombie {
     this.ax = NaN; this.az = NaN; this.stillT = 0; this.lost = false; this.relocated = 0;
     this.hitDone = false; this.doorSwing = null; this.spitDone = false; this.spat = false; this.thrown = false;
     this.crawl = false; this.armLost = false; this.dstyle = null; this.dside = 1; this.impacted = false; this.slideV = 0;
+    this.lift = 0; // a climber going over something low: how high it is lifted
     this.released = false; this.stepT = null; this.beepT = 0; this.atkSnd = false; this.lured = false; // the last four: main.js
-    if (this.T.boss) ZMAT.glow.boss.color.setHex(BOSS_GLOW[0]);
+    if (this.T.boss) ZMAT.glow[this.type].color.setHex((this.T.glow || BOSS_GLOW)[0]);
   }
   place(x, z, ground) {
     this.pos.set(x, ground.height(x, z), z);
@@ -200,7 +212,7 @@ export class Zombie {
       if (this.losT <= 0) {
         this.losT = 0.3 + Math.random() * 0.15;
         const tx = this.pos.x + gx, tz = this.pos.z + gz;
-        _tg.x = tx; _tg.z = tz; this.viaField = Math.hypot(gx, gz) > 2.5 && Math.hypot(tx - NV.gx, tz - NV.gz) < 4 && wayBlocked(ground, this.pos, _tg, zr);
+        _tg.x = tx; _tg.z = tz; this.viaField = Math.hypot(gx, gz) > 2.5 && Math.hypot(tx - NV.gx, tz - NV.gz) < 4 && wayBlocked(ground, this.pos, _tg, zr, T.climb ? CLIMB_TOP : 0);
       }
       if (this.viaField) { const f = NV.dir(this.pos.x, this.pos.z, _fl); if (f) { const L = Math.hypot(gx, gz); gx = f.x * L; gz = f.z * L; } }
     }
@@ -215,7 +227,8 @@ export class Zombie {
       if (this.detourT > 0) { const c = Math.cos(1.3 * this.detour), s = Math.sin(1.3 * this.detour), tx = sx * c - sz * s; sz = sx * s + sz * c; sx = tx; }
     }
     // brute: a charge in a straight line when the player is in the open at mid range
-    if (T.boss) this.bossAI(dt, dist, clear, living, ev, () => { want = 0; }, (m) => { want *= m; });
+    if (T.howl) this.howlerAI(dt, dist, clear, living, ev, () => { want = 0; }, (m) => { want *= m; }, player, ground);
+    else if (T.boss) this.bossAI(dt, dist, clear, living, ev, () => { want = 0; }, (m) => { want *= m; });
     if (T.charge && (!T.boss || this.phase === 3) && !this.crawl) {
       this.chargeCool -= dt;
       if (this.chargeT <= 0 && this.chargeCool <= 0 && clear && dist > T.charge.min && dist < T.charge.max) { this.chargeT = T.charge.time; this.chargeCool = T.charge.cool; ev && ev.roar && ev.roar(this); }
@@ -270,7 +283,7 @@ export class Zombie {
     const px = this.pos.x, pz = this.pos.z;
     if (ground.walkable(nx, nz)) { this.pos.x = nx; this.pos.z = nz; }
     let pressed = !!(houses && houses.collide(this.pos, zr, this.pos.y));
-    if (ground.solids) { const ox = this.pos.x, oz = this.pos.z; if (ground.solids.resolve(this.pos, zr)) { pressed = true; if (!ground.walkable(this.pos.x, this.pos.z)) { this.pos.x = ox; this.pos.z = oz; } } }
+    if (ground.solids) { const ox = this.pos.x, oz = this.pos.z; if (ground.solids.resolve(this.pos, zr, T.climb ? CLIMB_TOP : 0)) { pressed = true; if (!ground.walkable(this.pos.x, this.pos.z)) { this.pos.x = ox; this.pos.z = oz; } } }
     if (pressed && want > 0) {
       // pressed against a wall and barely moving: slide round it for a moment
       const moved = Math.hypot(this.pos.x - px, this.pos.z - pz);
@@ -285,6 +298,13 @@ export class Zombie {
     this.lost = this.stillT > 8 && dist > 20;
     this.knock.multiplyScalar(Math.max(0, 1 - 8 * dt));
     this.pos.y = ground.height(this.pos.x, this.pos.z);
+    if (T.climb && ground.solids) { // up and over: the body rises onto what it crosses and drops off the far side
+      const top = ground.solids.lowUnder(this.pos.x, this.pos.z, zr);
+      this.lift += ((top ? top + 0.05 : 0) - this.lift) * Math.min(1, (top ? 14 : 9) * dt);
+      if (this.lift < 0.01) this.lift = 0;
+      this.pos.y += this.lift;
+    }
+    if (this.leapH > 0) this.pos.y += this.leapH; // the Howler in the air
     // face the player (or the way it walks)
     const backing = T.ranged && want > 0 && sx * dx + sz * dz < 0;
     const target = atDoor ? Math.atan2(nav.door.doorCenter().x - this.pos.x, nav.door.doorCenter().z - this.pos.z) : want > 0 && !direct && !backing ? Math.atan2(sx, sz) : Math.atan2(dx, dz);
@@ -334,6 +354,38 @@ export class Zombie {
     // a roar that calls more dead out of the ground
     this.summonT -= dt;
     if (living && this.summonT <= 0) { this.summonT = T.summon.cool; ev && ev.summon && ev.summon(this, T.summon.n + (ph === 3 ? 2 : 0)); }
+  }
+  // the Howler: crouch (time to get out of the way), leap at where you stood, land with a shockwave; from phase 2 it
+  // stops to howl and the pack comes. slamT is its crouch, slamCool the time to its next leap, summonT to its next howl.
+  howlerAI(dt, dist, clear, living, ev, stop, scale, player, ground) {
+    const T = this.T, P = T.pounce, f = this.hp / this.maxHp, ph = f > 0.6 ? 1 : f > 0.3 ? 2 : 3;
+    if (ph !== this.phase) { this.phase = ph; ev && ev.phase && ev.phase(this, ph); this.summonT = Math.min(this.summonT, 1.5); }
+    if (ph === 3) scale(1.35);
+    this.slamAnim = Math.max(0, this.slamAnim - dt * 2.5);
+    if (this.slamT > 0) { // crouched
+      stop(); this.slamT -= dt;
+      if (this.slamT <= 0) {
+        const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1, tx = player.pos.x - (dx / d) * 1.2, tz = player.pos.z - (dz / d) * 1.2;
+        if (ground.walkable(tx, tz)) { this.leapT = P.air; this.leapSX = this.pos.x; this.leapSZ = this.pos.z; this.leapTX = tx; this.leapTZ = tz; ev && ev.leap && ev.leap(this); }
+        else this.slamCool = 1;
+      }
+      return;
+    }
+    if (this.leapT > 0) { // in the air: a straight line at where you stood, on an arc
+      stop(); this.leapT = Math.max(0, this.leapT - dt);
+      const k = 1 - this.leapT / P.air;
+      this.pos.x = this.leapSX + (this.leapTX - this.leapSX) * k; this.pos.z = this.leapSZ + (this.leapTZ - this.leapSZ) * k;
+      this.vel.set(0, 0, 0); this.leapH = 4 * k * (1 - k) * P.height;
+      if (this.leapT === 0) { this.leapH = 0; this.slamAnim = 1; this.slamCool = P.cool * (ph === 3 ? 0.55 : 1) * (0.85 + Math.random() * 0.3); ev && ev.land && ev.land(this); }
+      return;
+    }
+    this.leapH = 0;
+    if (this.howlT > 0) { stop(); this.howlT -= dt; return; } // howling
+    this.slamCool -= dt;
+    if (living && clear && this.slamCool <= 0 && dist > P.min && dist < P.max) { this.slamT = P.windup * (ph === 3 ? 0.8 : 1); ev && ev.windup && ev.windup(this); return; }
+    if (ph < 2) return;
+    this.summonT -= dt;
+    if (living && this.summonT <= 0) { this.summonT = T.call.cool * (ph === 3 ? 0.7 : 1); this.howlT = T.call.time; ev && ev.howl && ev.howl(this, T.call.n + (ph === 3 ? 2 : 0)); }
   }
   animate(dt, dist, atDoor, living) {
     const R = this.rig, T = this.T;
@@ -411,7 +463,13 @@ export class Zombie {
     if (stg) { sL -= 0.9 * stg; sR -= 0.7 * stg; zL -= 0.4 * stg; zR += 0.4 * stg; } // arms thrown out for balance
     R.armL.rotation.set(sL, 0, zL); R.armR.rotation.set(sR, 0, zR);
     R.elbowL.rotation.x = eL; R.elbowR.rotation.x = eR;
-    if (T.boss) {
+    if (T.howl) {
+      if (this.slamT > 0) { const k = Math.min(1, (1 - this.slamT / T.pounce.windup) * 2.5); R.spine.rotation.x = 0.7 * k; R.armL.rotation.set(0.9 * k, 0, -0.5 * k); R.armR.rotation.set(0.9 * k, 0, 0.5 * k); R.kneeL.rotation.x = R.kneeR.rotation.x = 1.0 * k; R.legL.rotation.x = R.legR.rotation.x = -0.6 * k; }
+      else if (this.leapT > 0) { const k = 1 - this.leapT / T.pounce.air; R.spine.rotation.x = 0.4; R.armL.rotation.set(-2.4 + k * 0.8, 0, -0.3); R.armR.rotation.set(-2.4 + k * 0.8, 0, 0.3); R.legL.rotation.x = -1.1; R.legR.rotation.x = -0.4; R.kneeL.rotation.x = 1.6; R.kneeR.rotation.x = 1.2; R.jaw.rotation.x = 0.6; }
+      else if (this.howlT > 0) { const k = Math.min(1, (T.call.time - this.howlT) * 4); R.spine.rotation.x = -0.45 * k; R.head.rotation.x = -0.7 * k; R.jaw.rotation.x = 0.85 * k; R.armL.rotation.set(-0.3, 0, -1.2 * k); R.armR.rotation.set(-0.3, 0, 1.2 * k); }
+      else if (this.slamAnim > 0) { R.spine.rotation.x = 0.6 * this.slamAnim; R.kneeL.rotation.x = R.kneeR.rotation.x = 0.8 * this.slamAnim; R.armL.rotation.set(-0.6 * this.slamAnim, 0, -0.6); R.armR.rotation.set(-0.6 * this.slamAnim, 0, 0.6); }
+      this.bossLook(dt);
+    } else if (T.boss) {
       if (this.slamT > 0) { const k = 1 - this.slamT / T.slam.windup; R.armL.rotation.set(-2.9 * Math.min(1, k * 3), 0, -0.3); R.armR.rotation.set(-2.9 * Math.min(1, k * 3), 0, 0.3); R.elbowL.rotation.x = R.elbowR.rotation.x = -0.3; R.spine.rotation.x = -0.3; }
       else if (this.slamAnim > 0) { R.armL.rotation.set(-0.9 * this.slamAnim, 0, -0.2); R.armR.rotation.set(-0.9 * this.slamAnim, 0, 0.2); R.spine.rotation.x = 0.8 * this.slamAnim; }
       if (this.throwAnim > 0) { R.armR.rotation.set(this.throwAnim > 0.45 ? -3 + (1 - this.throwAnim) * 0.5 : -1.2 - this.throwAnim * 3, 0, 0.2); R.elbowR.rotation.x = this.throwAnim > 0.45 ? -1.2 : -0.2; }
@@ -443,6 +501,12 @@ export class Zombie {
     const close = living && dist < 6;
     R.jaw.rotation.x = this.spitAnim > 0 ? 0.75 : charging ? 0.75 : strike > 0.2 ? 0.7 : 0.25 + Math.abs(Math.sin(time * (close ? 9 : 2.5) + this.id)) * (close ? 0.35 : 0.15);
     // a crawler drags itself along on its arms, the legs trailing, looking up at you
+    if (this.lift > 0.15) { // vaulting: knees tucked up, both hands reaching ahead for the far side
+      const k = Math.min(1, this.lift / 1.2);
+      R.legL.rotation.x = -1.3 * k; R.legR.rotation.x = -0.8 * k; R.kneeL.rotation.x = 1.7 * k; R.kneeR.rotation.x = 1.3 * k;
+      R.armL.rotation.x = -1.9 * k; R.armR.rotation.x = -1.7 * k; R.elbowL.rotation.x = R.elbowR.rotation.x = -0.3 * k;
+      R.spine.rotation.x = 0.5 * k;
+    }
     if (this.crawl) {
       const cw = this.walkT * 0.9;
       R.body.position.set(0, 0.02, -0.5); R.body.rotation.set(1.25, 0, Math.sin(cw) * 0.06);
@@ -470,10 +534,10 @@ export class Zombie {
   }
   // the boss's glow follows its phase: purple, then a hot pink pulse, then red with embers rising off it
   bossLook(dt) {
-    const ph = this.phase, c = ZMAT.glow.boss.color;
-    _c.setHex(BOSS_GLOW[ph - 1]).multiplyScalar(ph === 1 ? 1 : 0.7 + 0.3 * Math.sin(this.walkT * (ph === 3 ? 7 : 3)));
+    const ph = this.phase, c = ZMAT.glow[this.type].color, G = this.T.glow || BOSS_GLOW;
+    _c.setHex(G[ph - 1]).multiplyScalar(ph === 1 ? 1 : 0.7 + 0.3 * Math.sin(this.walkT * (ph === 3 ? 7 : 3)));
     c.lerp(_c, Math.min(1, dt * 6));
-    if (ph !== this.shownPhase) { this.shownPhase = ph; if (FX) { FX.shockwave(this.pos, 7, BOSS_GLOW[ph - 1], 0.6); FX.flashAt(this.center(_v), 10, BOSS_GLOW[ph - 1], 0.3); FX.burst(this.center(_v), 30, BOSS_GLOW[ph - 1], { speed: 6, life: 0.7, size: 0.14, up: 1.5 }); } }
+    if (ph !== this.shownPhase) { this.shownPhase = ph; if (FX) { FX.shockwave(this.pos, 7, G[ph - 1], 0.6); FX.flashAt(this.center(_v), 10, G[ph - 1], 0.3); FX.burst(this.center(_v), 30, G[ph - 1], { speed: 6, life: 0.7, size: 0.14, up: 1.5 }); } }
     if (FX && ph > 1) { this.fxT -= dt; if (this.fxT <= 0) { this.fxT = ph === 3 ? 0.07 : 0.16; _v.set(this.pos.x + (Math.random() - 0.5) * 1.2 * this.size * 0.5, this.pos.y + (0.9 + Math.random() * 0.7) * this.size, this.pos.z + (Math.random() - 0.5) * 1.2 * this.size * 0.5); FX.burst(_v, 1, ph === 3 ? 0xff6a2a : 0xb06ad0, { speed: 0.6, up: 2, life: 0.9, size: ph === 3 ? 0.07 : 0.16, grow: ph === 3 ? 0 : 1.5, grav: -2.5 }); } }
   }
   // falling down: a recoil, the knees give, the body drops and hits the ground (or kneels first, for the big ones)

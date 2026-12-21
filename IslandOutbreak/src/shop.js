@@ -58,6 +58,52 @@ export const GUN_UNLOCKS = [
   { id: 'smg', name: 'SMG', desc: 'Hold to fire. 32 rounds, fast.', price: 600 },
   { id: 'rifle', name: 'Rifle', desc: 'Huge damage, goes through 2 zombies. Right-click to scope.', price: 900 },
 ];
+// gun mods: three per gun, each bought once in the Armory and always fitted after that (only to its own gun)
+export const GUN_MODS = [
+  { id: 'p_mag', gun: 'pistol', name: 'Long Mag', desc: '+4 rounds per magazine', price: 150, magAdd: 4 },
+  { id: 'p_trig', gun: 'pistol', name: 'Hair Trigger', desc: 'Fires 15% faster', price: 220, rateMul: 0.87 },
+  { id: 'p_comp', gun: 'pistol', name: 'Compensator', desc: 'Tighter spread and +10% damage', price: 280, spreadMul: 0.6, dmgMul: 1.1 },
+  { id: 's_choke', gun: 'shotgun', name: 'Choke', desc: 'Pellets spread 30% less, so they carry further', price: 300, spreadMul: 0.7 },
+  { id: 's_saddle', gun: 'shotgun', name: 'Side Saddle', desc: '+2 shells per load', price: 280, magAdd: 2 },
+  { id: 's_loader', gun: 'shotgun', name: 'Speed Loader', desc: 'Reloads 25% faster', price: 350, reloadMul: 0.75 },
+  { id: 'm_drum', gun: 'smg', name: 'Drum Mag', desc: '+12 rounds per magazine', price: 380, magAdd: 12 },
+  { id: 'm_grip', gun: 'smg', name: 'Fore Grip', desc: 'Spread 30% tighter', price: 320, spreadMul: 0.7 },
+  { id: 'm_release', gun: 'smg', name: 'Quick Release', desc: 'Reloads 20% faster', price: 340, reloadMul: 0.8 },
+  { id: 'r_barrel', gun: 'rifle', name: 'Match Barrel', desc: '+20% damage', price: 480, dmgMul: 1.2 },
+  { id: 'r_bolt', gun: 'rifle', name: 'Straight-Pull Bolt', desc: 'Fires 15% faster', price: 420, rateMul: 0.85 },
+  { id: 'r_clips', gun: 'rifle', name: 'Stripper Clips', desc: 'Reloads 20% faster and +1 round', price: 400, reloadMul: 0.8, magAdd: 1 },
+];
+// what the bought mods add, per gun: { pistol: { dmgMul, magAdd, rateMul, reloadMul, spreadMul }, ... }
+export function gunMods(save) {
+  const per = {};
+  for (const m of GUN_MODS) {
+    if (!(save.gunMods || []).includes(m.id)) continue;
+    const P = per[m.gun] || (per[m.gun] = { dmgMul: 1, magAdd: 0, rateMul: 1, reloadMul: 1, spreadMul: 1 });
+    P.dmgMul *= m.dmgMul || 1; P.magAdd += m.magAdd || 0; P.rateMul *= m.rateMul || 1; P.reloadMul *= m.reloadMul || 1; P.spreadMul *= m.spreadMul || 1;
+  }
+  return per;
+}
+export const hasGun = (save, gun) => gun === 'pistol' || (save.guns || []).includes(gun);
+export function buyGunMod(save, id) {
+  const m = GUN_MODS.find((x) => x.id === id); if (!m) return { ok: false, reason: 'unknown' };
+  if (save.gunMods.includes(id)) return { ok: false, reason: 'owned' };
+  if (!hasGun(save, m.gun)) return { ok: false, reason: 'locked' };
+  if (save.coins < m.price) return { ok: false, reason: 'coins' };
+  save.coins -= m.price; save.gunMods.push(id); return { ok: true };
+}
+// melee weapons: the knife, or a machete or spiked bat bought in the Armory (multipliers on MELEE in gameplay.js)
+export const MELEES = [
+  { id: 'knife', name: 'Knife', desc: 'A quick slash that knocks them back', price: 0, dmg: 1, range: 0, cone: 1, cool: 1, knock: 1, stagger: 1 },
+  { id: 'machete', name: 'Machete', desc: '50% more damage in a wider sweep', price: 500, dmg: 1.5, range: 0.2, cone: 1.25, cool: 1.05, knock: 1.1, stagger: 1.1 },
+  { id: 'bat', name: 'Spiked Bat', desc: '30% more damage, longer reach, sends them flying and staggers longer', price: 700, dmg: 1.3, range: 0.5, cone: 1, cool: 1.15, knock: 1.9, stagger: 1.7 },
+];
+export function buyMelee(save, id) {
+  const m = MELEES.find((x) => x.id === id); if (!m || !m.price) return { ok: false, reason: 'unknown' };
+  if (save.melees.includes(id)) return { ok: false, reason: 'owned' };
+  if (save.coins < m.price) return { ok: false, reason: 'coins' };
+  save.coins -= m.price; save.melees.push(id); save.melee = id; return { ok: true };
+}
+export function equipMelee(save, id) { if (id !== 'knife' && !save.melees.includes(id)) return false; save.melee = id; return true; }
 export const outfitFor = (slot, value) => OUTFITS.find((o) => o.slot === slot && o.value === value) || null;
 
 export function initShop(save) {
@@ -67,6 +113,9 @@ export function initShop(save) {
   save.owned = Array.isArray(save.owned) ? save.owned.filter((id) => OUTFITS.some((o) => o.id === id)) : [];
   save.guns = Array.isArray(save.guns) ? save.guns.filter((id) => GUN_UNLOCKS.some((g) => g.id === id)) : [];
   if (!save.guns.includes(save.primary)) save.primary = null;
+  save.gunMods = Array.isArray(save.gunMods) ? save.gunMods.filter((id, i, a) => GUN_MODS.some((m) => m.id === id) && a.indexOf(id) === i) : [];
+  save.melees = Array.isArray(save.melees) ? save.melees.filter((id) => MELEES.some((m) => m.id === id && m.price > 0)) : [];
+  if (save.melee !== 'knife' && !save.melees.includes(save.melee)) save.melee = 'knife';
   return save;
 }
 export const owns = (save, slot, value) => { const o = outfitFor(slot, value); return !o || save.owned.includes(o.id); };

@@ -10,8 +10,8 @@ import { Ground, aimAt } from './ground.js';
 import { Player } from './player.js';
 import { Zombie, findSpawn, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx } from './zombies.js';
 import { buildZombieRig, KINDS, zombieWarmer, poolStats } from './zombieModel.js';
-import { waveSpec } from './waves.js';
-import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD } from './modes.js';
+import { waveSpec, bossFor } from './waves.js';
+import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, todayKey, weeklyMutator, initWeekly, finishWeekly, weekKey, WEEKLY_UNLOCK, WEEKLY_GOAL } from './modes.js';
 import { initMissions, track as trackMission, missionText } from './missions.js';
 import { Camp, initCamp, MED_HPS, TOWER_RANGE } from './camp.js';
 import { Pickups, Grenades } from './pickups.js';
@@ -24,7 +24,7 @@ import { Sfx, LEVELS } from './sfx.js';
 import { GunFoley, stepCrossed } from './audio/foley.js';
 import { Houses } from './houses.js';
 import { cleanAvatar } from './survivorModel.js';
-import { initShop, mods, owns, killCoins, waveBonus } from './shop.js';
+import { initShop, mods, owns, killCoins, waveBonus, gunMods, MELEES } from './shop.js';
 import { HomeMenu, AvatarEditor, ArmoryPanel, LoadoutPanel, UpgradesPanel, CampPanel, MissionsPanel, DailyPanel, SettingsPanel, missionRows, MODE_NAMES } from './menu.js';
 import { Hud } from './hud.js';
 import { ICON, TOUCH_ICONS } from './icons.js';
@@ -38,9 +38,10 @@ import { syncUnlocks, GUN_SKINS, skinUnlocked } from './shop.js';
 import { resolveGfx, GFX } from './env/quality.js';
 import { Environment } from './env/index.js';
 import { WEATHER } from './env/weather.js';
-import { DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, batteryStep, torchLevel, BARRICADE, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, extractOffered, extractBonus, midgameOk, initMetrics } from './gameplay.js';
+import { DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, meleeStats, batteryStep, torchLevel, BARRICADE, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, extractOffered, extractBonus, midgameOk, initMetrics, initRecords, recordRun } from './gameplay.js';
 import { Haptics } from './haptics.js';
 import { Tips, initTips } from './tips.js';
+import { Captions, ThreatArrows, threats, viewAngle, initAlerts } from './alerts.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -55,6 +56,7 @@ let zwarm = null; // builds every zombie look before play (src/zombieModel.js)
 // gameplay extras (src/gameplay.js): barricades, flares, the bonus objective, phone haptics, melee and torch state
 let barricades = null, flares = null, objective = null, meleeCool = 0, torchOn = true, autoShot = false, lastInp = { mx: 0, mz: 0 };
 const haptics = new Haptics();
+let caps = null, arrows = null; const _threats = []; // subtitles and danger arrows (src/alerts.js)
 let tips = null, reviveBusy = false, retryBusy = false; // one-time tips (src/tips.js); a revive ad is loading or playing
 const lureTarget = { pos: new THREE.Vector3(), vel: new THREE.Vector3(), hp: 1 }; // what a zombie drawn to a flare walks at
 let navT = 0, navIn = false, arena = null; const _camDir = new THREE.Vector3(); // zombie flow field timer; the play area (src/arena.js)
@@ -88,7 +90,7 @@ async function boot() {
   Platform.loadingStart();
   save = Platform.load();
   save.best = save.best || 0; save.kills = save.kills || 0;
-  initShop(save); initCamp(save); initMissions(save); initDaily(save); syncUnlocks(save); // outfits earned by missions
+  initShop(save); initCamp(save); initMissions(save); initDaily(save); initWeekly(save); syncUnlocks(save); // outfits earned by missions
   save.bestNights = save.bestNights || 0;
   if (DEBUG && params.has('coins')) save.coins = +params.get('coins');
   if (DEBUG && params.has('campall')) for (const k in save.camp) save.camp[k] = +params.get('campall') || 3;
@@ -179,6 +181,7 @@ async function boot() {
   const onWear = (slot, value) => { save.avatar[slot] = value; player.setAvatar(save.avatar); };
   home$ = new HomeMenu({ save, sfx, onPlay, onPanel, onSetting: (k) => settingChanged(k) });
   tips = new Tips(save);
+  caps = new Captions($('caps')); arrows = new ThreatArrows($('threat'));
   panels = {
     avatar: new AvatarEditor($('panelAvatar'), { save, sfx, onPreview: (a) => player.setAvatar(a), onSave, onClose, toast }),
     armory: new ArmoryPanel($('panelArmory'), { save, sfx, onSave, onClose, toast }),
@@ -267,6 +270,8 @@ function initSettings(S) {
   S.gunSkin = GUN_SKINS.some((k) => k.id === S.gunSkin) && skinUnlocked(S, S.gunSkin) ? S.gunSkin : 'standard';
   S.difficulty = DIFFICULTY[S.difficulty] ? S.difficulty : 'normal'; S.cls = CLASSES[S.cls] ? S.cls : 'none';
   initTips(S); // tips shown once each (and Settings > Tips)
+  initAlerts(S); // Settings > Danger arrows (on) and Subtitles (off)
+  initRecords(S); // lifetime records (Missions > Records)
   initMetrics(S); // local counters (revives, extractions, ads) for tuning
   S.aimAssist = S.aimAssist !== false; S.autoFire = S.autoFire === true; S.haptics = S.haptics !== false; S.cover = S.cover === true; S.battery = S.battery === true;
   if (DEBUG && ['first', 'third'].includes(params.get('view'))) S.view = params.get('view');
@@ -293,6 +298,7 @@ function settingChanged(key, live = false) {
   if (key === 'gfx') toast('Graphics change on the next load', 2.2);
   if (key === 'view') applyView();
   if (key === 'blood') fx.blood = save.blood;
+  if (key === 'subs' && !save.subs) caps.clear();
   if (key === 'haptics') haptics.on = save.haptics;
   if (key === 'gunSkin') setGunSkin(save.gunSkin);
   if (key === 'cls' && panels.settings) panels.settings.render(); // the class description follows the choice
@@ -341,7 +347,8 @@ function startRun(mode = 'classic') {
   if (!MODE_NAMES[mode]) mode = 'classic';
   if (mode === 'nights' && save.best < NIGHTS_UNLOCK && !DEBUG) mode = 'classic';
   if (panel === 'avatar') panels.avatar.cancel();
-  run.rules = applyDifficulty(rulesFor(mode), save.difficulty);
+  const mut = save.mutOn && mode !== 'daily' && (save.best >= WEEKLY_UNLOCK || DEBUG) ? weeklyMutator() : null; // the weekly mutator, if switched on
+  run.rules = applyDifficulty(rulesFor(mode, todayKey(), mut), save.difficulty); run.mut = mut;
   run.cls = DEBUG && CLASSES[params.get('cls')] ? params.get('cls') : save.cls;
   save.lastMode = mode;
   sfx.init();
@@ -349,6 +356,7 @@ function startRun(mode = 'classic') {
   for (const z of zombies) z.dispose(); zombies = []; corpses.clear();
   fx.clear(); acid.clear(); pickups.clear(); nades.clear(); barricades.clear(); flares.clear(); objective.clear();
   meleeCool = 0; torchOn = true; autoShot = false; player.rollCoolMul = classOf(run.cls).rollCool || 1;
+  run.melee = meleeStats(MELEES.find((m) => m.id === save.melee)); vm.setMelee(save.melee); // the knife, machete or bat
   stats = newRunStats();
   const dbgGun = DEBUG && PRIMARIES.includes(params.get('gun')) ? params.get('gun') : null; // debug: start with this gun
   arsenal = new Arsenal(null, dbgGun || run.rules.startGun || save.primary);
@@ -359,7 +367,7 @@ function startRun(mode = 'classic') {
   { const f = ground.solids ? ground.solids.free(home.x, home.z, 0.45, (x, z) => ground.walkable(x, z)) : null; player.spawn(f ? f.x : home.x, f ? f.z : home.z, home.yaw); } // never inside something solid
   Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [], spawnTier: {}, relocated: 0 });
   run.grenades = run.rules.grenades ?? 1 + save.camp.bench;
-  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, revived: false, adWatched: false, playT: 0, streak: 0, bestStreak: 0, lastKillT: -99, knife: 0, extracted: false, extractBonus: 0 });
+  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, revived: false, adWatched: false, playT: 0, streak: 0, bestStreak: 0, lastKillT: -99, knife: 0, bosses: 0, extracted: false, extractBonus: 0 });
   save.metrics.runs++;
   tips.reset();
   const from = DEBUG ? Math.max(1, +params.get('wave') || 1) : 1; // debug: start at a later wave
@@ -374,13 +382,14 @@ function startRun(mode = 'classic') {
   lockPointer();
   const R = run.rules;
   banner(R.mode === 'classic' ? 'Survive the outbreak' : modeName(R), R.mode === 'daily' ? dailyMods().map((m) => m.name).join(' + ') : R.mode === 'nights' ? 'Every wave is a night. Coins x2.' : 'The cabin behind you is your camp. E opens the door, L locks it.', 3);
+  if (run.mut) setTimeout(() => run.mut && state === 'play' && run.wave <= 1 && toast(`Weekly mutator: ${run.mut.name}. ${run.mut.desc}.`, 3.2), 3200);
   Platform.gameplayStart();
 }
 // shop upgrades (permanent) and this run's cards, applied to the gun, health, speed and doors
 function applyLoadout() {
   const M = mods(save), S = stats;
   const R = run.rules;
-  arsenal.apply({ dmgMul: M.dmgMul * S.dmgMul * R.dmgMul, magAdd: M.magAdd + S.magAdd, reloadMul: M.reloadMul * S.reloadMul, rateMul: S.rateMul, headAdd: S.headAdd, pierce: S.pierce });
+  arsenal.apply({ dmgMul: M.dmgMul * S.dmgMul * R.dmgMul, magAdd: M.magAdd + S.magAdd, reloadMul: M.reloadMul * S.reloadMul, rateMul: S.rateMul, headAdd: S.headAdd + (R.headAdd || 0), pierce: S.pierce, per: gunMods(save) });
   player.maxHp = Math.round((100 + M.hpAdd + S.hpAdd) * R.playerHp);
   player.hp = Math.min(player.hp, player.maxHp);
   run.speedBase = M.speedMul * S.speedMul * R.playerSpeed * (classOf(run.cls).speed || 1);
@@ -431,7 +440,10 @@ function finishRun(delay = 900) {
   let newBest = false, dailyBonus = 0; const prevBest = save.best, prevBestFor = save[key] || 0;
   if (R.mode === 'daily') { const was = save.daily.best; dailyBonus = finishDaily(save, reached); newBest = reached > was; run.coins += dailyBonus; }
   else { newBest = reached > save[key]; save[key] = Math.max(save[key], reached); }
+  let weekBonus = 0;
+  if (run.mut) { weekBonus = finishWeekly(save, reached); run.coins += weekBonus; }
   save.kills += run.kills;
+  const beat = recordRun(save, { streak: run.bestStreak, playT: run.playT, heads: run.heads, knife: run.knife, bosses: run.bosses, extracted: run.extracted, wave: reached });
   missionsDone(trackMission(save, 'wave', { value: reached }));
   Platform.save(save);
   $('deadT').innerHTML = run.extracted ? 'EXTRACTED<span class="ok">ALIVE</span>' : 'SURVIVOR<span>ELIMINATED</span>';
@@ -442,10 +454,13 @@ function finishRun(delay = 900) {
   const picked = Object.values(stats.picks).reduce((a, b) => a + b, 0);
   const notes = [];
   if (dailyBonus) notes.push(`<span>Daily goal reached <b>+${dailyBonus}</b> coins</span>`);
+  if (weekBonus) notes.push(`<span>Weekly goal reached <b>+${weekBonus}</b> coins</span>`);
+  else if (run.mut && !save.weekly.claimed) notes.push(`<span>${run.mut.name}: reach wave <b>${WEEKLY_GOAL}</b> for the weekly coins</span>`);
   if (run.extracted) notes.push(`<span>Extraction bonus <b>+${run.extractBonus}</b> coins</span>`);
   if (newBest && R.mode !== 'daily' && prevBestFor > 0) notes.push(`<span><b>+${reached - prevBestFor}</b> waves past your best</span>`);
   if (run.bestStreak > 2) notes.push(`<span>Best streak <b>x${run.bestStreak}</b></span>`);
   if (run.knife) notes.push(`<span>Knife kills <b>${run.knife}</b></span>`);
+  for (const k of beat) notes.push(`<span class="record">${{ streak: 'Best streak ever', longest: 'Longest run ever', extract: 'Highest extraction' }[k]}</span>`);
   if (R.mode === 'classic' && prevBest < NIGHTS_UNLOCK && reached >= NIGHTS_UNLOCK) notes.push('<span><b>Endless Nights unlocked</b></span>');
   if (save.tipsOn && save.cls === 'none' && !save.tips.classes && R.mode !== 'daily' && reached >= 2) { save.tips.classes = true; Platform.save(save); notes.push('<span>Tip: pick a class (Medic, Engineer or Scout) under the modes, next to Play</span>'); }
   $('deadBest').innerHTML = `${newBest ? '<span class="record">New record</span>' : ''}<span>Best wave <b>${bestNow}</b></span><span>Accuracy <b>${acc}%</b></span><span>Upgrade cards <b>${picked}</b></span>${notes.join('')}`;
@@ -580,7 +595,7 @@ function startWave(n) {
   }
   const intro = W.intro && TYPES[W.intro];
   const title = `Wave ${n}${W.horde ? ' \u00B7 Horde!' : W.boss ? ' \u00B7 BOSS' : ''}`;
-  if (W.boss) { banner(title, `${TYPES.boss.name} rises. ${TYPES.boss.tip}`, 4); sfx.roar(0.5); }
+  if (W.boss) { const B = TYPES[W.bossKind || bossFor(n)]; banner(title, `${B.name} rises. ${B.tip}`, 4); sfx.roar(0.5); }
   else if (intro) banner(title, `New zombie: ${intro.name}. ${intro.tip}`, 3.6);
   else banner(title, n === 1 ? 'WASD move \u00B7 mouse aim \u00B7 click shoot \u00B7 R reload \u00B7 M map' : `${run.toSpawn} zombies incoming${W.night ? ' \u00B7 night: they are faster' : ''}`, 2.4);
 }
@@ -601,7 +616,7 @@ function updateWaves(dt) {
     if (run.spawnT <= 0 && alive < run.maxAlive) {
       const type = run.queue[0];
       const camDir = camera.getWorldDirection(new THREE.Vector3());
-      const at = findSpawn(ground, player, camDir, type === 'runner' ? 40 : type === 'boss' ? 24 : 30, type === 'runner' ? 66 : type === 'boss' ? 40 : 58, houses, zombies, arena && arena.spawns);
+      const at = findSpawn(ground, player, camDir, type === 'runner' ? 40 : TYPES[type].boss ? 24 : 30, type === 'runner' ? 66 : TYPES[type].boss ? 40 : 58, houses, zombies, arena && arena.spawns);
       if (at) { run.spawnTier[at.tier] = (run.spawnTier[at.tier] || 0) + 1; const z = new Zombie(type, scene, { hpMul: run.W.hpMul }); z.place(at.x, at.z, ground); zombies.push(z); run.queue.shift(); }
       run.spawnT = run.W.spawnGap * (0.6 + Math.random() * 0.8);
     }
@@ -625,7 +640,7 @@ function showExtract() {
   const bonus = extractBonus(run.coins, run.wave);
   $('extBonus').textContent = bonus; $('extNext').textContent = run.wave + 10;
   $('banner').classList.remove('show'); bannerT = 0; toastT = 0; $('toast').classList.remove('show');
-  show('extract'); sfx.card(0);
+  show('extract'); sfx.card(0); caps.clear();
 }
 function extractNow() {
   if (state !== 'extract') return;
@@ -719,18 +734,19 @@ function killReward(z, head, cause = '') {
   if (cause === 'melee') run.knife++;
   const c = Math.round(killCoins(z.T, head) * stats.coinMul * run.rules.coinMul * (run.W && run.W.night ? 1.5 : 1) * (z.T.boss && run.W ? Math.max(1, run.W.n / 10) : 1));
   missionsDone(trackMission(save, 'kill', { type: z.type, head, cause }));
-  if (z.T.boss) missionsDone(trackMission(save, 'boss'));
+  if (z.T.boss) { missionsDone(trackMission(save, 'boss')); run.bosses++; }
   save.coins += c; run.coins += c;
-  if (stats.lifesteal && player.hp > 0) player.hp = Math.min(player.maxHp, player.hp + stats.lifesteal);
+  const steal = stats.lifesteal + (run.rules.lifesteal || 0); // cards, and the Bloodthirst mutator
+  if (steal && player.hp > 0) player.hp = Math.min(player.maxHp, player.hp + steal);
   // drops: a brute always leaves a medkit; the boss a pile of everything
   const r = Math.random(), x = z.pos.x, zz = z.pos.z, near = (k) => pickups.spawn(k, x + (Math.random() - 0.5) * 2.5, zz + (Math.random() - 0.5) * 2.5, ground);
   if (z.T.boss) {
-    for (const k of ['med', 'med', 'ammo', 'ammo', 'grenade', 'grenade', 'grenade']) near(k);
+    for (const k of ['med', 'med', 'ammo', 'ammo', 'grenade', 'grenade', 'grenade']) if (k !== 'med' || !run.rules.noMed) near(k);
     sfx.bossDown(); shake = 1.4;
-    fx.burst(z.center(new THREE.Vector3()), 50, 0xd84aff, { speed: 8, life: 0.9, size: 0.25, up: 2 });
+    fx.burst(z.center(new THREE.Vector3()), 50, z.T.howl ? 0xc8ff3a : 0xd84aff, { speed: 8, life: 0.9, size: 0.25, up: 2 });
     banner(`${z.T.name} is down!`, `+${c} coins`, 3.5);
-  } else if (z.T.doorDmg) near('med');
-  else if (r < 0.06) near('med');
+  } else if (z.T.doorDmg) { if (!run.rules.noMed) near('med'); }
+  else if (r < 0.06) { if (!run.rules.noMed) near('med'); }
   else if (r < 0.14 && arsenal.primary) near('ammo');
   else if (r < 0.18) near('grenade');
   return c;
@@ -817,19 +833,41 @@ function blast(p, E, src = null) {
 }
 // events from the zombies' AI
 const zev = {
-  spit: (z, from, pl) => { acid.launch(from, pl, z.T.ranged.dmg); const d = z.pos.distanceTo(player.pos); if (d < 35) sfx.spit(0.3 * (1 - d / 35), z.pos); },
-  explode: (z) => explosion(z),
-  roar: (z) => { const d = z.pos.distanceTo(player.pos); if (d < 45) { sfx.roar(0.45 * (1 - d / 45), z.pos, !!z.T.boss); shake = Math.max(shake, 0.25 * (1 - d / 45)); } },
+  spit: (z, from, pl) => { acid.launch(from, pl, z.T.ranged.dmg); const d = z.pos.distanceTo(player.pos); if (d < 35) { sfx.spit(0.3 * (1 - d / 35), z.pos); caption('spit', z); } },
+  explode: (z) => { explosion(z); caption('burst', z); },
+  roar: (z) => { const d = z.pos.distanceTo(player.pos); if (d < 45) { sfx.roar(0.45 * (1 - d / 45), z.pos, !!z.T.boss); shake = Math.max(shake, 0.25 * (1 - d / 45)); caption(z.T.boss ? 'boss' : 'brute', z); } },
   // the boss
-  phase: (z, ph) => { sfx.roar(0.6, z.pos); shake = Math.max(shake, 0.6); banner(ph === 2 ? 'It is throwing rocks!' : 'It is enraged!', ph === 2 ? 'And it calls more dead out of the ground' : 'Faster, and it charges', 2.4); },
-  windup: (z) => { const d = z.pos.distanceTo(player.pos); sfx.windup(Math.max(0.1, 0.5 * (1 - d / 40))); },
+  phase: (z, ph) => {
+    sfx.roar(0.6, z.pos); shake = Math.max(shake, 0.6);
+    if (z.T.howl) banner(ph === 2 ? 'It howls for the pack!' : 'It is frenzied!', ph === 2 ? 'Each howl calls runners and climbers' : 'Faster, and it leaps more often', 2.4);
+    else banner(ph === 2 ? 'It is throwing rocks!' : 'It is enraged!', ph === 2 ? 'And it calls more dead out of the ground' : 'Faster, and it charges', 2.4);
+  },
+  // the Howler: off the ground, down again (a shockwave where it lands), and its howl that calls the pack
+  leap: (z) => { sfx.roar(0.5, z.pos, false); caption('leap', z); },
+  land: (z) => {
+    const P = z.T.pounce, d = Math.hypot(z.pos.x - player.pos.x, z.pos.z - player.pos.z);
+    sfx.slam(Math.max(0.25, 1 - d / 50), z.pos); shake = Math.max(shake, 1.1 * Math.max(0, 1 - d / 18));
+    fx.shockwave(z.pos, P.radius + 1, 0xc8ff3a, 0.45);
+    for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2; fx.burst(new THREE.Vector3(z.pos.x + Math.sin(a) * 1.6, z.pos.y + 0.2, z.pos.z + Math.cos(a) * 1.6), 2, 0x8a7a5a, { speed: 6, life: 0.45, size: 0.18, up: 1.5, grav: 1 }); }
+    if (state === 'play' && d < P.radius) zombieAttack(z, P.dmg * (1 - 0.4 * d / P.radius)); // a roll at the right moment dodges it
+  },
+  howl: (z, n) => {
+    const d = z.pos.distanceTo(player.pos); sfx.roar(0.7, z.pos); shake = Math.max(shake, 0.5 * Math.max(0, 1 - d / 40)); caption('howl', z);
+    fx.shockwave(z.pos, 9, 0xc8ff3a, 0.8);
+    for (let k = 0; k < n; k++) {
+      const a = Math.random() * Math.PI * 2, r = 9 + Math.random() * 8, x = z.pos.x + Math.sin(a) * r, zz = z.pos.z + Math.cos(a) * r;
+      if (!ground.dry(x, zz) || houses.near(x, zz, 2)) continue;
+      const w = new Zombie(k % 2 ? 'climber' : 'runner', scene, { hpMul: run.W ? run.W.hpMul : 1 }); w.place(x, zz, ground); zombies.push(w);
+    }
+  },
+  windup: (z) => { const d = z.pos.distanceTo(player.pos); sfx.windup(Math.max(0.1, 0.5 * (1 - d / 40))); caption('windup', z); },
   slam: (z) => {
     const S = z.T.slam, d = Math.hypot(z.pos.x - player.pos.x, z.pos.z - player.pos.z);
-    sfx.slam(Math.max(0.2, 1 - d / 60), z.pos); shake = Math.max(shake, 1.4 * Math.max(0, 1 - d / 22));
+    sfx.slam(Math.max(0.2, 1 - d / 60), z.pos); caption('slam', z); shake = Math.max(shake, 1.4 * Math.max(0, 1 - d / 22));
     for (let k = 0; k < 24; k++) { const a = (k / 24) * Math.PI * 2; fx.burst(new THREE.Vector3(z.pos.x + Math.sin(a) * 2.2, z.pos.y + 0.2, z.pos.z + Math.cos(a) * 2.2), 2, 0x8a7a5a, { speed: 7, life: 0.5, size: 0.2, up: 0.5, dir: new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)) }); }
     if (state === 'play' && d < S.radius && player.onGround) zombieAttack(z, S.dmg * (1 - 0.5 * d / S.radius)); // jump to dodge it
   },
-  rock: (z, from, dmg) => { acid.launch(from, player, dmg, 'rock'); const d = z.pos.distanceTo(player.pos); sfx.rock(Math.max(0.15, 0.5 * (1 - d / 50)), z.pos); },
+  rock: (z, from, dmg) => { acid.launch(from, player, dmg, 'rock'); const d = z.pos.distanceTo(player.pos); sfx.rock(Math.max(0.15, 0.5 * (1 - d / 50)), z.pos); caption('rock', z); },
   summon: (z, n) => {
     for (let k = 0; k < n; k++) {
       const a = Math.random() * Math.PI * 2, r = 5 + Math.random() * 7, x = z.pos.x + Math.sin(a) * r, zz = z.pos.z + Math.cos(a) * r;
@@ -839,6 +877,8 @@ const zev = {
     sfx.roar(0.5, z.pos);
   },
 };
+// a subtitle for a sound, saying where it came from (Settings > Subtitles)
+function caption(key, z = null) { if (save.subs && state === 'play') caps.say(true, key, z ? viewAngle(player.pos.x, player.pos.z, player.yaw, z.pos.x, z.pos.z) : null); }
 function acidHit(dmg, burn) {
   if (state !== 'play') return;
   if (burn) { if (player.safe) return; player.damage(dmg * (run.rules.zombieDmg || 1)); run.lastHit = time; run.burnT -= 1 / 60; if (run.burnT <= 0) { run.burnT = 0.35; sfx.sizzle(); hud.hurt(); } if (player.hp <= 0) gameOver(); }
@@ -957,15 +997,15 @@ function objectiveDone() {
 // melee (V, or the Melee button): a knife slash that knocks zombies back and staggers them
 function doMelee() {
   if (state !== 'play' || meleeCool > 0 || player.hp <= 0 || player.rolling) return;
-  meleeCool = MELEE.cool;
+  const MW = run.melee || MELEE; meleeCool = MW.cool;
   if (player.view === 'first') vm.melee(); else player.melee();
-  sfx.noise(0.14, 1900, 0.9, 0.3, 'bandpass'); // the swish
+  sfx.noise(0.14, MW.id === 'bat' ? 900 : 1900, 0.9, 0.3, 'bandpass'); // the swish (lower for the bat)
   const adr = adrenalineOn() ? 1.35 : 1; let hit = 0;
-  for (const { z, dir } of meleeTargets(player.pos, player.yaw, zombies, houses)) {
+  for (const { z, dir } of meleeTargets(player.pos, player.yaw, zombies, houses, MW)) {
     hit++;
-    const dmg = MELEE.dmg * (run.rules.dmgMul || 1) * adr, p = z.center(new THREE.Vector3()), killed = z.damage(dmg, dir);
-    z.knock.addScaledVector(dir, MELEE.knock * z.T.knock);
-    if (!killed && !z.T.boss) { z.stagT = MELEE.stagger; z.stagS = Math.random() < 0.5 ? -1 : 1; }
+    const dmg = MW.dmg * (run.rules.dmgMul || 1) * adr, p = z.center(new THREE.Vector3()), killed = z.damage(dmg, dir);
+    z.knock.addScaledVector(dir, MW.knock * z.T.knock);
+    if (!killed && !z.T.boss) { z.stagT = MW.stagger; z.stagS = Math.random() < 0.5 ? -1 : 1; }
     fx.hit(p, dir, { kill: killed, kind: z.type }); damageNumber(p, Math.round(dmg), false, killed);
     if (killed) { const c = killReward(z, false, 'melee'); sfx.kill(false, p, z.type); hitmark('kill'); hud.kill(false, c, !!z.T.boss); }
     else { sfx.hit(false, p, z.T.boss ? 'boss' : z.type); hitmark(z.T.boss ? 'boss' : 'body'); }
@@ -998,6 +1038,7 @@ function barricadeHit(b, dmg) {
 }
 // a zombie against a barricade claws at it (a bloater lights its fuse)
 function zombieAtBarricade(z) {
+  if (z.T.climb) return; // climbers vault barricades instead of clawing them
   const zr = Math.min(0.5, 0.33 * z.size);
   for (const b of barricades.list) {
     if (barricades.gap(b, z.pos.x, z.pos.z, zr + 0.35) > 0) continue;
@@ -1214,6 +1255,9 @@ function update(dt) {
   if (touch && touch.enabled && state === 'play') touchInput(inp);
   lastInp = inp;
   if (state === 'play') { extras(dt); tipsFrame(dt); run.playT += dt; }
+  caps.update(dt);
+  if (state === 'play' && save.threatArrows && player.hp > 0) threats(player.pos.x, player.pos.z, player.yaw, zombies, _threats); else _threats.length = 0;
+  arrows.show(_threats);
   player.aiming = aiming && state === 'play'; // the avatar shoulders the gun (looks only)
   if (state === 'play') {
     if (DEMO) demoBot(inp);
@@ -1251,7 +1295,7 @@ function update(dt) {
       if (d < 15) nearZ++;
       // sounds placed where the zombie is: its voice (far ones dull and quiet), its feet, the snarl of an attack
       z.groanT -= dt;
-      if (z.groanT <= 0) { z.groanT = 4 + Math.random() * 6; if (d < 45 && groanCool <= 0) { sfx.zombie(z.type, z.pos); groanCool = 0.6; } }
+      if (z.groanT <= 0) { z.groanT = 4 + Math.random() * 6; if (d < 45 && groanCool <= 0) { sfx.zombie(z.type, z.pos); groanCool = 0.6; if (d < 20) caption(z.type, z); } }
       if (z.moveK > 0.25 && d < (z.T.boss ? 55 : 20) && stepCrossed(z.stepT ?? z.walkT, z.walkT)) sfx.zStep(z.type, z.pos);
       z.stepT = z.walkT;
       if (z.swing > 0.9 && !z.atkSnd) { z.atkSnd = true; if (d < 25) sfx.zAttack(z.type, z.pos); } else if (z.swing === 0) z.atkSnd = false;

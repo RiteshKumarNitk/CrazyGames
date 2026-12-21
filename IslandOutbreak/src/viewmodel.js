@@ -248,6 +248,25 @@ export class ViewModel {
   }
   // a melee slash (looks only; the game decides what it hits)
   melee() { this.meleeT = 1e-4; }
+  // the melee weapon in the hand: 'knife' (built in the constructor), 'machete' or 'bat'
+  setMelee(id) {
+    if (this.meleeId === id) return; this.meleeId = id;
+    if (!this.knifeParts) this.knifeParts = this.knife.children.slice();
+    for (const c of this.knife.children.slice()) { this.knife.remove(c); if (!this.knifeParts.includes(c)) c.geometry.dispose(); }
+    if (id !== 'machete' && id !== 'bat') { for (const c of this.knifeParts) this.knife.add(c); return; }
+    if (!this.bright) this.bright = new THREE.MeshStandardMaterial({ color: 0xc4c8cc, metalness: 0.35, roughness: 0.4 }); // reads as steel without an environment map
+    const steel = this.bright, grip = this.knifeParts[2].material, add = (g, m, x, y, z, rx = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.rotation.x = rx; this.knife.add(o); return o; };
+    add(new THREE.BoxGeometry(0.05, 0.055, 0.07), grip, 0, -0.005, 0.02); // the fist
+    if (id === 'machete') { // a long, wide blade with a dark spine
+      add(new THREE.BoxGeometry(0.006, 0.05, 0.34), steel, 0, 0.008, -0.2);
+      add(new THREE.BoxGeometry(0.008, 0.012, 0.34), grip, 0, 0.032, -0.2);
+      add(new THREE.BoxGeometry(0.022, 0.03, 0.11), grip, 0, 0, 0.02);
+    } else { // a wooden bat with nails through the end
+      if (!this.wood) this.wood = new THREE.MeshStandardMaterial({ color: 0x8a6238, roughness: 0.85 });
+      add(new THREE.CylinderGeometry(0.034, 0.018, 0.46, 8), this.wood, 0, 0, -0.2, Math.PI / 2);
+      for (let k = 0; k < 6; k++) { const a = k * 1.05; add(new THREE.BoxGeometry(0.006, 0.07, 0.006), steel, Math.cos(a) * 0.03, Math.sin(a) * 0.03, -0.34 - (k % 2) * 0.05).rotation.z = a - Math.PI / 2; } // nails sticking straight out
+    }
+  }
   fire(w, aiming) {
     if (!this.cur) return;
     const F = FEEL[this.cur.id], a = aiming ? 0.55 : 1;
@@ -315,8 +334,9 @@ export class ViewModel {
         const u = this.meleeT, s = Math.sin(u * Math.PI), e = ease(Math.min(1, u / 0.7));
         H.position.y -= 0.14 * s; H.position.x += 0.07 * s; H.rotation.x -= 0.4 * s;
         this.knife.visible = true;
-        this.knife.position.set(0.26 - 0.42 * e, -0.22 + 0.13 * Math.sin(e * Math.PI), -0.27 - 0.1 * e);
-        this.knife.rotation.set(-0.25 - 0.2 * s, 0.95 - 1.7 * e, 1.0 - 1.5 * e);
+        const long = this.meleeId === 'machete' || this.meleeId === 'bat' ? 1 : 0; // a longer weapon swings higher, tip raised, so it is seen
+        this.knife.position.set(0.26 - 0.42 * e, -0.22 + 0.13 * Math.sin(e * Math.PI) + 0.1 * long, -0.27 - 0.1 * e - 0.05 * long);
+        this.knife.rotation.set(-0.25 - 0.2 * s + 0.45 * long, 0.95 - 1.7 * e, 1.0 - 1.5 * e);
       }
     }
     // the support hand

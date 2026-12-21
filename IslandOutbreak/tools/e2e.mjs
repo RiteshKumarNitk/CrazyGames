@@ -1,6 +1,7 @@
 // Browser checks of the built game (npm run e2e): starts its own server for dist/, opens Chrome headless with a
 // software renderer, and plays through what the Node tests cannot see: a desktop wave, the phone controls, the
-// second chance, extraction, and an old save. Needs Google Chrome; set CHROME_PATH if it is somewhere else.
+// second chance, extraction, graphics and screen sizes, an old save, and the newer pieces (weekly row, the Howler,
+// danger arrows and subtitles). Needs Google Chrome; set CHROME_PATH if it is somewhere else.
 // Exit code 0 when everything passes. Frame times here come from a software renderer and mean nothing for phones.
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -24,7 +25,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // the server
 const server = spawn(process.execPath, [join(root, 'tools', 'serve.mjs'), String(PORT)], { stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((res, rej) => { server.stdout.on('data', (d) => { if (String(d).includes('http://')) res(); }); server.on('exit', () => rej(new Error('the server stopped'))); setTimeout(() => rej(new Error('the server did not start')), 10000); });
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--hide-scrollbars'] });
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--hide-scrollbars', ...(process.env.CI ? ['--no-sandbox'] : [])] }); // CI runners (Linux) block Chrome's sandbox
 
 // a fresh page in its own browser context (its own storage, so no save leaks from one scenario to the next):
 // viewport, optional save, ?debug (and ?touch); waits for the main page. page.close() closes the context too.
@@ -163,9 +164,33 @@ const scenarios = {
   },
   async oldSave() {
     const { page, errs } = await open({ save: { coins: 201, best: 0, sens: 1, vol: 1, primary: null } });
-    const r = await page.evaluate(() => { const S = window.__dbg.save; return { coins: S.coins, cls: S.cls, dif: S.difficulty, tips: S.tipsOn, metrics: !!S.metrics }; });
-    check(r.coins === 201 && r.cls === 'none' && r.dif === 'normal' && r.tips === true && r.metrics, 'old save: loads with its coins and the default new settings');
+    const r = await page.evaluate(() => { const S = window.__dbg.save; return { coins: S.coins, cls: S.cls, dif: S.difficulty, tips: S.tipsOn, metrics: !!S.metrics, extra: S.subs === false && S.threatArrows === true && S.mutOn === false && S.melee === 'knife' && S.gunMods.length === 0 && !!S.records }; });
+    check(r.coins === 201 && r.cls === 'none' && r.dif === 'normal' && r.tips === true && r.metrics && r.extra, 'old save: loads with its coins and the default new settings');
     check(!errs.length, `old save: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
+  // the newer pieces in a real page: the weekly row on a phone's main page, the Howler at wave 20, arrows and subtitles
+  async newFeatures() {
+    const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 12, coins: 0, subs: true, mutOn: true } });
+    const home = await page.evaluate(() => {
+      const r = (id) => document.getElementById(id).getBoundingClientRect(), m = r('mutSel'), p = r('btnPlay');
+      return { mut: m.height > 10 && m.bottom <= innerHeight, play: p.bottom <= innerHeight + 1 && p.height > 20, on: !!document.querySelector('#mutSel button.on[data-mut=on]') };
+    });
+    check(home.mut && home.play && home.on, 'new: the weekly mutator row fits a phone main page with Play still on screen');
+    await page.evaluate(() => document.getElementById('btnPlay').click()); await sleep(1200);
+    const r = await page.evaluate(() => {
+      const D = window.__dbg; D.calm(); D.player.maxHp = D.player.hp = 1e9; D.wave(20);
+      let boss = null; for (let i = 0; i < 30 * 30 && !boss; i++) { D.step(1); boss = D.zombies.find((z) => z.type === 'howler' && z.alive) || null; }
+      const bar = document.getElementById('bossName').textContent;
+      for (const z of D.zombies) z.alive = false;
+      const w = D.spawn('walker', -3); w.rise = 0; w.T = { ...w.T, speed: 0.0001, reach: 0, dmg: 0 }; w.groanT = 0; D.step(2);
+      const arrows = [...document.querySelectorAll('#threat i')].filter((i) => +i.style.opacity > 0).length;
+      return { mut: D.run.rules.mutator, boss: !!boss, bar, arrows, cap: [...document.querySelectorAll('#caps .cap.on')].map((c) => c.textContent).join() };
+    });
+    check(!!r.mut, `new: the weekly mutator is on in the run (${r.mut})`);
+    check(r.boss && r.bar === 'The Howler', 'new: wave 20 brings the Howler with its boss bar');
+    check(r.arrows === 1 && /behind you/.test(r.cap), `new: a zombie behind gets a danger arrow and a subtitle (${r.cap})`);
+    check(!errs.length, `new: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
 };

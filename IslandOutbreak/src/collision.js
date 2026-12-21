@@ -12,6 +12,9 @@ const CELL = 4;
 export const TREE_R = { kapok: 0.85, kapok2: 0.85, round: 0.32, round2: 0.32, palm: 0.3, palm2: 0.3, pine: 0.3, banana: 0.22, dead: 0.3, acacia: 0.27 };
 // the band a body fills (above its feet): parts entirely below or above it are never solid
 export const BAND = [0.35, 1.7];
+export const CLIMB_TOP = 1.6; // a climber vaults anything this low (barricades, sandbags, fences, cars)
+// how tall a shape stands (pieces remember their top; a barricade is 1.4 m; trees and unknown shapes count as tall)
+export const shapeTop = (S) => S.top ?? (S.tag === 'barricade' ? 1.4 : Infinity);
 
 export class Colliders {
   // B: { x0, x1, z0, z1 } the area that can hold shapes
@@ -33,14 +36,14 @@ export class Colliders {
   }
   addCircle(x, z, r, tag = '') {
     if (!(r > 0.05)) return -1;
-    const id = this.S.length; this.S.push({ k: 0, x, z, r, tag }); this.count.circle++;
+    const id = this.S.length; this.S.push({ k: 0, x, z, r, tag, top: undefined }); this.count.circle++;
     this._insert(id, x - r, z - r, x + r, z + r); return id;
   }
   // a box of half sizes hx (along its own x) and hz, turned rot about the vertical axis (three.js rotation.y)
   addBox(x, z, hx, hz, rot = 0, tag = '') {
     if (!(hx > 0.02 && hz > 0.02)) return -1;
     const c = Math.cos(rot), s = Math.sin(rot), id = this.S.length;
-    this.S.push({ k: 1, x, z, hx, hz, c, s, tag }); this.count.box++;
+    this.S.push({ k: 1, x, z, hx, hz, c, s, tag, top: undefined }); this.count.box++;
     const ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
     this._insert(id, x - ex, z - ez, x + ex, z + ez); return id;
   }
@@ -124,13 +127,15 @@ export class Colliders {
     o.x = nu * S.c + nv * S.s; o.z = -nu * S.s + nv * S.c; o.d = pen; return true;
   }
   // push the circle p.{x, z} of radius r out of every shape; true if it touched one
-  resolve(p, r) {
+  // low: shapes this low or lower are ignored (a climber goes over them)
+  resolve(p, r, low = 0) {
     if (!this.S.length) return false;
     let hit = false; const o = _o;
     for (let it = 0; it < 3; it++) {
       let moved = false;
       const ids = this.near(p.x, p.z, r + 0.1);
       for (let i = 0; i < ids.length; i++) {
+        if (low && shapeTop(this.S[ids[i]]) <= low) continue;
         if (!this._pen(this.S[ids[i]], p.x, p.z, r, o)) continue;
         p.x += o.x * (o.d + 1e-4); p.z += o.z * (o.d + 1e-4); moved = hit = true;
       }
@@ -139,11 +144,18 @@ export class Colliders {
     return hit;
   }
   // is there room for a circle of radius r at (x, z)?
-  blocked(x, z, r = 0.4) {
+  blocked(x, z, r = 0.4, low = 0) {
     if (!this.S.length) return false;
     const ids = this.near(x, z, r + 0.1), o = _o;
-    for (let i = 0; i < ids.length; i++) if (this._pen(this.S[ids[i]], x, z, r, o) && o.d > 1e-3) return true;
+    for (let i = 0; i < ids.length; i++) { const S = this.S[ids[i]]; if (low && shapeTop(S) <= low) continue; if (this._pen(S, x, z, r, o) && o.d > 1e-3) return true; }
     return false;
+  }
+  // the top of the tallest low shape (<= low) a circle at (x, z) stands in, or 0: how high a climber is lifted
+  lowUnder(x, z, r, low = CLIMB_TOP) {
+    if (!this.S.length) return 0;
+    const ids = this.near(x, z, r + 0.1), o = _o; let top = 0;
+    for (let i = 0; i < ids.length; i++) { const S = this.S[ids[i]], t = shapeTop(S); if (t <= low && t > top && this._pen(S, x, z, r * 0.6, o)) top = t; }
+    return top;
   }
   // does a circle of radius r sweeping from a to b touch a shape? (sampled every half metre)
   segBlocked(a, b, r = 0.3) {
@@ -183,7 +195,7 @@ export class Colliders {
       // round? a box has vertices in its corners; a cylinder or a rock has none
       let corner = 0;
       if (hx > 0.05 && hz > 0.05) for (let i = 0; i < P.count; i++) corner = Math.max(corner, Math.abs(P.getX(i) - cx) / hx + Math.abs(P.getZ(i) - cz) / hz);
-      boxes.push({ cx, cz, hx: Math.max(hx, 0.08), hz: Math.max(hz, 0.08), round: corner < 1.65 && hx / hz > 0.75 && hx / hz < 1.33 });
+      boxes.push({ cx, cz, hx: Math.max(hx, 0.08), hz: Math.max(hz, 0.08), round: corner < 1.65 && hx / hz > 0.75 && hx / hz < 1.33, top: y1 });
     }
     // drop parts that sit inside a bigger part's box (a door inside a wall, a lid on a crate)
     const keep = boxes.filter((b, i) => !boxes.some((o, j) => j !== i && (o.hx * o.hz > b.hx * b.hz || (o.hx * o.hz === b.hx * b.hz && j < i)) &&
@@ -191,7 +203,8 @@ export class Colliders {
     for (const b of keep) {
       // local (cx, cz) -> world: three.js rotation.y turns +x toward -z
       const wx = x + b.cx * c + b.cz * s, wz = z - b.cx * s + b.cz * c;
-      if (b.round) this.addCircle(wx, wz, Math.max(b.hx, b.hz) * 0.92, tag); else this.addBox(wx, wz, b.hx, b.hz, rot, tag);
+      const id = b.round ? this.addCircle(wx, wz, Math.max(b.hx, b.hz) * 0.92, tag) : this.addBox(wx, wz, b.hx, b.hz, rot, tag);
+      if (id >= 0 && this.S[id]) this.S[id].top = b.top; // how tall it stands (a climber vaults the low ones)
     }
     return keep.length;
   }

@@ -1,9 +1,10 @@
 // Game modes and their rules: Classic, Endless Nights (unlocked at wave 6) and the Daily Challenge
-// (two modifiers picked from the date, the same for everyone that day).
+// (two modifiers picked from the date, the same for everyone that day), plus the weekly mutator: one twist a week,
+// picked from the week's date, that a player can switch on for Classic or Endless Nights for more coins.
 // Rules are plain data the waves, the zombies and the player read.
 
 export function baseRules() {
-  return { mode: 'classic', night: 'cycle', coinMul: 1, zombieHp: 1, zombieSpeed: 1, countMul: 1, bias: {}, allTypes: false, playerHp: 1, dmgMul: 1, playerSpeed: 1, startGun: null, grenades: null, waveOffset: 0, mods: [] };
+  return { mode: 'classic', night: 'cycle', coinMul: 1, zombieHp: 1, zombieSpeed: 1, countMul: 1, bias: {}, allTypes: false, playerHp: 1, dmgMul: 1, playerSpeed: 1, startGun: null, grenades: null, waveOffset: 0, mods: [], headAdd: 0, lifesteal: 0, noMed: false, mutator: null };
 }
 
 export const NIGHTS_UNLOCK = 6; // best classic wave needed
@@ -36,11 +37,57 @@ export function dailyMods(key = todayKey()) {
 }
 export const DAILY_GOAL = 5, DAILY_REWARD = 200; // reach wave 5 for the day's coins
 
-export function rulesFor(mode, key = todayKey()) {
+// mut: the weekly mutator to add (a WEEKLY entry; never in the daily challenge)
+export function rulesFor(mode, key = todayKey(), mut = null) {
   const R = baseRules(); R.mode = mode;
   if (mode === 'nights') { R.night = 'always'; R.coinMul = 2; R.waveOffset = 2; }
   if (mode === 'daily') for (const m of dailyMods(key)) { m.apply(R); R.mods.push(m.id); }
+  if (mut && mode !== 'daily') { mut.apply(R); R.coinMul *= mut.coins; R.mods.push(mut.id); R.mutator = mut.id; }
   return R;
+}
+
+// ---- the weekly mutator
+export const WEEKLY = [
+  { id: 'blackout', name: 'Blackout', desc: 'Every wave is a night', coins: 1.3, apply: (R) => { R.night = 'always'; } },
+  { id: 'vertigo', name: 'Vertigo', desc: 'Climbers come three times as often', coins: 1.2, apply: (R) => { R.bias.climber = 3; } },
+  { id: 'headhunter', name: 'Headhunter', desc: 'Headshots hit far harder, body shots 20% softer', coins: 1.25, apply: (R) => { R.headAdd += 1; R.dmgMul *= 0.8; } },
+  { id: 'bloodthirst', name: 'Bloodthirst', desc: 'Every kill heals 2 health, but no medkits drop', coins: 1.2, apply: (R) => { R.lifesteal += 2; R.noMed = true; } },
+  { id: 'quick', name: 'Quick Feet', desc: 'You and the dead move 15% faster', coins: 1.15, apply: (R) => { R.zombieSpeed *= 1.15; R.playerSpeed *= 1.15; } },
+  { id: 'iron', name: 'Iron Skulls', desc: 'Zombies have 40% more health', coins: 1.4, apply: (R) => { R.zombieHp *= 1.4; } },
+];
+export const WEEKLY_UNLOCK = 5, WEEKLY_GOAL = 10, WEEKLY_REWARD = 400; // best wave to switch it on; the week's goal and its coins
+// the ISO week of a date: '2026-W51' (weeks start on Monday, the same for everyone)
+export function weekKey(d = new Date()) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())), day = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - day);
+  const w = Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+  return `${t.getUTCFullYear()}-W${String(w).padStart(2, '0')}`;
+}
+// the mutators come round in a shuffled order, each once per round of six weeks; a new round never starts with the one
+// the last round ended on, so no mutator runs two weeks in a row
+const order = (c) => {
+  const r = seeded(`mutator-${c}`), p = WEEKLY.map((_, i) => i);
+  for (let i = p.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+  return p;
+};
+export function weeklyMutator(d = new Date()) {
+  const mon = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)); // this week's Monday
+  const n = Math.max(0, Math.round((mon - Date.UTC(2024, 0, 1)) / (7 * 864e5))), L = WEEKLY.length, c = Math.floor(n / L), p = order(c);
+  if (c > 0 && p[0] === order(c - 1)[L - 1]) [p[0], p[1]] = [p[1], p[0]];
+  return WEEKLY[p[n % L]];
+}
+export function initWeekly(save, key = weekKey()) {
+  const W = save.weekly && typeof save.weekly === 'object' ? save.weekly : {};
+  save.weekly = W.week === key ? { best: 0, claimed: false, ...W } : { week: key, best: 0, claimed: false };
+  save.mutOn = save.mutOn === true;
+  return save.weekly;
+}
+// a run with the mutator on ended at wave; returns the coins for reaching the week's goal (once a week)
+export function finishWeekly(save, wave, key = weekKey()) {
+  const W = initWeekly(save, key);
+  W.best = Math.max(W.best, wave);
+  if (!W.claimed && wave >= WEEKLY_GOAL) { W.claimed = true; save.coins += WEEKLY_REWARD; return WEEKLY_REWARD; }
+  return 0;
 }
 export const nightAt = (R, n) => R.night === 'always' || (n > 0 && n % 3 === 0);
 

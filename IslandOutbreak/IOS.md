@@ -36,10 +36,9 @@ offline, shows no ads and keeps its save in the web view's local storage.
 Android: after this work, run `npx cap sync android` too. The Android copy of the web build in `android/app/src/main/assets/public` is older than the current game. Android uses the same art: an adaptive icon (`ic_launcher_foreground`, the picture inside the safe zone, on `#15181A`) plus legacy square and round icons, from `tools/app-art.html` ('adaptive' and 'round'). Android's splash screens are still Capacitor's placeholders.
 
 ## How the game behaves in the app
-
 - **Sound** starts on the first tap (Play); iOS needs a tap before Web Audio plays. After a phone call or a trip to the background, the next tap brings the sound back (`'suspended'` and `'interrupted'` are both handled).
 - **Background and foreground**: leaving the app pauses the run, suspends the sound and saves; coming back leaves the pause menu up.
-- **Saves**: local storage in the app's web view (`islandOutbreak.save`, the same format as the web). iOS may clear web storage when the device is very short of space. If that matters, a later step is moving saves to `@capacitor/preferences`; that is not done here.
+- **Saves**: written to the Capacitor Preferences plugin (UserDefaults) as well as the web view's local storage (`islandOutbreak.save`, the same format as the web), so iOS clearing web storage when short of space loses nothing. An older build's local-storage save is copied over on the first start. The plugin (`@capacitor/preferences`) was added to the iOS project by `npx cap sync` (Package.swift); not yet run on an iPhone.
 - **Offline**: everything is in the app; no network requests at all.
 - **Second chance**: on the web (CrazyGames) a death can be undone once per run with a rewarded ad or coins. In the app there is no ad SDK, so the card offers coins and Give up only. If ads are ever added to the apps, App Store and Play rules for ads and the export-compliance answer above must be checked again.
 - **Vibration**: through the native Haptics plugin (light, medium or heavy impacts). If the plugin is missing it falls back to `navigator.vibrate`, which iOS Safari and WKWebView do not support, so on iOS the plugin is required.

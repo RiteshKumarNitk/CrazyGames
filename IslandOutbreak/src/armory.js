@@ -22,10 +22,10 @@ export const STAT_UPGRADE = { dmg: 'dmg', mag: 'mag', reload: 'reload' };
 
 // stats with the shop's mods ({ dmgMul, magAdd, reloadMul }); k is 0..1 for the bar
 export function gunStats(id, M = {}) {
-  const B = GUNS[id];
-  const per = B.dmg * (M.dmgMul || 1), dmg = per * B.pellets, rps = 1 / B.rate;
-  const acc = Math.max(0, Math.min(1, 1 - B.spread / 0.04));
-  const reload = B.reload * (M.reloadMul || 1), mag = B.mag + Math.round((M.magAdd || 0) * B.magScale);
+  const B = GUNS[id], P = (M.per && M.per[id]) || {}; // P: the gun's own mods
+  const per = B.dmg * (M.dmgMul || 1) * (P.dmgMul || 1), dmg = per * B.pellets, rps = 1 / (B.rate * (P.rateMul || 1));
+  const acc = Math.max(0, Math.min(1, 1 - (B.spread * (P.spreadMul || 1)) / 0.04));
+  const reload = B.reload * (M.reloadMul || 1) * (P.reloadMul || 1), mag = B.mag + Math.round((M.magAdd || 0) * B.magScale) + (P.magAdd || 0);
   const clamp = (x) => Math.max(0.04, Math.min(1, x));
   return [
     { id: 'dmg', name: 'Damage', k: clamp(dmg / 160), text: B.pellets > 1 ? `${Math.round(per)} x${B.pellets}` : `${Math.round(dmg)}` },

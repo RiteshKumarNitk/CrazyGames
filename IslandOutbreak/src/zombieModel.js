@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const SKIN = [0x8c9a7c, 0x9c9a88, 0x7c8a6c, 0xa39b8a, 0x8a8f86];
-const KIND_SKIN = { brute: [0x7a8070, 0x6e7466], spitter: [0x8fa07e, 0x86997a], bloater: [0xaaa676, 0x9ea070], boss: [0x6c6470, 0x625a68] };
+const KIND_SKIN = { howler: [0x5a666a, 0x525e64], climber: [0xa8aca4, 0x9aa09a], brute: [0x7a8070, 0x6e7466], spitter: [0x8fa07e, 0x86997a], bloater: [0xaaa676, 0x9ea070], boss: [0x6c6470, 0x625a68] };
 const SHIRT = [0x8a7660, 0x6e7c8a, 0x8e4c40, 0xa8a088, 0x5e6e52, 0x6a6078];
 const HOODIE = [0x8a2a24, 0x9a3424, 0x2e3440, 0x3a3a3c]; // runners: mostly red, so a sprinting one is easy to pick out
 const PANTS = [0x56606e, 0x6a5a46, 0x707066, 0x4c5a6a];
@@ -31,14 +31,15 @@ const FLASH = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: t
 const FLASH_HEAD = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x9a9280 });
 const EYE = [new THREE.MeshBasicMaterial({ color: 0xe6ee8a }), new THREE.MeshBasicMaterial({ color: 0xf2f4e4 }), new THREE.MeshBasicMaterial({ color: 0xff7a4a })];
 // per-type glow (eyes, sores, sacs, cracks): runners red, spitters acid green, bloaters sickly yellow
-const KIND_EYE = { runner: new THREE.MeshBasicMaterial({ color: 0xff3a2a }), spitter: new THREE.MeshBasicMaterial({ color: 0x9cff3a }), bloater: new THREE.MeshBasicMaterial({ color: 0xffe04a }), brute: new THREE.MeshBasicMaterial({ color: 0xff8a2a }), boss: new THREE.MeshBasicMaterial({ color: 0xd84aff }) };
+const KIND_EYE = { howler: new THREE.MeshBasicMaterial({ color: 0xc8ff3a }), climber: new THREE.MeshBasicMaterial({ color: 0x4ae0ff }), runner: new THREE.MeshBasicMaterial({ color: 0xff3a2a }), spitter: new THREE.MeshBasicMaterial({ color: 0x9cff3a }), bloater: new THREE.MeshBasicMaterial({ color: 0xffe04a }), brute: new THREE.MeshBasicMaterial({ color: 0xff8a2a }), boss: new THREE.MeshBasicMaterial({ color: 0xd84aff }) };
 export const ZMAT = {
   skin: MAT, flash: FLASH, flashHead: FLASH_HEAD, glow: KIND_EYE,
   fuse: new THREE.MeshBasicMaterial({ color: 0xfffbe0 }), // a bloater about to burst blinks with this
   spitHot: new THREE.MeshBasicMaterial({ color: 0xe4ff9a }), // a spitter's sacs just before it spits
 };
 export const BOSS_GLOW = [0xd84aff, 0xff4ac8, 0xff4a1a]; // the boss's glow by phase
-export const KINDS = ['walker', 'runner', 'brute', 'spitter', 'bloater', 'boss'];
+export const HOWL_GLOW = [0xc8ff3a, 0xfff03a, 0xff6a1a]; // the Howler's: acid green, then yellow, then burning orange
+export const KINDS = ['walker', 'runner', 'brute', 'spitter', 'bloater', 'boss', 'climber', 'howler']; // new kinds go last (a look's seed uses its index)
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const n3 = (x, y, z, s) => Math.sin(x * 9.1 + s) * Math.sin(y * 7.3 + s * 1.7) * Math.sin(z * 8.3 + s * 0.6) + 0.5 * Math.sin(x * 23 + y * 19 + z * 17 + s);
@@ -75,7 +76,7 @@ const limb = (rTop, rBot, len, segs = 6) => { const g = new THREE.CylinderGeomet
 function painters(r, v, kind) {
   const pal = KIND_SKIN[kind] || SKIN;
   const skin = new THREE.Color(pal[v % pal.length]).offsetHSL(0, 0, (r() - 0.5) * 0.06), seed = r() * 100;
-  const gore = { walker: 0.36, runner: 0.3, brute: 0.26, spitter: 0.18, bloater: 0.2, boss: 0.12 }[kind] ?? 0.3;
+  const gore = { howler: 0.16, climber: 0.24, walker: 0.36, runner: 0.3, brute: 0.26, spitter: 0.18, bloater: 0.2, boss: 0.12 }[kind] ?? 0.3;
   const skinFn = (wounds) => (c, x, y, z) => {
     const n = n3(x, y, z, seed);
     c.copy(skin);
@@ -99,11 +100,11 @@ function painters(r, v, kind) {
 function buildVariant(v, kind = 'walker') {
   const r = rng(1000 + v * 7919 + KINDS.indexOf(kind) * 104729);
   const P = painters(r, v, kind);
-  const boss = kind === 'boss', brute = kind === 'brute', heavy = brute || boss, bloat = kind === 'bloater', spit = kind === 'spitter', run = kind === 'runner';
+  const boss = kind === 'boss', brute = kind === 'brute', heavy = brute || boss, bloat = kind === 'bloater', spit = kind === 'spitter', run = kind === 'runner', climb = kind === 'climber', howl = kind === 'howler', lean = run || climb || howl;
   let shirt = run ? HOODIE[Math.floor(r() * HOODIE.length)] : spit ? 0x9aaea6 : brute ? [0x4a4232, 0x3e4434, 0x4e3a2c][v % 3] : SHIRT[Math.floor(r() * SHIRT.length)];
-  let pants = run ? [0x2a2c30, 0x34363e][v % 2] : spit ? 0x8a9e98 : PANTS[Math.floor(r() * PANTS.length)];
+  let pants = howl ? 0x24201c : climb ? [0x2e2a26, 0x3a332b][v % 2] : run ? [0x2a2c30, 0x34363e][v % 2] : spit ? 0x8a9e98 : PANTS[Math.floor(r() * PANTS.length)];
   if (kind === 'walker' && v >= 8) { const army = v >= 10; shirt = army ? [0x4e5634, 0x5a5a3e][v % 2] : [0xc8b43a, 0xd0c8b8][v % 2]; pants = army ? 0x434d2f : shirt; } // the clean-up crews and the soldiers sent in
-  const ribs = v % 2 === 0 && kind === 'walker', bareArm = v % 3 === 0 ? 'L' : v % 3 === 1 ? 'R' : '', tornLeg = r() < 0.6 ? (r() < 0.5 ? 'L' : 'R') : '', bareFoot = r() < 0.5 ? 'L' : 'R';
+  const ribs = climb || howl || (v % 2 === 0 && kind === 'walker'), bareArm = v % 3 === 0 ? 'L' : v % 3 === 1 ? 'R' : '', tornLeg = r() < 0.6 ? (r() < 0.5 ? 'L' : 'R') : '', bareFoot = r() < 0.5 ? 'L' : 'R';
   const J = { jitter: 0.012, rand: r };
   const skin = (g, wounds = true) => shape(g, { ...J, color: P.skinFn(wounds) });
   const cloth = (g, hex) => shape(g, { ...J, color: P.clothFn(hex) });
@@ -112,12 +113,12 @@ function buildVariant(v, kind = 'walker') {
 
   // torso: pelvis, ribcage, shoulders, neck. Brutes and bosses are bare-chested under their vest or plates,
   // bloaters burst out of their shirts
-  const top = heavy || bloat ? null : shirt;
+  const top = heavy || bloat || climb || howl ? null : shirt; // climbers: bare, pale and bony
   const wear = (g) => (top ? cloth(g, top) : skin(g));
-  const chestR = heavy ? 0.29 : run ? 0.165 : bloat ? 0.24 : 0.2, shoulderW = heavy ? 0.68 : run ? 0.4 : bloat ? 0.5 : 0.46;
+  const chestR = heavy ? 0.29 : lean ? 0.165 : bloat ? 0.24 : 0.2, shoulderW = heavy ? 0.68 : lean ? 0.4 : bloat ? 0.5 : 0.46;
   const body = [
     cloth(place(new THREE.CylinderGeometry(heavy ? 0.19 : 0.15, heavy ? 0.2 : 0.16, 0.2, 7, 1), 0, 1.0, 0), pants),
-    wear(place(new THREE.CylinderGeometry(chestR, heavy ? 0.2 : 0.15, 0.44, 7, 2).scale(1, 1, heavy ? 0.8 : run ? 0.62 : 0.66), 0, 1.22, 0)),
+    wear(place(new THREE.CylinderGeometry(chestR, heavy ? 0.2 : 0.15, 0.44, 7, 2).scale(1, 1, heavy ? 0.8 : lean ? 0.62 : 0.66), 0, 1.22, 0)),
     wear(place(new THREE.BoxGeometry(shoulderW, heavy ? 0.16 : 0.1, heavy ? 0.28 : 0.19), 0, heavy ? 1.4 : 1.42, -0.01)),
     skin(place(new THREE.CylinderGeometry(heavy ? 0.1 : 0.045, heavy ? 0.12 : 0.055, 0.14, 6), 0, 1.5, 0.01)),
   ];
@@ -151,6 +152,13 @@ function buildVariant(v, kind = 'walker') {
     glow.push(lit(place(new THREE.IcosahedronGeometry(0.075, 0), 0, 1.16, 0.2)));
     for (let k = 0; k < 6; k++) glow.push(lit(place(new THREE.IcosahedronGeometry(0.02 + r() * 0.02, 0), (r() - 0.5) * 0.4, 1.02 + r() * 0.12, 0.19)));
     for (let k = 0; k < 5; k++) body.push(skin(place(new THREE.IcosahedronGeometry(0.06 + r() * 0.05, 0), (r() - 0.5) * 0.45, 1.05 + r() * 0.35, -0.12 + (r() - 0.5) * 0.3)));
+  }
+  if (howl) { // the Howler: a row of bone spines down its back, a split, glowing throat and cracks across the chest
+    for (let k = 0; k < 6; k++) body.push(bone(place(new THREE.ConeGeometry(0.03 + (k < 3 ? 0.012 : 0), 0.2 - k * 0.018, 4), 0, 1.48 - k * 0.085, -0.11, -1.1 - k * 0.05, 0, 0)));
+    for (const x of [-1, 1]) for (let k = 0; k < 2; k++) body.push(bone(place(new THREE.ConeGeometry(0.022, 0.13, 4), x * 0.17, 1.47, -0.03 - k * 0.05, -0.4, 0, -x * (0.7 + k * 0.3))));
+    for (let k = 0; k < 3; k++) glow.push(lit(place(new THREE.BoxGeometry(0.012, 0.1 + k * 0.02, 0.012), (k - 1) * 0.02, 1.5, 0.05)));
+    for (let k = 0; k < 4; k++) glow.push(lit(place(new THREE.BoxGeometry(0.1 + r() * 0.06, 0.01, 0.01), (r() - 0.5) * 0.12, 1.05 + k * 0.05, 0.105, 0, 0, (r() - 0.5) * 0.7)));
+    body.push(skin(place(new THREE.IcosahedronGeometry(0.075, 1).scale(1.4, 1, 1.1), 0, 1.49, 0.02))); // a swollen, corded neck
   }
   if (bloat) { // a swollen belly and chest, the last strips of shirt, pustules and glowing veins
     body.push(skin(place(new THREE.IcosahedronGeometry(0.34, 1).scale(1.05, 1, 1), 0, 1.12, 0.08)));
@@ -203,10 +211,12 @@ function buildVariant(v, kind = 'walker') {
     head.push(skin(place(new THREE.IcosahedronGeometry(0.08, 0).scale(1, 0.8, 1), -s * 0.08, 0.27, -0.04)));
     headGlow.push(lit(place(new THREE.IcosahedronGeometry(0.04, 0), -s * 0.1, 0.28, -0.02)));
   }
+  if (howl) for (const x of [-1, 1]) for (let k = 0; k < 3; k++) head.push(bone(place(new THREE.ConeGeometry(0.02, 0.16 - k * 0.03, 4), x * (0.06 + k * 0.025), 0.26 - k * 0.04, -0.06 - k * 0.03, -1.2, 0, -x * 0.25))); // swept-back horns
   if (boss) for (let k = 0; k < 3; k++) head.push(bone(place(new THREE.ConeGeometry(0.03, 0.18, 4), (k - 1) * 0.07, 0.3, -0.05, -0.5 - Math.abs(k - 1) * 0.3, 0, (k - 1) * 0.5)));
   // jaw hangs open from its own pivot
   const jaw = [skin(place(new THREE.BoxGeometry(spit ? 0.15 : heavy ? 0.16 : 0.13, 0.045, spit ? 0.13 : 0.11), 0, -0.03, 0.05))];
   if (spit) { jaw.push(flat(place(new THREE.BoxGeometry(0.1, 0.012, 0.08), 0, -0.005, 0.06), 0x6aa82a)); for (let k = 0; k < 3; k++) jaw.push(flat(place(new THREE.BoxGeometry(0.01, 0.05 + r() * 0.06, 0.01), (k - 1) * 0.04, -0.08, 0.09), 0x8ad03a)); } // acid on the tongue, dripping
+  if (howl) for (const x of [-0.05, -0.02, 0.02, 0.05]) jaw.push(bone(place(new THREE.ConeGeometry(0.012, 0.08, 4), x, 0.02, 0.1))); // long fangs
   if (boss) for (const x of [-0.06, 0.06]) jaw.push(bone(place(new THREE.ConeGeometry(0.014, 0.07, 4), x, 0.02, 0.1)));
   for (let k = 0; k < 5; k++) if (r() > 0.35) jaw.push(flat(place(new THREE.BoxGeometry(0.017, 0.025, 0.014), -0.036 + k * 0.018, -0.002, 0.1), BONE));
   const eyes = [], eyeSize = (boss ? 0.026 : 0.02) + r() * 0.006;
@@ -217,7 +227,7 @@ function buildVariant(v, kind = 'walker') {
   const sleeveless = heavy || bloat || spit;
   const arm = (bare, big = false) => {
     bare = bare || sleeveless || !top;
-    const k = (heavy ? 1.7 : run ? 0.88 : 1) * (big ? 1.45 : 1);
+    const k = (heavy ? 1.7 : lean ? 0.88 : 1) * (big ? 1.45 : 1);
     const up = [bare ? skin(limb(0.05 * k, 0.042 * k, 0.3)) : cloth(limb(0.062 * k, 0.052 * k, 0.3), shirt)], low = [];
     if (heavy) {
       up.push(skin(place(new THREE.IcosahedronGeometry(0.05 * k, 0).scale(1, 1.4, 1), 0, -0.13, 0.03))); // biceps
@@ -230,6 +240,8 @@ function buildVariant(v, kind = 'walker') {
       if (!bare) for (let i = 0; i < 3; i++) up.push(cloth(place(new THREE.ConeGeometry(0.025, 0.06, 3), (r() - 0.5) * 0.08, -0.31, (r() - 0.5) * 0.08, Math.PI), shirt));
       low.push(skin(place(limb(0.042, 0.032, 0.28), 0, -0.3, 0)));
       low.push(skin(place(new THREE.BoxGeometry(0.07, 0.08, 0.03), 0, -0.62, 0)));
+      if (howl) for (let f = 0; f < 4; f++) low.push(bone(place(new THREE.ConeGeometry(0.016, 0.22, 4), -0.03 + f * 0.02, -0.78, 0.03, Math.PI + 0.4))); // hooked claws
+      if (climb) for (let f = 0; f < 3; f++) low.push(bone(place(new THREE.ConeGeometry(0.012, 0.13, 4), -0.022 + f * 0.022, -0.74, 0.03, Math.PI + 0.35))); // long bone claws for gripping
       for (let f = 0; f < 3; f++) {
         low.push(skin(place(new THREE.BoxGeometry(0.014, 0.07, 0.014), -0.022 + f * 0.022, -0.69, 0.012, 0.35, 0, 0), false));
         low.push(flat(place(new THREE.BoxGeometry(0.014, 0.018, 0.014), -0.022 + f * 0.022, -0.728, 0.03, 0.6, 0, 0), NAIL));
@@ -240,7 +252,7 @@ function buildVariant(v, kind = 'walker') {
   };
   // legs (pivot at the hip, the knee 0.44 below): thigh, shin (torn trousers show a bony shin), shoe or bare foot
   const leg = (torn, bare, side) => {
-    const k = heavy ? 1.45 : run ? 0.9 : 1;
+    const k = heavy ? 1.45 : lean ? 0.9 : 1;
     const up = [cloth(limb(0.092 * k, 0.072 * k, 0.44), pants)], low = [];
     if (torn && !heavy) {
       low.push(skin(place(limb(0.055, 0.04, 0.42), 0, -0.44, 0)));
@@ -263,7 +275,7 @@ function buildVariant(v, kind = 'walker') {
     armL: arm(bareArm === 'L'), armR: arm(bareArm === 'R', boss),
     legL: leg(tornLeg === 'L', bareFoot === 'L', 1), legR: leg(tornLeg === 'R', bareFoot === 'R', -1),
     eye: KIND_EYE[kind] || EYE[v % 5 === 4 ? 2 : v % 2], tilt: (r() - 0.5) * 0.7, limp: r() < 0.5 ? 'L' : 'R', reach: r() < 0.5 ? 'L' : 'R',
-    wide: heavy ? 0.33 : bloat ? 0.27 : run ? 0.22 : 0.25, hipW: heavy ? 0.13 : bloat ? 0.12 : 0.1,
+    wide: heavy ? 0.33 : bloat ? 0.27 : lean ? 0.22 : 0.25, hipW: heavy ? 0.13 : bloat ? 0.12 : 0.1,
   };
 }
 

@@ -18,10 +18,11 @@ export class Weapon {
   // mods from the shop and the run's cards: { dmgMul, magAdd, reloadMul, rateMul, headAdd, pierce }
   // keep: keep the rounds loaded and carried (a loadout change mid-run is not a free refill)
   set(id, mods = null, keep = false) {
-    const B = GUNS[id], M = mods || {};
+    const B = GUNS[id], M = mods || {}, P = (M.per && M.per[id]) || {}; // P: this gun's own mods from the Armory
     const had = keep && this.G ? { ammo: this.ammo, reserve: this.reserve } : null;
     this.id = id;
-    this.G = { ...B, dmg: B.dmg * (M.dmgMul || 1), mag: B.mag + Math.round((M.magAdd || 0) * B.magScale), reload: B.reload * (M.reloadMul || 1), rate: B.rate * (M.rateMul || 1), head: B.head + (M.headAdd || 0), pierce: (B.pierce || 0) + (M.pierce || 0) };
+    this.G = { ...B, dmg: B.dmg * (M.dmgMul || 1) * (P.dmgMul || 1), mag: B.mag + Math.round((M.magAdd || 0) * B.magScale) + (P.magAdd || 0), reload: B.reload * (M.reloadMul || 1) * (P.reloadMul || 1),
+      rate: B.rate * (M.rateMul || 1) * (P.rateMul || 1), spread: B.spread * (P.spreadMul || 1), head: B.head + (M.headAdd || 0), pierce: (B.pierce || 0) + (M.pierce || 0) };
     this.ammo = had ? Math.min(had.ammo, this.G.mag) : this.G.mag;
     this.reserve = had ? had.reserve : this.G.reserve;
     this.cool = 0; this.reloadT = 0;

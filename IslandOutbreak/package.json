@@ -8,13 +8,15 @@
     "serve": "node tools/serve.mjs",
     "start": "node tools/build.mjs && node tools/serve.mjs",
     "test": "node tools/sim-test.mjs",
-    "e2e": "node tools/build.mjs && node tools/e2e.mjs"
+    "e2e": "node tools/build.mjs && node tools/e2e.mjs",
+    "crazygames": "node tools/build.mjs && node tools/crazygames-zip.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.7.1",
     "@capacitor/core": "^8.7.1",
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/ios": "^8.7.1",
+    "@capacitor/preferences": "^8.0.1",
     "esbuild": "^0.28.2",
     "three": "^0.187.0"
   },

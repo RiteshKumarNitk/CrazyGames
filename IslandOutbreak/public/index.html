@@ -308,6 +308,10 @@ body.touch .touchNote{display:block}
 .up b{font-family:var(--display);font-stretch:condensed;font-size:1.05em}
 .up span{color:var(--dim);font-size:.82em}
 .up .btn{margin-top:auto;width:100%}
+.recs{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5em,1fr));gap:1px;margin:.5em 0 1.1em}
+.recs div{display:flex;flex-direction:column;gap:.2em;padding:.65em .8em;background:#15181ae6}
+.recs small{color:var(--dim);font-size:.8em}
+.recs b{font-family:var(--display);font-stretch:condensed;font-size:1.45em;color:var(--bone)}
 .secT{font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:1.05em;color:var(--dim);letter-spacing:.03em;margin:0}
 
 /* ---------------------------------------------------------------- pause / dead / cards */
@@ -417,6 +421,18 @@ body.scoped #cross{opacity:0}
 #hitDir i{position:absolute;left:-18vh;top:-18vh;width:36vh;height:36vh;border-radius:50%;opacity:0;
   background:conic-gradient(from -24deg,#e0202ae6 0 48deg,#0000 48deg);
   -webkit-mask:radial-gradient(closest-side,#0000 84%,#000 86%,#000 95%,#0000 97%);mask:radial-gradient(closest-side,#0000 84%,#000 86%,#000 95%,#0000 97%)}
+/* danger arrows: a chevron at the edge of a ring round the crosshair for each zombie close by but out of view */
+#threat{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
+#threat i{position:absolute;left:0;top:0;width:0;height:0;opacity:0;transition:opacity .15s}
+#threat i::before{content:'';position:absolute;left:-1.7vh;top:-22vh;width:3.4vh;height:3.4vh;border-top:.8vh solid #ff8a3c;border-left:.8vh solid #ff8a3c;transform:rotate(45deg);filter:drop-shadow(0 0 .3vh #000) drop-shadow(0 0 .6vh #0008)}
+#threat i.close::before{border-color:#ff3030;animation:thrPulse .45s ease-in-out infinite alternate}
+@keyframes thrPulse{to{top:-23.5vh}}
+@media (prefers-reduced-motion:reduce){#threat i.close::before{animation:none}}
+/* subtitles: what a sound is and where it came from, above the toasts */
+#caps{position:fixed;left:50%;bottom:8vh;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:.3em;pointer-events:none;z-index:29}
+#caps .cap{display:none;padding:.22em .7em;background:#000000b8;color:#fff;font-weight:600;font-size:clamp(14px,2.3vh,20px);white-space:nowrap}
+#caps .cap.on{display:block}
+body.touch #caps{bottom:auto;top:13vh} /* the thumbs own the bottom of a phone screen */
 /* kill confirmation under the crosshair: the coins it paid, "Headshot" in orange, a streak counter */
 #killPop{position:absolute;left:50%;top:calc(50% + 38px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;white-space:nowrap}
 #killPop div{display:flex;align-items:center;gap:.35em;font-size:clamp(14px,2.3vh,20px);letter-spacing:.03em;text-shadow:0 1px 2px #000,0 0 8px #000a;opacity:0}
@@ -642,7 +658,7 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
   <div id="lowhp"></div>
   <div id="hurt"></div>
   <div id="dmgLayer"></div>
-  <div id="scope"></div><div id="cross"><i class="t"></i><i class="r"></i><i class="b"></i><i class="l"></i></div><div id="hitmark"></div><div id="hitDir"><i></i><i></i><i></i><i></i></div><div id="killPop"></div>
+  <div id="scope"></div><div id="cross"><i class="t"></i><i class="r"></i><i class="b"></i><i class="l"></i></div><div id="hitmark"></div><div id="hitDir"><i></i><i></i><i></i><i></i></div><div id="threat"><i></i><i></i><i></i></div><div id="caps" aria-live="polite"></div><div id="killPop"></div>
   <div id="topL" class="shadowT">
     <div class="wavePlate" id="wavePlate"><small>Wave</small><b id="waveN">-</b></div>
     <div class="waveInfo">
@@ -698,7 +714,7 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
         <button data-mode="nights" id="modeNights">Endless Nights</button>
         <button data-mode="daily">Daily</button>
       </div>
-      <div class="runSel" id="runSel"><div class="rsRow" id="clsSel"></div><div class="rsRow" id="difSel"></div><p class="rsNote" id="rsNote"></p></div>
+      <div class="runSel" id="runSel"><div class="rsRow" id="clsSel"></div><div class="rsRow" id="difSel"></div><div class="rsRow" id="mutSel"></div><p class="rsNote" id="rsNote"></p></div>
       <button class="play" id="btnPlay"><span id="playIco"></span><span class="pl">PLAY</span><small id="playSub"></small><kbd>Enter</kbd></button>
       <button class="cont hidden" id="btnContinue"><span id="contIco"></span><span><b>Continue survival</b><small id="contSub"></small></span></button>
       <div class="tiles" id="tiles"></div>

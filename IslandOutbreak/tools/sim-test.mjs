@@ -8,19 +8,22 @@ import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
 import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS } from '../src/zombies.js';
 import { buildZombieRig, KINDS, VARIANTS } from '../src/zombieModel.js';
-import { waveSpec, isNight, isBoss, INTRO } from '../src/waves.js';
+import { waveSpec, isNight, isBoss, INTRO, bossFor } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
 import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
 import { Pickups, Grenades, FUSE } from '../src/pickups.js';
 import { buildGun } from '../src/characters.js';
 import { buildGunModel, GUN_IDS } from '../src/gunModels.js';
 import { GunAnimator, ViewModel } from '../src/viewmodel.js';
+import { WEEKLY, weekKey, weeklyMutator, initWeekly, finishWeekly, WEEKLY_GOAL, WEEKLY_REWARD } from '../src/modes.js';
 import { rulesFor, dailyMods, nightAt, initDaily, finishDaily, DAILY_GOAL, DAILY_REWARD, DAILY_MODS } from '../src/modes.js';
 import { initMissions, track as trackMission, MISSIONS } from '../src/missions.js';
 import { Camp, initCamp, buyCamp, campCost } from '../src/camp.js';
 import { Effects } from '../src/effects.js';
 import { Houses } from '../src/houses.js';
 import { AVATAR, DEFAULT_AVATAR, cleanAvatar, randomAvatar, buildSurvivorRig, disposeRig } from '../src/survivorModel.js';
+import { GUN_MODS, gunMods, buyGunMod, MELEES, buyMelee, equipMelee } from '../src/shop.js';
+import { meleeStats } from '../src/gameplay.js';
 import { initShop, buyUpgrade, buyOutfit, buyGun, equipGun, mods, owns, UPGRADES, OUTFITS, upgradeCost, GUN_UNLOCKS } from '../src/shop.js';
 import { gunStats, WEAPON_ORDER, WEAPON_INFO } from '../src/armory.js';
 import { levelOf, profileXp, levelNeed } from '../src/profile.js';
@@ -32,6 +35,8 @@ import { buildProps } from '../src/env/props.js';
 import { DayNight } from '../src/daynight.js';
 import { rng } from '../src/island/util.js';
 import { Colliders, TREE_R, BAND } from '../src/collision.js';
+import { Platform, nativePrefs, pickSave } from '../src/sdk.js';
+import { threats, viewAngle, sideOf, Captions, CAP_GAP, CAP_TIME, initAlerts, THREAT } from '../src/alerts.js';
 import { NavField } from '../src/nav.js';
 import { buildArena, ARENA_RULES } from '../src/arena.js';
 import { buildVegetation } from '../src/island/world.js';
@@ -47,7 +52,7 @@ import { setGunSkin, gunMaterials } from '../src/gunModels.js';
 import { EMOTES } from '../src/player.js';
 import { baseRules } from '../src/modes.js';
 import { ROLL } from '../src/player.js';
-import { REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS } from '../src/gameplay.js';
+import { REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS, initRecords, recordRun, clock } from '../src/gameplay.js';
 import { Tips, TIPS, initTips, TIP_GAP } from '../src/tips.js';
 
 let fails = 0;
@@ -1013,6 +1018,118 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   check(midgameOk({ sdk: true, adWatched: false, playT: MIDGAME.minPlay }) && !midgameOk({ sdk: true, adWatched: true, playT: 999 }) && !midgameOk({ sdk: true, adWatched: false, playT: 30 }) && !midgameOk({ sdk: false, adWatched: false, playT: 999 }), 'a midgame ad only before a Retry after 90 s of play, never after a rewarded ad, never without the SDK');
   const sv = { metrics: { runs: 3, revAd: -1, junk: 9 } }; initMetrics(sv);
   check(sv.metrics.runs === 3 && sv.metrics.revAd === 0 && !('junk' in sv.metrics) && METRIC_KEYS.every((k) => Number.isInteger(sv.metrics[k])), 'local counters are cleaned on load');
+}
+
+// ---------------------------------------------------------------- climber
+{
+  const vault = (type, tag, top) => {
+    const gC = new Ground(track); gC.solids = new Colliders(gC.B);
+    const id = gC.solids.addBox(CAMP.x + 5, CAMP.z, 0.25, 14, 0, tag); if (top !== undefined) gC.solids.S[id].top = top;
+    const p = new Player(scene, gC); p.spawn(CAMP.x, CAMP.z, 0);
+    const z = new Zombie(type, scene); z.place(CAMP.x + 11, CAMP.z, gC); z.rise = 0; z.speedMul = 1;
+    let maxLift = 0, bites = 0;
+    for (let i = 0; i < 60 * 7; i++) { p.update(dt, { mx: 0, mz: 0 }); z.update(dt, p, [z], gC, () => bites++); maxLift = Math.max(maxLift, z.lift || 0); }
+    const out = { crossed: z.pos.x < CAMP.x + 4.6, maxLift, bites, lift: z.lift }; z.dispose(); return out;
+  };
+  const cb = vault('climber', 'barricade'), wb = vault('walker', 'barricade'), cw = vault('climber', 'wall'), cc = vault('climber', 'car', 1.2);
+  check(cb.crossed && cb.bites > 0 && wb.crossed === false, `a climber vaults a barricade and reaches you; a walker is stopped by it`);
+  check(cb.maxLift > 1.2 && cb.lift === 0, `it rises over the top (${cb.maxLift.toFixed(2)} m) and drops down the far side`);
+  check(!cw.crossed && cc.crossed, 'walls (and anything taller than 1.6 m) still stop it; a car-height shape does not');
+  check(INTRO[8] === 'climber' && !waveSpec(7).queue.includes('climber') && waveSpec(8).queue[1] === 'climber' && waveSpec(14, () => 0.97).queue.includes('climber'), 'climbers first come at wave 8 and stay in the mix after');
+  const fresh = { best: 2, missions: [] }, vet = { best: 9, missions: [] }, cm = MISSIONS.find((m) => m.id === 'climber');
+  check(!cm.when(fresh) && cm.when(vet), 'the Climber mission is only dealt once you have reached wave 8');
+}
+
+// ---------------------------------------------------------------- the second boss: the Howler (wave 20, 40, ...)
+{
+  check(bossFor(10) === 'boss' && bossFor(20) === 'howler' && bossFor(30) === 'boss' && bossFor(40) === 'howler', 'boss waves alternate: the Abomination at 10 and 30, the Howler at 20 and 40');
+  const w20 = waveSpec(20), w10 = waveSpec(10);
+  check(w20.bossKind === 'howler' && w20.queue.includes('howler') && !w20.queue.includes('boss') && w10.queue.includes('boss') && TYPES.howler.boss, 'wave 20 brings the Howler instead of the Abomination (a boss bar, rewards and music all the same)');
+  const hw = approach('howler', 6, 13);
+  check(hw.ev.windup >= 1 && hw.ev.leap >= 1 && hw.ev.land >= 1 && hw.dist < 4 && hw.z.leapH === 0, `it crouches, leaps at you from range and lands beside you (${hw.dist.toFixed(1)} m, ${hw.ev.leap} leap)`);
+  const ph2 = field((p) => {
+    const z = new Zombie('howler', scene); z.place(CAMP.x + 4, CAMP.z, ground); z.rise = 0; z.hp = z.maxHp * 0.5; const n = {}; let called = 0;
+    const e = new Proxy({}, { get: (_, k) => (...a) => { n[k] = (n[k] || 0) + 1; if (k === 'howl') called = a[1]; } });
+    for (let i = 0; i < 60 * 4; i++) { p.update(dt, { mx: 0, mz: 0 }); z.update(dt, p, [z], ground, () => {}, null, null, e); }
+    z.dispose(); return { n, called, phase: z.phase };
+  });
+  check(ph2.phase === 2 && ph2.n.phase === 1 && ph2.n.howl >= 1 && ph2.called === TYPES.howler.call.n, 'below 60% it enters phase 2 and howls for the pack');
+}
+
+// ---------------------------------------------------------------- danger arrows and subtitles
+{
+  const zz = (x, z, o = {}) => ({ alive: true, rise: 0, pos: { x, z }, ...o });
+  const list = [zz(0, 5), zz(0, -3), zz(4, 0), zz(-2, 0.5), zz(0, -7.5), zz(0, -2, { rise: 1 }), zz(1, -1, { alive: false }), zz(0, -20)];
+  const t = threats(0, 0, 0, list);
+  check(t.length === THREAT.max && t[0].k > t[1].k && t.every((a) => Math.abs(a.ang) >= THREAT.fov), 'danger arrows: the nearest zombies out of view, closest first, at most three');
+  check(!threats(0, 0, 0, [zz(0, 3)]).length && !threats(0, 0, 0, [zz(0, -12)]).length && !threats(0, 0, 0, [zz(0, -2, { lured: true })]).length, 'none for a zombie in view, one far off, or one busy at a flare');
+  const behind = threats(0, 0, 0, [zz(0, -2)])[0], right = viewAngle(0, 0, 0, -3, 0);
+  check(Math.abs(Math.abs(behind.ang) - Math.PI) < 1e-6 && sideOf(right) === 'to the right' && sideOf(-right) === 'to the left' && sideOf(behind.ang) === 'behind you' && sideOf(0.1) === 'ahead', 'arrow angles match the hurt arc (+ is to the right)');
+  const C = new Captions();
+  check(C.say(false, 'walker', 0) === '' && C.say(true, 'walker', Math.PI) === 'Groaning behind you' && C.say(true, 'walker', 0) === '', 'subtitles: off by default, say where a sound came from, and do not repeat it at once');
+  C.update(CAP_GAP + 0.1);
+  check(C.say(true, 'walker', 0) === 'Groaning ahead' && C.say(true, 'boss', 1) === 'The Abomination roars to the right' && C.say(true, 'nope') === '', 'the same sound may show again after a gap; unknown sounds say nothing');
+  const sv = {}; initAlerts(sv); const sv2 = { threatArrows: false, subs: true }; initAlerts(sv2);
+  check(sv.threatArrows === true && sv.subs === false && sv2.threatArrows === false && sv2.subs === true, 'danger arrows on and subtitles off by default; saved choices kept');
+}
+
+// ---------------------------------------------------------------- app saves (Capacitor Preferences)
+{
+  check(pickSave(null, null, null) === null && pickSave(null, 'n', 'l') === 'n' && pickSave('s', 'n', 'l') === 's' && pickSave(null, null, 'l') === 'l', 'the CrazyGames save wins, then the app\'s native copy, then localStorage');
+  check(nativePrefs(null) === null && nativePrefs({}) === null && nativePrefs({ Capacitor: { isNativePlatform: () => false, Plugins: { Preferences: {} } } }) === null, 'no native store in a browser');
+  const store = {}, local = {}, sets = [];
+  const Pref = { get: async ({ key }) => ({ value: key in store ? store[key] : null }), set: ({ key, value }) => { sets.push(key); store[key] = value; return Promise.resolve(); } };
+  const mkWin = () => ({ Capacitor: { isNativePlatform: () => true, Plugins: { Preferences: Pref } }, localStorage: { getItem: (k) => (k in local ? local[k] : null), setItem: (k, v) => { local[k] = v; } }, matchMedia: () => ({ matches: true }) });
+  globalThis.window = mkWin(); local['islandOutbreak.save'] = JSON.stringify({ coins: 77 });
+  await Platform.init(); const s1 = Platform.load();
+  check(s1.coins === 77 && JSON.parse(store['islandOutbreak.save']).coins === 77, 'an app update moves an old localStorage save into the native store');
+  Platform.save({ coins: 90 }); delete local['islandOutbreak.save']; // the system cleared the web view's storage
+  globalThis.window = mkWin(); Platform._nativeRaw = null; await Platform.init();
+  check(Platform.load().coins === 90 && sets.length === 2, 'every save also goes to the native store, so a cleared web view loses nothing');
+  delete globalThis.window; Platform._prefs = null; Platform._nativeRaw = null;
+}
+
+// ---------------------------------------------------------------- weekly mutators
+{
+  check(weekKey(new Date(2026, 11, 21)) === '2026-W52' && weekKey(new Date(2026, 11, 27)) === '2026-W52' && weekKey(new Date(2027, 0, 1)) === '2026-W53' && weekKey(new Date(2026, 0, 1)) === '2026-W01', 'weeks run Monday to Sunday (ISO weeks)');
+  let same = 0, seen = new Set();
+  for (let w = 0; w < 60; w++) { const d = new Date(2026, 0, 5 + w * 7), a = weeklyMutator(d), b = weeklyMutator(new Date(2026, 0, 5 + w * 7 + 6)), p = weeklyMutator(new Date(2026, 0, w * 7 - 2)); if (a !== b) same = -999; if (a === p) same++; seen.add(a.id); }
+  check(same === 0 && seen.size === WEEKLY.length, 'one mutator all week, never the same two weeks running, and every one comes round');
+  const H = rulesFor('classic', undefined, WEEKLY.find((m) => m.id === 'headhunter')), D = rulesFor('daily', '2026-12-19', WEEKLY[0]), B = rulesFor('nights', undefined, WEEKLY.find((m) => m.id === 'bloodthirst'));
+  check(H.mutator === 'headhunter' && H.headAdd === 1 && H.dmgMul < 1 && Math.abs(H.coinMul - 1.25) < 1e-9 && D.mutator === null && B.noMed && B.lifesteal === 2 && Math.abs(B.coinMul - 2.4) < 1e-9, 'a mutator changes the rules and pays more coins; never in the daily challenge');
+  const sv = { coins: 0, weekly: { week: '2026-W51', best: 12, claimed: true } }; initWeekly(sv, '2026-W52');
+  check(sv.weekly.week === '2026-W52' && !sv.weekly.claimed && sv.weekly.best === 0 && sv.mutOn === false, 'a new week starts fresh (switched off until the player turns it on)');
+  const got = [finishWeekly(sv, WEEKLY_GOAL - 1, '2026-W52'), finishWeekly(sv, WEEKLY_GOAL, '2026-W52'), finishWeekly(sv, WEEKLY_GOAL + 3, '2026-W52')];
+  check(got.join() === `0,${WEEKLY_REWARD},0` && sv.coins === WEEKLY_REWARD && sv.weekly.best === WEEKLY_GOAL + 3, 'the weekly goal pays once a week');
+}
+
+// ---------------------------------------------------------------- gun mods and melee weapons
+{
+  check(['pistol', 'shotgun', 'smg', 'rifle'].every((g) => GUN_MODS.filter((m) => m.gun === g).length === 3) && new Set(GUN_MODS.map((m) => m.id)).size === GUN_MODS.length, 'three mods for each gun, every id different');
+  const sv = initShop({ coins: 5000, guns: [], gunMods: ['p_mag', 'p_mag', 'junk'], melees: ['bat', 'knife', 'x'], melee: 'machete' });
+  check(sv.gunMods.join() === 'p_mag' && sv.melees.join() === 'bat' && sv.melee === 'knife', 'old or broken saves are cleaned (no doubles, unknown ids, or a melee weapon not owned)');
+  check(buyGunMod(sv, 'r_barrel').reason === 'locked' && buyGunMod(sv, 'p_comp').ok && buyGunMod(sv, 'p_comp').reason === 'owned', 'a mod needs its gun; each is bought once');
+  sv.guns.push('rifle'); buyGunMod(sv, 'r_barrel');
+  const per = gunMods(sv), pis = new Weapon('pistol', { per }), smg = new Weapon('smg', { per }), rif = new Weapon('rifle', { per });
+  check(pis.G.mag === GUNS.pistol.mag + 4 && pis.G.spread < GUNS.pistol.spread && Math.abs(pis.G.dmg - GUNS.pistol.dmg * 1.1) < 1e-9 && Math.abs(rif.G.dmg - GUNS.rifle.dmg * 1.2) < 1e-9 && smg.G.mag === GUNS.smg.mag && smg.G.spread === GUNS.smg.spread, 'fitted mods change only their own gun');
+  const now = gunStats('pistol', { per }), base = gunStats('pistol', {});
+  check(now.find((s) => s.id === 'mag').text === String(GUNS.pistol.mag + 4) && now.find((s) => s.id === 'acc').k > base.find((s) => s.id === 'acc').k, 'the Armory stats show the fitted mods');
+  check(!equipMelee(sv, 'machete') && buyMelee(sv, 'machete').ok && sv.melee === 'machete' && equipMelee(sv, 'knife') && sv.melee === 'knife' && buyMelee(sv, 'knife').reason === 'unknown', 'melee weapons: bought once, then equipped; the knife is free');
+  const K = meleeStats(MELEES[0]), Mc = meleeStats(MELEES[1]), B = meleeStats(MELEES[2]);
+  check(K.dmg === MELEE.dmg && K.range === MELEE.range && Mc.dmg > K.dmg && Mc.cone > K.cone && B.range > K.range && B.knock > Mc.knock && B.stagger > K.stagger && meleeStats(null) === MELEE, 'the machete hits harder and wider; the bat reaches further and knocks harder');
+  const zz = { alive: true, rise: 0, pos: new THREE.Vector3(0, 0, 2.6), T: { radius: 0.35, scale: 1 }, size: 1 };
+  check(!meleeTargets(new THREE.Vector3(), 0, [zz]).length && meleeTargets(new THREE.Vector3(), 0, [zz], null, B).length === 1, 'the bat reaches a zombie the knife cannot');
+}
+
+// ---------------------------------------------------------------- records
+{
+  const sv = { records: { bestStreak: 4, heads: 'x' } }; initRecords(sv);
+  check(sv.records.bestStreak === 4 && sv.records.heads === 0 && sv.records.longestRun === 0, 'records are cleaned on load');
+  let beat = recordRun(sv, { streak: 6, playT: 300, heads: 10, knife: 2, bosses: 1, extracted: true, wave: 10 });
+  check(beat.join() === 'streak,longest,extract' && sv.records.bestStreak === 6 && sv.records.longestRun === 300 && sv.records.extractWave === 10, 'a run that beats the records says which');
+  beat = recordRun(sv, { streak: 3, playT: 50, heads: 5, knife: 0, bosses: 0, extracted: false, wave: 12 });
+  check(!beat.length && sv.records.heads === 15 && sv.records.knife === 2 && sv.records.bosses === 1 && sv.records.extractWave === 10, 'totals add up; an ordinary run beats nothing (and dying is no extraction)');
+  check(clock(65) === '1:05' && clock(600) === '10:00', 'run lengths read as minutes and seconds');
 }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

@@ -63,7 +63,7 @@ Done:
   Med Station (heals inside the cabin), Workbench (more starting grenades), Radio (closer supply drops,
   more grenades in them).
 
-Next: ads, build zip (5). Phone controls and the iOS project are in (see below and IOS.md).
+Next: upload to CrazyGames (the zip is built and checked by `npm run crazygames`, see below). Phone controls and the iOS project are in (see below and IOS.md).
 
 ## Controls (desktop)
 WASD move, mouse aim (click the game to lock the mouse), left-click shoot, right-click zoom,
@@ -113,12 +113,26 @@ npm test                    # runs the real game modules without drawing: ground
                             # lost arms, the 12 zombie looks, mission outfits, gun skins and the emotes;
                             # the second-chance rules and revive, and the one-time tips
 ```
+The same tests also cover the Climber, danger arrows and subtitles, the app save (Capacitor Preferences), the
+Howler, weekly mutators, gun mods and melee weapons, and the survivor records.
+
 Browser checks (Google Chrome needed; `CHROME_PATH` points elsewhere): `npm run e2e` builds, serves `dist/` on its
 own port and plays through a desktop wave, the phone controls (stick, no overlapping buttons in three layouts,
 portrait), the second chance, extraction and Retry, four graphics, camera and screen-size combinations (a wave, and
-the app going to the background), and an old save, each in a fresh browser profile.
+the app going to the background), an old save, and the newer pieces (the weekly row on a phone main page, the Howler
+at wave 20, a danger arrow and a subtitle for a zombie behind you), each in a fresh browser profile.
 `node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
 not frame rates.
+
+GitHub Actions (`.github/workflows/island-outbreak.yml`, in the repository root): on every push or pull request
+that touches `IslandOutbreak/` it runs `npm ci`, `npm test`, the build, the browser checks (Linux Chrome) and the
+CrazyGames zip check, and keeps the zip as a download for 14 days. Not run here (it needs GitHub).
+
+CrazyGames build: `npm run crazygames` builds and writes `release/island-outbreak-crazygames.zip` (index.html at the
+root, git-ignored) only after checking it against docs.crazygames.com/requirements/technical/: at most 1500 files,
+under 20 MB (mobile home page; 50 MB initial and 250 MB total are the hard limits), relative paths only, every file
+the page loads is inside, the SDK v3 script, text selection off, and no requests to other sites. Today: 2 files,
+about 0.3 MB zipped. Uploading it in the Developer Portal and running their QA tool stays a manual step.
 
 Testing on an Android phone (not done yet; no frame rate in this README comes from a phone):
 1. `npm run build`, `npx cap sync android`, then in `android/`: `gradlew assembleDebug` (JAVA_HOME set to Android
@@ -137,7 +151,7 @@ opens a main page panel. `?debug=1&inside=2.2` starts inside the first safehouse
 add `&locked=1` or `&open=1`, `&z=3` for 3 zombies outside, `&t=5` to run 5 seconds first, and
 `&outside=4` to stand 4 m outside the door instead. `&wave=6` starts a run at wave 6 (with `demo` too).
 `?debug=1&cards=1` opens the card picker. `?debug=1&lineup=5&kind=all` lines up one of each zombie type
-(`&kind=brute` or `&kind=boss` for one type). `?debug=1&panel=shop&tab=guns` opens a shop tab.
+(`&kind=brute`, `&kind=boss`, `&kind=climber` or `&kind=howler` for one type). `?debug=1&panel=shop&tab=guns` opens a shop tab.
 `&mode=nights` or `&mode=daily` starts that mode (with `demo`), `&coins=1500` sets coins, `&campall=3`
 builds every camp piece at level 3, `&best=8` sets the best wave (unlocks Nights), `&spin=1.9` turns
 the main page camera, and `&panel=camp` opens the Camp panel. `&dead=7` shows the game over screen,
@@ -396,6 +410,34 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   or a big killing blow can tear an arm off. Brutes and the boss never lose limbs. Walkers now have 12 looks,
   including hazmat suits and army fatigues.
 
+## Zombies, bosses and modes added after Milestone 4
+- **Climber** (from wave 8, cyan eyes, bare and bony with hooked claws): quick, and it vaults barricades,
+  sandbags, fences and cars (anything up to 1.6 m: `CLIMB_TOP` in `src/collision.js`) instead of clawing at
+  them. Cabin walls, doors, trees and rocks still stop it. Its mission is only dealt once you have reached wave 8.
+- **The Howler** (every 20th wave instead of the Abomination; 10 and 30 stay the Abomination): a tall, lean boss
+  with green glowing cracks. It crouches, then leaps at where you stood and lands with a shockwave (roll or
+  sidestep as it crouches); below 60% it stops to howl and runners and climbers come; below 30% it is frenzied and
+  leaps more often. Boss bar, music, drops, missions and extraction work as for the Abomination.
+- **Weekly mutator** (`WEEKLY` in `src/modes.js`): one twist a week (ISO weeks, the same for everyone; every one
+  comes round once in six weeks and never two weeks running): Blackout, Vertigo, Headhunter, Bloodthirst, Quick
+  Feet, Iron Skulls, each with more coins. A third row on the main page (Weekly: Off or the week's mutator) turns
+  it on for Classic or Endless Nights once your best wave is 5; never in the daily challenge. Reaching wave 10
+  with it on pays 400 coins once a week.
+- **Gun mods** (Armory): three for each gun (e.g. Long Mag, Choke, Drum Mag, Match Barrel), bought once and always
+  fitted to that gun only; the stat bars show them.
+- **Melee weapons** (Armory): Knife (free), Machete (500: 50% more damage, a wider sweep) and Spiked Bat (700:
+  30% more, longer reach, bigger knock-back and stagger). One is carried; each has its own first-person model.
+- **Records** (Missions > Records): best waves per mode, highest extraction, kills, headshots, bosses beaten,
+  knife kills, best kill streak, runs, longest run, extractions and second chances; the results card says when a
+  run beat the best streak, longest run or highest extraction.
+- **Danger arrows and subtitles** (Settings): arrows round the crosshair point at zombies within 8 m that are out
+  of view (on by default); subtitles say what a sound is and where it came from ("Groaning behind you", "Acid
+  spat to the left", "Ground slam", the bosses), never the same one twice within 3.5 s (off by default). Both
+  work with the sound off.
+- **App saves**: in the iOS and Android apps the save also goes to the Capacitor Preferences plugin
+  (UserDefaults / SharedPreferences), which the system does not clear the way it may clear a web view's storage.
+  An older app's localStorage save is copied over on the first start. Browsers and CrazyGames work as before.
+
 ## Files
 - `src/main.js` game flow, waves, HUD, input. `src/player.js` movement, the avatar's animation layers and IK, and the cameras.
 - `src/zombies.js` zombie types, AI, spawning, spitter acid; per-type gaits, hit flinch and stagger, attack
@@ -419,7 +461,8 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/sfx.js` the sound engine (bank, voices, buses, ambience); `src/audio/` sound recipes, 3D placement, reload foley and the music (see above).
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the CrazyGames SDK wrapper copied from Island Rush (own save key).
-- `src/gameplay.js` difficulty, classes, aim help, knife, flashlight battery, barricades, flares and wave
+- `src/alerts.js` danger arrows and subtitles. `tools/crazygames-zip.mjs` the CrazyGames zip and its checks.
+- `src/gameplay.js` difficulty, classes, aim help, knife (and the melee weapons' numbers), records, flashlight battery, barricades, flares and wave
   objectives, second chance, extraction, midgame ad rules, local counters. `src/haptics.js` vibration. `src/tips.js` one-time tips.
 - `tools/sim-test.mjs` the Node tests (`npm test`); `tools/e2e.mjs` the browser checks (`npm run e2e`).
 - `src/touch.js` phone controls. `src/collision.js` solid shapes. `src/nav.js` zombie flow field. `src/arena.js` the play area checks.

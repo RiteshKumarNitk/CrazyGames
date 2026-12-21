@@ -7,6 +7,7 @@ export const MISSIONS = [
   { id: 'head', ev: 'kill', goals: [25, 60, 150, 300], test: (d) => d.head, text: (g) => `Get ${g} headshot kills` },
   { id: 'runner', ev: 'kill', goals: [15, 40, 100], test: (d) => d.type === 'runner', text: (g) => `Defeat ${g} Runners` },
   { id: 'spitter', ev: 'kill', goals: [8, 20, 50], test: (d) => d.type === 'spitter', text: (g) => `Defeat ${g} Spitters` },
+  { id: 'climber', ev: 'kill', goals: [8, 20, 50], test: (d) => d.type === 'climber', when: (s) => (s.best || 0) >= 8, text: (g) => `Stop ${g} Climbers` },
   { id: 'bloater', ev: 'kill', goals: [6, 15, 40], test: (d) => d.type === 'bloater', text: (g) => `Pop ${g} Bloaters` },
   { id: 'brute', ev: 'kill', goals: [3, 8, 20], test: (d) => d.type === 'brute', text: (g) => `Bring down ${g} Brutes` },
   { id: 'boom', ev: 'kill', goals: [10, 30, 80], test: (d) => d.cause === 'grenade' || d.cause === 'bloater', text: (g) => `Defeat ${g} zombies with explosions` },
@@ -16,7 +17,7 @@ export const MISSIONS = [
   { id: 'turret', ev: 'kill', goals: [20, 60, 150], test: (d) => d.cause === 'turret', when: (s) => s.camp && s.camp.turret > 0, text: (g) => `Your turret defeats ${g} zombies` },
   { id: 'wave', ev: 'wave', max: true, goals: [5, 8, 12, 16, 20], text: (g) => `Reach wave ${g} in one run` },
   { id: 'night', ev: 'night', goals: [2, 5, 10, 20], text: (g) => `Survive ${g} nights` },
-  { id: 'boss', ev: 'boss', goals: [1, 3, 6], text: (g) => (g === 1 ? 'Defeat The Abomination' : `Defeat The Abomination ${g} times`) },
+  { id: 'boss', ev: 'boss', goals: [1, 3, 6], text: (g) => (g === 1 ? 'Defeat a boss' : `Defeat ${g} bosses`) },
   { id: 'crate', ev: 'crate', goals: [3, 8, 20], text: (g) => `Open ${g} supply drops` },
 ];
 const REWARD = [120, 220, 400, 650, 900];

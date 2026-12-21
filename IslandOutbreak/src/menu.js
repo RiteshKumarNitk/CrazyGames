@@ -2,11 +2,11 @@
 // Plain DOM, rebuilt on every change (the lists are small). Buying and equipping go through shop.js and camp.js,
 // so the rules and the save stay exactly as they were.
 import { AVATAR, PRESETS, cleanAvatar, randomAvatar } from './survivorModel.js';
-import { DIFFICULTY, CLASSES } from './gameplay.js';
+import { DIFFICULTY, CLASSES, clock } from './gameplay.js';
 import { CAMP, campCost, buyCamp } from './camp.js';
-import { UPGRADES, OUTFITS, GUN_UNLOCKS, upgradeCost, buyUpgrade, buyOutfit, buyGun, equipGun, outfitFor, owns, mods, GUN_SKINS, skinUnlocked, missionsCompleted } from './shop.js';
+import { UPGRADES, OUTFITS, GUN_UNLOCKS, upgradeCost, buyUpgrade, buyOutfit, buyGun, equipGun, outfitFor, owns, mods, GUN_SKINS, skinUnlocked, missionsCompleted, GUN_MODS, gunMods, buyGunMod, MELEES, buyMelee, equipMelee } from './shop.js';
 import { missionText } from './missions.js';
-import { dailyMods, initDaily, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD } from './modes.js';
+import { dailyMods, initDaily, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, weeklyMutator, initWeekly, WEEKLY_UNLOCK, WEEKLY_GOAL, WEEKLY_REWARD } from './modes.js';
 import { WEAPON_ORDER, WEAPON_INFO, RARITY_NAMES, CATEGORIES, gunStats } from './armory.js';
 import { GUNS } from './weapons.js';
 import { GUN_ICONS, ICON } from './icons.js';
@@ -48,6 +48,7 @@ export class HomeMenu {
     onButton($('tiles'), (b, d) => ctx.onPanel(d.panel));
     // class and difficulty for the next run (the same save keys as Settings)
     onButton($('runSel'), (b, d) => {
+      if (d.mut) { ctx.save.mutOn = d.mut === 'on'; ctx.sfx.repair(); ctx.onSetting && ctx.onSetting('mutOn'); this.render(); return; }
       const key = d.cls ? 'cls' : d.dif ? 'difficulty' : null; if (!key) return;
       ctx.save[key] = d.cls || d.dif; ctx.sfx.repair(); ctx.onSetting && ctx.onSetting(key); this.render();
     });
@@ -59,8 +60,13 @@ export class HomeMenu {
     cls.style.setProperty('--n', Object.keys(CLASSES).length); dif.style.setProperty('--n', Object.keys(DIFFICULTY).length);
     cls.innerHTML = row('Class', Object.entries(CLASSES).map(([k, c]) => [k, c.name, c.desc]), 'cls', CLASSES[S.cls] ? S.cls : 'none', false);
     dif.innerHTML = row('Difficulty', Object.entries(DIFFICULTY).map(([k, v]) => [k, v.name]), 'dif', daily ? 'normal' : DIFFICULTY[S.difficulty] ? S.difficulty : 'normal', daily);
+    // the weekly mutator: off or on, once the best wave reaches WEEKLY_UNLOCK; never in the daily challenge
+    const M = weeklyMutator(), Wk = initWeekly(S), open = S.best >= WEEKLY_UNLOCK, mutOn = open && !daily && S.mutOn;
+    const mut = $('mutSel'); mut.style.setProperty('--n', 2);
+    mut.innerHTML = row('Weekly', [['off', 'Off'], ['on', open ? M.name : `Wave ${WEEKLY_UNLOCK}`, open ? M.desc : `Reach wave ${WEEKLY_UNLOCK} to unlock`]], 'mut', mutOn ? 'on' : 'off', !open || daily);
     const c = CLASSES[S.cls];
-    $('rsNote').textContent = [c && S.cls !== 'none' ? `${c.name}: ${c.desc}` : '', daily ? 'The daily challenge is the same for everyone, so it always runs at Normal.' : ''].filter(Boolean).join(' ');
+    const mutNote = mutOn ? `${M.name}: ${M.desc}. Coins +${Math.round((M.coins - 1) * 100)}%.${Wk.claimed ? ' This week\u2019s goal is done.' : ` Reach wave ${WEEKLY_GOAL} for ${WEEKLY_REWARD} coins this week.`}` : '';
+    $('rsNote').textContent = [c && S.cls !== 'none' ? `${c.name}: ${c.desc}` : '', mutNote, daily ? 'The daily challenge is the same for everyone, so it always runs at Normal.' : ''].filter(Boolean).join(' ');
   }
   render() {
     const S = this.ctx.save, D = initDaily(S), nightsOpen = S.best >= NIGHTS_UNLOCK;
@@ -197,18 +203,33 @@ export class ArmoryPanel {
     else act = equipped ? '<button class="btn" disabled>Equipped</button>' : `<button class="btn primary" data-equip="${id}">Equip</button>`;
     h += `<div class="arHead"><div><h3>${G.name}</h3><p>${I.role}. ${esc(I.desc)}</p></div><div class="arAct">${act}</div></div>`;
     // stats, with the next level of each weapon upgrade shown striped
-    const M = mods(S), now = gunStats(id, M);
-    const nextOf = (up) => { const u = UPGRADES.find((x) => x.id === up); if ((S.upg[up] || 0) >= u.max) return null; const N = mods({ upg: { ...S.upg, [up]: (S.upg[up] || 0) + 1 } }); return gunStats(id, N); };
+    const per = gunMods(S), M = { ...mods(S), per }, now = gunStats(id, M);
+    const nextOf = (up) => { const u = UPGRADES.find((x) => x.id === up); if ((S.upg[up] || 0) >= u.max) return null; const N = { ...mods({ upg: { ...S.upg, [up]: (S.upg[up] || 0) + 1 } }), per }; return gunStats(id, N); };
     const next = { dmg: nextOf('dmg'), mag: nextOf('mag'), reload: nextOf('reload') };
     h += '<div class="stats">' + now.map((s, i) => {
       const n = next[s.id] ? next[s.id][i].k - s.k : 0;
       return `<div class="stat"><span>${s.name}</span><div class="sbar"><i style="width:${(s.k * 100).toFixed(1)}%;animation-delay:${i * 0.05}s"></i>${n > 0.001 ? `<i class="next" style="width:${(n * 100).toFixed(1)}%"></i>` : ''}</div><output>${s.text}</output></div>`;
     }).join('') + '</div>';
+    // this gun's own mods: bought once, always fitted
+    h += `<p class="secT">${G.name} mods <span style="font-family:var(--body);font-weight:400;font-size:.85em">${have ? 'bought once, always fitted to this gun.' : 'unlock the gun to fit them.'}</span></p><div class="ups">`;
+    for (const m of GUN_MODS.filter((x) => x.gun === id)) {
+      const got = S.gunMods.includes(m.id);
+      h += `<div class="up"><b>${esc(m.name)}</b><span>${esc(m.desc)}</span><button class="btn small ${got ? '' : 'primary'}" data-mod="${m.id}" ${got || !have || S.coins < m.price ? 'disabled' : ''}>${got ? 'Fitted' : coin(m.price)}</button></div>`;
+    }
+    h += '</div>';
     // weapon upgrades (they apply to every gun)
     h += '<p class="secT">Weapon upgrades <span style="font-family:var(--body);font-weight:400;font-size:.85em">apply to every gun. Stripes show what the next level adds.</span></p><div class="ups">';
     for (const up of WEAPON_UPS) {
       const u = UPGRADES.find((x) => x.id === up), lvl = S.upg[up] || 0, max = lvl >= u.max, cost = upgradeCost(u, lvl);
       h += `<div class="up"><b>${esc(u.name)}</b><span>${esc(u.desc)}</span>${pips(lvl, u.max)}<button class="btn small ${max ? '' : 'primary'}" data-up="${up}" ${max || S.coins < cost ? 'disabled' : ''}>${max ? 'Max' : coin(cost)}</button></div>`;
+    }
+    h += '</div>';
+    // the melee weapon (V, or the Melee button)
+    h += '<p class="secT">Melee <span style="font-family:var(--body);font-weight:400;font-size:.85em">V, or the Melee button. One is carried.</span></p><div class="ups">';
+    for (const m of MELEES) {
+      const got = m.id === 'knife' || S.melees.includes(m.id), on = S.melee === m.id;
+      const btn = on ? '<button class="btn small" disabled>Equipped</button>' : got ? `<button class="btn small primary" data-meq="${m.id}">Equip</button>` : `<button class="btn small primary" data-mbuy="${m.id}" ${S.coins < m.price ? 'disabled' : ''}>${coin(m.price)}</button>`;
+      h += `<div class="up"><b>${esc(m.name)}</b><span>${esc(m.desc)}</span>${btn}</div>`;
     }
     h += '</div></div></div>';
     this.root.innerHTML = h;
@@ -216,6 +237,9 @@ export class ArmoryPanel {
   click(b, d) {
     const S = this.ctx.save, sfx = this.ctx.sfx;
     if (d.act === 'back') { this.ctx.onClose(); return; }
+    if (d.mod) { const r = buyGunMod(S, d.mod); if (r.ok) { sfx.buy(); this.ctx.toast(`${GUN_MODS.find((m) => m.id === d.mod).name} fitted`); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
+    if (d.mbuy) { const r = buyMelee(S, d.mbuy); if (r.ok) { sfx.buy(); this.ctx.toast(`${MELEES.find((m) => m.id === d.mbuy).name} bought and equipped`); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
+    if (d.meq) { if (equipMelee(S, d.meq)) { sfx.swap(); this.ctx.toast(`${MELEES.find((m) => m.id === d.meq).name} equipped`); this.ctx.onSave(); } this.render(); return; }
     if (d.cat) { this.cat = d.cat; sfx.repair(); this.render(); return; }
     if (d.sel) { if (d.sel !== this.sel) { this.sel = d.sel; sfx.swap(); this.render(); } return; }
     if (d.gun) { const r = buyGun(S, d.gun); if (r.ok) { sfx.buy(); this.ctx.toast(`${GUNS[d.gun].name} unlocked and equipped`); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
@@ -304,12 +328,28 @@ export class CampPanel {
 
 // ------------------------------------------------------------------ missions
 export class MissionsPanel {
-  constructor(root, ctx) { this.root = root; this.ctx = ctx; onButton(root, (b, d) => { if (d.act === 'back') ctx.onClose(); }); }
-  open() { this.render(); }
-  render() {
-    const S = this.ctx.save;
-    this.root.innerHTML = `${head('Missions', S)}<p class="pIntro">Three at a time. Progress carries over between runs. A finished mission pays out right away, and a harder one takes its place.</p><div class="list">${missionRows(S)}</div>`;
+  constructor(root, ctx) {
+    this.root = root; this.ctx = ctx; this.tab = 'missions';
+    onButton(root, (b, d) => { if (d.act === 'back') ctx.onClose(); else if (d.tab) { this.tab = d.tab; ctx.sfx && ctx.sfx.repair(); this.render(); } });
   }
+  open(tab) { if (tab) this.tab = tab; this.render(); }
+  render() {
+    const S = this.ctx.save, tab = (id, name) => `<button data-tab="${id}" class="${this.tab === id ? 'on' : ''}">${name}</button>`;
+    let h = `${head('Missions', S)}<div class="tabs">${tab('missions', 'Missions')}${tab('records', 'Records')}</div>`;
+    if (this.tab === 'records') h += `<p class="pIntro">Your survivor's records over every run.</p>${recordRows(S)}`;
+    else h += `<p class="pIntro">Three at a time. Progress carries over between runs. A finished mission pays out right away, and a harder one takes its place.</p><div class="list">${missionRows(S)}</div>`;
+    this.root.innerHTML = h;
+  }
+}
+// the records tab: groups of figures (a dash for one not set yet)
+export function recordRows(S) {
+  const R = S.records || {}, M = S.metrics || {}, d = S.daily || {}, v = (n) => (n ? n : '-');
+  const groups = [
+    ['Waves', [['Best wave, Classic', v(S.best)], ['Best wave, Endless Nights', v(S.bestNights)], ['Best daily wave', v(d.best)], ['Highest extraction', R.extractWave ? `wave ${R.extractWave}` : '-']]],
+    ['Fighting', [['Zombies killed', S.kills || 0], ['Headshots', R.heads || 0], ['Bosses beaten', R.bosses || 0], ['Knife kills', R.knife || 0], ['Best kill streak', R.bestStreak ? `x${R.bestStreak}` : '-']]],
+    ['Runs', [['Runs played', M.runs || 0], ['Longest run', R.longestRun ? clock(R.longestRun) : '-'], ['Extractions', M.extracted || 0], ['Second chances used', (M.revAd || 0) + (M.revCoins || 0)]]],
+  ];
+  return groups.map(([t, rows]) => `<p class="secT">${t}</p><div class="recs">${rows.map(([k, n]) => `<div><small>${esc(k)}</small><b>${esc(n)}</b></div>`).join('')}</div>`).join('');
 }
 
 // ------------------------------------------------------------------ daily challenge and streak
@@ -369,6 +409,8 @@ export class SettingsPanel {
     }
     h += `<div class="set"><b>Camera shake</b>${seg('shake', [[true, 'On'], [false, 'Off']])}</div>`;
     h += `<div class="set"><b>Blood</b>${seg('blood', [[true, 'On'], [false, 'Off']])}</div>`;
+    h += `<div class="set"><b>Danger arrows</b>${seg('threatArrows', [[true, 'On'], [false, 'Off']])}<span>Arrows round the crosshair point at zombies close behind or beside you.</span></div>`;
+    h += `<div class="set"><b>Subtitles</b>${seg('subs', [[false, 'Off'], [true, 'On']])}<span>Says what you hear and where from: groans, roars, acid, a ground slam. Works with the sound off.</span></div>`;
     h += `<div class="set"><b>Tips</b>${seg('tipsOn', [[true, 'On'], [false, 'Off']])}<span>Short hints during play (knife, roll, grenade), each shown once.</span></div>`;
     h += `<div class="set"><b>Frame rate</b>${seg('perf', [[false, 'Hidden'], [true, 'Shown']])}<span>Shows frames per second, draw calls, zombies and resolution while you play, to check how a device copes.</span></div>`;
     h += `<div class="set"><b>Weather</b>${seg('weather', [[true, 'On'], [false, 'Off']])}</div>`;

@@ -15,7 +15,7 @@ const MAX_VOICES = 32;
 const FIRST = ['shot_pistol', 'shot_smg', 'shot_shotgun', 'shot_rifle', 'hit_tick', 'head_tick', 'kill_confirm', 'imp_flesh', 'imp_head', 'imp_dirt', 'imp_wood', 'dry_pistol', 'dry_smg', 'dry_heavy', 'holster', 'draw', 'step_grass', 'z_groan', 'z_step'];
 export const BAKE_ORDER = [...FIRST, ...Object.keys(RECIPES).filter((n) => !FIRST.includes(n))];
 // each zombie type's voice and footstep
-export const ZVOX = { walker: 'z_groan', runner: 'z_scream', brute: 'z_brute', boss: 'z_brute', spitter: 'z_gurgle', bloater: 'z_gurgle' };
+export const ZVOX = { howler: 'z_scream', climber: 'z_scream', walker: 'z_groan', runner: 'z_scream', brute: 'z_brute', boss: 'z_brute', spitter: 'z_gurgle', bloater: 'z_gurgle' };
 const DRY = { pistol: 'dry_pistol', smg: 'dry_smg', shotgun: 'dry_heavy', rifle: 'dry_heavy' };
 const DRAW_PITCH = { pistol: 1.12, smg: 1.04, shotgun: 0.9, rifle: 0.95 };
 // the mixer's default levels (Settings > Audio)
@@ -169,8 +169,8 @@ export class Sfx {
   impact(pos, wood) { this.play(wood ? 'imp_wood' : 'imp_dirt', { vol: 0.7, pos, range: 45, ref: 4, key: 'impw', max: 3, jit: 0.08 }); }
   splat() { this.play('imp_flesh', { vol: 0.8 }); }
   // ------------------------------------------------------------------ zombies
-  zombie(type, pos) { this.play(ZVOX[type] || 'z_groan', { vol: type === 'boss' ? 1 : 0.85, pos, range: type === 'boss' ? 70 : 42, ref: type === 'boss' ? 8 : 3, key: 'zvox', max: 4, jit: 0.06, rate: type === 'boss' ? 0.8 : 1 }); }
-  zStep(type, pos) { const heavy = type === 'boss' || type === 'brute'; this.play(heavy ? 'z_step_heavy' : 'z_step', { vol: heavy ? (type === 'boss' ? 1 : 0.7) : 0.55, pos, range: heavy ? (type === 'boss' ? 55 : 30) : 18, ref: 2, key: 'zstep', max: 5, jit: 0.1, rate: type === 'boss' ? 0.75 : 1 }); }
+  zombie(type, pos) { const big = type === 'boss' || type === 'howler'; this.play(ZVOX[type] || 'z_groan', { vol: big ? 1 : 0.85, pos, range: big ? 70 : 42, ref: big ? 8 : 3, key: 'zvox', max: 4, jit: 0.06, rate: type === 'boss' ? 0.8 : 1 }); }
+  zStep(type, pos) { if (type === 'howler') type = 'boss'; const heavy = type === 'boss' || type === 'brute'; this.play(heavy ? 'z_step_heavy' : 'z_step', { vol: heavy ? (type === 'boss' ? 1 : 0.7) : 0.55, pos, range: heavy ? (type === 'boss' ? 55 : 30) : 18, ref: 2, key: 'zstep', max: 5, jit: 0.1, rate: type === 'boss' ? 0.75 : 1 }); }
   zAttack(type, pos) { this.play('z_attack', { vol: 0.9, pos, range: 25, key: 'zatk', max: 2, jit: 0.08, rate: type === 'brute' || type === 'boss' ? 0.7 : type === 'runner' ? 1.15 : 1, pri: 2 }); }
   groan(vol = 0.12, pos) { this.play('z_groan', { vol: pos ? 0.85 : vol * 6, pos, key: 'zvox', max: 4 }); }
   scream(vol = 0.2, pos) { this.play('z_scream', { vol: pos ? 0.85 : vol * 4, pos, key: 'zvox', max: 4 }); }

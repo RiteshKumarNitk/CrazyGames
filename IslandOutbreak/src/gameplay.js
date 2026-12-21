@@ -61,15 +61,20 @@ export function assistStep(t, dt, cone, strength = 1) {
 
 // ---------------------------------------------------------------- melee: a knife slash in front of you
 export const MELEE = { range: 2.1, cone: 1.05, dmg: 55, knock: 8, cool: 0.7, stagger: 0.55 };
-// the zombies a slash from pos facing yaw reaches (nearest first, at most 3)
-export function meleeTargets(pos, yaw, zombies, houses = null) {
+// the melee weapon's numbers: MELEE with a weapon's multipliers (MELEES in shop.js) applied
+export function meleeStats(W) {
+  if (!W) return MELEE;
+  return { id: W.id, range: MELEE.range + W.range, cone: MELEE.cone * W.cone, dmg: MELEE.dmg * W.dmg, knock: MELEE.knock * W.knock, cool: MELEE.cool * W.cool, stagger: MELEE.stagger * W.stagger };
+}
+// the zombies a slash from pos facing yaw reaches (nearest first, at most 3); M: the melee weapon's numbers
+export function meleeTargets(pos, yaw, zombies, houses = null, M = MELEE) {
   const fx = Math.sin(yaw), fz = Math.cos(yaw), out = [];
   for (const z of zombies) {
     if (!z.alive || z.rise > 0.3) continue;
-    const dx = z.pos.x - pos.x, dz = z.pos.z - pos.z, d = Math.hypot(dx, dz), reach = MELEE.range + z.T.radius * (z.size / z.T.scale);
+    const dx = z.pos.x - pos.x, dz = z.pos.z - pos.z, d = Math.hypot(dx, dz), reach = M.range + z.T.radius * (z.size / z.T.scale);
     if (d > reach || d < 1e-4) continue;
     const a = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / d)));
-    if (a > MELEE.cone && d > 0.9) continue;
+    if (a > M.cone && d > 0.9) continue;
     if (houses && houses.segBlocked(pos, z.pos)) continue;
     out.push({ z, d, dir: new THREE.Vector3(dx / d, 0, dz / d) });
   }
@@ -272,3 +277,21 @@ export function initMetrics(S) {
   const m = S.metrics && typeof S.metrics === 'object' ? S.metrics : {};
   S.metrics = {}; for (const k of METRIC_KEYS) S.metrics[k] = Number.isFinite(m[k]) && m[k] >= 0 ? Math.floor(m[k]) : 0;
 }
+
+// ------------------------------------------------------------------ records (Missions > Records)
+// lifetime records kept in the save; recordRun folds one finished run in and returns the ones it beat
+export const RECORD_KEYS = ['bestStreak', 'longestRun', 'heads', 'knife', 'bosses', 'extractWave'];
+export function initRecords(S) {
+  const r = S.records && typeof S.records === 'object' ? S.records : {};
+  S.records = {}; for (const k of RECORD_KEYS) S.records[k] = Number.isFinite(r[k]) && r[k] >= 0 ? r[k] : 0;
+}
+// run: { streak, playT (s), heads, knife, bosses, extracted, wave }
+export function recordRun(S, run) {
+  const R = S.records, beat = [];
+  if (run.streak > R.bestStreak && run.streak > 2) { R.bestStreak = run.streak; beat.push('streak'); }
+  if (run.playT > R.longestRun && run.playT >= 60) { R.longestRun = Math.round(run.playT); beat.push('longest'); }
+  if (run.extracted && run.wave > R.extractWave) { R.extractWave = run.wave; beat.push('extract'); }
+  R.heads += run.heads || 0; R.knife += run.knife || 0; R.bosses += run.bosses || 0;
+  return beat;
+}
+export const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
