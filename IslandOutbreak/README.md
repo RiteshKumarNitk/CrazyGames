@@ -422,6 +422,12 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - **Climber** (from wave 8, cyan eyes, bare and bony with hooked claws): quick, and it vaults barricades,
   sandbags, fences and cars (anything up to 1.6 m: `CLIMB_TOP` in `src/collision.js`) instead of clawing at
   them. Cabin walls, doors, trees and rocks still stop it. Its mission is only dealt once you have reached wave 8.
+- **Hound** (from wave 7, in packs of three, more at night; orange-red eyes): a dead dog on four legs with mangy
+  fur, bare ribs and its spine showing through. It has a rig of its own shape (`HOUND` in `src/zombieModel.js`):
+  a gallop, a lunge with the jaws wide for the bite, and it falls on its side with its legs kicking. Fast (5.4 m/s)
+  and weak (45 hp, 5 a bite). A pack rises together; each hound swings round to one side of you (3.4 m out) before
+  it rushes in, so the danger arrows matter. Its head is low and out in front. Barks and snarls; "Snarling" in the
+  subtitles; a mission (Put down 9 Hounds) once you have reached wave 7.
 - **The Howler** (every 20th wave instead of the Abomination; 10 and 30 stay the Abomination): a tall, lean boss
   with green glowing cracks. It crouches, then leaps at where you stood and lands with a shockwave (roll or
   sidestep as it crouches); below 60% it stops to howl and runners and climbers come; below 30% it is frenzied and
@@ -437,7 +443,9 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   30% more, longer reach, bigger knock-back and stagger). One is carried; each has its own first-person model.
 - **Records** (Missions > Records): best waves per mode, highest extraction, kills, headshots, bosses beaten,
   knife kills, best kill streak, runs, longest run, extractions and second chances; the results card says when a
-  run beat the best streak, longest run or highest extraction.
+  run beat the best streak, longest run or highest extraction. Exploring: cupboards searched, doorways boarded
+  up and the average break. Landings: for each place a run started, its runs and best wave (`save.landings`;
+  deaths are counted too, for tuning). Nothing leaves the device.
 - **Danger arrows and subtitles** (Settings): arrows round the crosshair point at zombies within 8 m that are out
   of view (on by default); subtitles say what a sound is and where it came from ("Groaning behind you", "Acid
   spat to the left", "Ground slam", the bosses), never the same one twice within 3.5 s (off by default). Both
@@ -475,6 +483,19 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   keeps it; quitting mid-wave goes back to the break before that wave. The main page then shows Continue
   survival ("Classic, wave 7 next"), and Play starts a new run. Dying (before the second chance) or extracting
   clears it. A daily run continues only on its own day. Quitting also keeps the best wave reached.
+- **Sleepers**: the dead lie on the floors of the buildings, in front of the furniture you search: up to 8 at the
+  start of a run (none within 16 m of where you land) and 3 more at every break, at sites over 40 m away (at most 10
+  at once; 6 on phones). They get up when you come within 2.6 m, or within 6.5 m in plain sight (not through a
+  wall), at a gunshot within 18 m, at a blast nearby, or when hurt; a knife does not wake the others. One killed
+  in its sleep stays down. Sleepers are not part of a wave: they never hold up its end, and they are hidden on the
+  maps.
+- **Boarding up a doorway**: in the break, stand at a doorway of a building and press B (or Build): the
+  barricade (25 coins, counts towards the 3) fits across the opening, so any building can be your fort. The prompt
+  shows "Doorway: B board it up". It works like any barricade: zombies claw it down, climbers vault it.
+- **A long break**: the break stays the player's, but after 150 s the dead start to drift in, one every 18 s (at
+  most 4 at once), with a toast. They are not part of the next wave.
+- **The maps**: search spots within 45 m show on the corner map, gold while full and grey once searched; the island
+  map (M) says how many are left at each site ("9 of 18 to search", or Searched).
 
 ## Files
 - `src/main.js` game flow, waves, HUD, input. `src/player.js` movement, the avatar's animation layers and IK, and the cameras.

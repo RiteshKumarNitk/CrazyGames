@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import { Track, ISLAND1, CAMP } from '../src/island/track.js';
 import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
-import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS } from '../src/zombies.js';
+import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE } from '../src/zombies.js';
 import { buildZombieRig, KINDS, VARIANTS } from '../src/zombieModel.js';
-import { waveSpec, isNight, isBoss, INTRO, bossFor } from '../src/waves.js';
+import { waveSpec, isNight, isBoss, INTRO, bossFor, PACK } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
 import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
 import { Pickups, Grenades, FUSE } from '../src/pickups.js';
@@ -1228,6 +1228,67 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   check(savedRun({ cont: C }) === C && !savedRun({}) && !savedRun({ cont: { ...C, v: 0 } }) && !savedRun({ cont: { ...C, mode: 'nope' } }), 'a saved run is kept only when it is whole and of a known mode');
   check(!savedRun({ cont: { ...C, mode: 'daily', day: '2020-01-01' } }, '2020-01-02') && !!savedRun({ cont: { ...C, mode: 'daily', day: '2020-01-02' } }, '2020-01-02'), "a daily run can be continued only on its own day");
   check(KEY_ACTIONS.some((a) => a.id === 'wave' && a.def === 'KeyN'), 'the next wave has its own key (N), and waits for it');
+
+  // ---- a doorway boarded up: the barricade fits across the opening, and a Walker inside cannot get out through it
+  const front = hb.ops.find((o) => o.k === 'd' && o.ext), out = Math.sign(front.fixed) || 1;
+  const lp = (along, across) => (front.horiz ? hb.toWorld(along, across) : hb.toWorld(across, along));
+  const [dcx, dcz] = lp(front.c, front.fixed), [ox, oz] = lp(front.c, front.fixed + out * 1.5);
+  const DW = houses.doorwayNear({ x: ox, z: oz }, null), [wax, waz] = front.horiz ? [hb.c, -hb.s] : [hb.s, hb.c];
+  check(DW && Math.hypot(DW.x - dcx, DW.z - dcz) < 0.05 && Math.abs(Math.cos(DW.yaw) * wax - Math.sin(DW.yaw) * waz) > 0.99 && !houses.doorwayNear({ x: ox + 30, z: oz + 30 }, null), 'standing at a building\'s doorway finds it, and a barricade there lies along the wall');
+  const BB = new Barricades(scene, gB.solids, gB.nav), bar = BB.add({ x: DW.x, z: DW.z, yaw: DW.yaw, y: hb.floorY }, gB);
+  const [inx, inz] = lp(front.c, front.fixed - out * 1.6), [pox, poz] = lp(front.c, front.fixed + out * 2.4);
+  const PD = new Player(scene, gB, houses); PD.spawn(pox, poz, 0);
+  const zd = new Zombie('walker', scene); zd.place(inx, inz, gB); zd.rise = 0; zd.speedMul = 1;
+  let dBite = 0, crossed = false;
+  for (let i = 0; i < 60 * 3; i++) { gB.nav.setGoal(PD.pos.x, PD.pos.z); zd.update(dt, PD, [zd], gB, () => { dBite++; }, houses, null, null); const [, lz] = hb.toLocal(zd.pos.x, zd.pos.z), [lx2] = hb.toLocal(zd.pos.x, zd.pos.z); if ((front.horiz ? lz : lx2) * out > Math.abs(front.fixed) + 0.3 && Math.hypot(zd.pos.x - dcx, zd.pos.z - dcz) < 1.5) crossed = true; }
+  check(!dBite && !crossed && bar.mesh.position.y === hb.floorY, `a boarded doorway keeps a Walker inside from getting through it (${dBite} bites)`);
+  gB.solids.remove(bar.id); zd.dispose();
+
+  // ---- sleepers: lying on the floor, they get up when the player comes close or in sight, when hurt, or die where they lie
+  const site = S[0], open = (dx, dz) => ({ pos: new THREE.Vector3(site.land.x + dx, gB.height(site.land.x + dx, site.land.z + dz), site.land.z + dz), hp: 100 });
+  const zsl = new Zombie('walker', scene); zsl.sleepAt(site.land.x, site.land.z, 0, gB);
+  const lying = zsl.headPoint(new THREE.Vector3()).y - zsl.pos.y, start = zsl.pos.clone();
+  const run = (z, P, s) => { for (let i = 0; i < 60 * s; i++) z.update(dt, P, [z], gB, () => {}, houses, null, null); };
+  run(zsl, open(SLEEP.see + 3, 0), 2);
+  const slept = zsl.sleep > 0 && zsl.wakeT === 0 && zsl.pos.distanceTo(start) < 1e-6;
+  run(zsl, open(SLEEP.see - 1.5, 0), 0.1);
+  const woke = zsl.wakeT > 0; run(zsl, open(SLEEP.see - 1.5, 0), WAKE + 0.2);
+  check(lying < 0.4 && slept && woke && zsl.sleep === 0 && zsl.extra, `a sleeper lies still (head ${lying.toFixed(2)} m up) until the player is in sight within ${SLEEP.see} m, then gets up`);
+  // indoors: a wall between them keeps it asleep; close by, it wakes anyway
+  const [kx, kz] = hb.toWorld((bed.x0 + bed.x1) / 2, (bed.z0 + bed.z1) / 2), kf = gB.solids.free(kx, kz, 0.4, null, 2);
+  const zk = new Zombie('walker', scene); zk.sleepAt(kf.x, kf.z, 0, gB);
+  let behind = null; for (let a = 0; a < 6.28 && !behind; a += 0.2) { const x = kf.x + Math.cos(a) * 5, z = kf.z + Math.sin(a) * 5; if (houses.segBlocked(kf, { x, z })) behind = { pos: new THREE.Vector3(x, 0, z), hp: 100 }; }
+  run(zk, behind, 1); const wallSleep = zk.sleep > 0 && zk.wakeT === 0;
+  run(zk, { pos: new THREE.Vector3(kf.x + 1.5, 0, kf.z), hp: 100 }, 0.05);
+  check(wallSleep && zk.wakeT > 0, 'a sleeper behind a wall does not see the player; one right next to it wakes anyway');
+  const zh = new Zombie('walker', scene); zh.sleepAt(site.land.x + 3, site.land.z, 0, gB); zh.damage(10, null);
+  const zx = new Zombie('walker', scene); zx.sleepAt(site.land.x - 3, site.land.z, 0, gB); const killed = zx.damage(1e4, null);
+  check(zh.wakeT > 0 && zh.alive && killed && !zx.alive && zx.deathT === 1, 'a shot sleeper wakes at once; a killed one stays down where it lay');
+  for (const z of [zsl, zk, zh, zx]) z.dispose();
+
+  // ---- hounds: packs from wave 7, they swing round to the player's side, then rush in and bite
+  check(!waveSpec(6).queue.includes('hound') && INTRO[7] === 'hound' && waveSpec(7).queue.slice(1, 1 + PACK).every((k) => k === 'hound') && waveSpec(7).queue.length === Math.round(6 + 7 * 3.2), `hounds first come at wave 7, a pack of ${PACK} early on, and the wave is no bigger for it`);
+  let hn = 0, paired = 0; for (let s = 1; s <= 40; s++) { const q = waveSpec(14, rng(s)).queue; q.forEach((k, i) => { if (k === 'hound') { hn++; if (q[i - 1] === 'hound' || q[i + 1] === 'hound') paired++; } }); }
+  check(hn > 20 && paired / hn > 0.9, `hounds come in packs, not one at a time (${paired} of ${hn} next to another)`);
+  const PH = new Player(scene, gB, houses); PH.spawn(site.land.x, site.land.z, 0);
+  const zh2 = new Zombie('hound', scene), hx = site.land.x + 18, hz = site.land.z; zh2.place(hx, hz, gB); zh2.rise = 0; zh2.speedMul = 1;
+  const bearing = () => Math.atan2(zh2.pos.x - PH.pos.x, zh2.pos.z - PH.pos.z), b0 = bearing();
+  let hb2 = 0, swung = null, closest = 99, ht = 0;
+  for (; ht < 60 * 10 && !hb2; ht++) { gB.nav.setGoal(PH.pos.x, PH.pos.z); zh2.update(dt, PH, [zh2], gB, () => { hb2++; }, houses, null, null); const d = zh2.pos.distanceTo(PH.pos); closest = Math.min(closest, d); if (swung === null && d < TYPES.hound.pack.close) { const a = bearing() - b0; swung = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))); } }
+  check(hb2 > 0 && swung > 0.5 && closest > 0.5, `a hound circles round (${(swung || 0).toFixed(2)} rad off its line) before it bites (${(ht / 60).toFixed(1)} s), without running into the player`);
+  const hp = zh2.headPoint(new THREE.Vector3()), fromP = new THREE.Vector3(hp.x + Math.sin(zh2.face) * 4, hp.y, hp.z + Math.cos(zh2.face) * 4), dirH = hp.clone().sub(fromP).normalize();
+  const hh = zh2.hitTest(fromP, dirH, 10);
+  check(hh && hh.head && hp.y - zh2.pos.y < 0.9, 'a hound\'s head is low and out in front, and a shot there is a headshot');
+  zh2.damage(1e4, new THREE.Vector3(1, 0, 0)); for (let i = 0; i < 60; i++) zh2.update(dt, PH, [zh2], gB, () => {}, houses, null, null);
+  check(!zh2.alive && Math.abs(zh2.rig.body.rotation.z) > 1.3, 'a dead hound falls over on its side');
+  zh2.dispose();
+  const hm = MISSIONS.find((m) => m.id === 'hound');
+  check(hm && !hm.when({ best: 5 }) && hm.when({ best: 7 }) && hm.test({ type: 'hound' }), 'the hound mission comes once a player has seen wave 7');
+
+  // ---- the local counters: the new ones are kept, unknown ones dropped, landings cleaned
+  const SM = { metrics: { searched: 4, boarded: 2, breaks: 3, breakS: 90, straggle: 1, bogus: 5 }, landings: { hollow: { name: 'Pine Hollow', runs: 2, deaths: 1, best: 6 }, bad: 'x', neg: { runs: -3 } } };
+  initMetrics(SM);
+  check(SM.metrics.searched === 4 && SM.metrics.breakS === 90 && SM.metrics.boarded === 2 && !('bogus' in SM.metrics) && SM.landings.hollow.best === 6 && !SM.landings.bad && SM.landings.neg.runs === 0, 'the new counters (searches, boarded doorways, breaks, landings) survive a reload and bad values are cleaned');
 }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

@@ -230,6 +230,24 @@ export class Houses {
     return best;
   }
   *lootSpots() { for (const b of this.blds) for (const L of b.loot) yield L; }
+  // the nearest doorway of a walk-through building within reach of p (in front of yaw, or right at it):
+  // { x, z, yaw, w, b } where yaw turns a barricade across it, or null
+  doorwayNear(p, yaw = null, reach = 2.6) {
+    let best = null, bd = reach;
+    const fx = yaw === null ? 0 : Math.sin(yaw), fz = yaw === null ? 0 : Math.cos(yaw);
+    for (const b of this.blds) {
+      if (b.tpl.container || p.x < b.foot.x0 - 4 || p.x > b.foot.x1 + 4 || p.z < b.foot.z0 - 4 || p.z > b.foot.z1 + 4) continue;
+      for (const o of b.ops) {
+        if (o.k !== 'd') continue;
+        const [x, z] = o.horiz ? b.toWorld(o.c, o.fixed) : b.toWorld(o.fixed, o.c);
+        const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+        if (d >= bd || (yaw !== null && d > 1.2 && (dx * fx + dz * fz) / d < 0.35)) continue;
+        const [ax, az] = o.horiz ? [b.c, -b.s] : [b.s, b.c]; // the wall's direction in the world
+        bd = d; best = { x, z, yaw: Math.atan2(-az, ax), w: o.w, b };
+      }
+    }
+    return best;
+  }
   // ground hooks
   floorAt(x, z) {
     for (const h of this.list) if (x > h.outer.x0 && x < h.outer.x1 && z > h.outer.z0 && z < h.outer.z1 && h.onFloor(x, z)) return h.floorY;

@@ -12,7 +12,7 @@ export function sideOf(ang) { const a = Math.abs(ang); return a < 0.6 ? 'ahead' 
 export function threats(px, pz, yaw, zombies, out = [], near = THREAT.near, fov = THREAT.fov, max = THREAT.max) {
   out.length = 0;
   for (let i = 0; i < zombies.length; i++) {
-    const z = zombies[i]; if (!z.alive || z.rise > 0 || z.lured) continue;
+    const z = zombies[i]; if (!z.alive || z.rise > 0 || z.lured || z.sleep > 0) continue;
     const d = Math.hypot(z.pos.x - px, z.pos.z - pz); if (d > near) continue;
     const ang = viewAngle(px, pz, yaw, z.pos.x, z.pos.z); if (Math.abs(ang) < fov) continue;
     const k = 1 - d / near;
@@ -24,7 +24,7 @@ export function threats(px, pz, yaw, zombies, out = [], near = THREAT.near, fov 
 
 // what each sound reads as; {side} is filled with where it came from
 export const CAPTION = {
-  walker: 'Groaning {side}', runner: 'Shrieking {side}', climber: 'Clattering shriek {side}', spitter: 'Gurgling {side}', bloater: 'Wet gurgling {side}',
+  hound: 'Snarling {side}', walker: 'Groaning {side}', runner: 'Shrieking {side}', climber: 'Clattering shriek {side}', spitter: 'Gurgling {side}', bloater: 'Wet gurgling {side}',
   brute: 'Heavy roar {side}', boss: 'The Abomination roars {side}', spit: 'Acid spat {side}', burst: 'A Bloater bursts {side}', slam: 'Ground slam {side}',
   rock: 'Rock thrown {side}', windup: 'Something winds up {side}', howl: 'The Howler howls {side}', leap: 'The Howler leaps {side}',
 };

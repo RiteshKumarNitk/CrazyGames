@@ -2,7 +2,7 @@
 
 Read this before changing anything. It holds what the code and README do not: how the owner works, the rules
 that must not break, the current state, and the traps already found. README.md describes every feature and file;
-IOS.md covers the iOS app. Last updated 2026-12-22.
+IOS.md covers the iOS app. Last updated 2026-12-22 (evening).
 
 ## The project in one paragraph
 
@@ -92,9 +92,12 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 - **Phone buttons.** Buttons are listed in `BUTTONS` in `src/touch.js`. Those in `SAFE` (grenade, flare,
   build) act when the finger lifts, and a slide over 22 px turns into a camera drag. Those in `NO_HIDE` (fire,
   pause, use, stick) cannot be hidden in the layout editor.
-- **Performance.** Zombie rigs are pooled: 8 kinds x 12 looks = 96. Adding a zombie kind means updating
+- **Performance.** Zombie rigs are pooled: 9 kinds x 12 looks = 108. Adding a zombie kind means updating
   `KINDS` in `src/zombieModel.js`, `TYPES` in `src/zombies.js`, the sound map in `src/sfx.js`, the wave mix in
-  `src/waves.js` and the tests.
+  `src/waves.js` and the tests. A body that is not a person's shape brings its own joint layout (`lay`, as the
+  hound's `HOUND`) and its own animate and death code (`T.quad`).
+- **Sound bank budget.** `npm test` keeps all baked sounds under 12 MB; a new recipe may need fewer variations or
+  a shorter length.
 - **Capacitor plugins** must match core 8.x (for example `@capacitor/preferences` 8.0.1). The 9.x plugins need
   core 9.
 
@@ -111,25 +114,22 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-Committed up to `3daf270` (the controls work: safe phone buttons, the button layout editor, key rebinding).
+Committed up to `5c0fb0c`: the sites with buildings (`src/buildings.js`), the random landing with the helicopter
+(`src/heli.js`), the player-paced break (N or Start wave) and Continue after Save and quit.
 
-Not committed at handoff (check `git status`; the owner may have committed since). The owner asked for a better
-island, a different landing every run, Continue after quitting, and free time between waves:
-- **Sites with buildings** (`src/buildings.js`). Five sites placed round the island when it is made: Pine Hollow
-  (bungalow and cottages), Old Flats (two blocks of flats), Harbour Yard (warehouse and containers), Fuel Stop
-  and Miller Farm. Rooms, furniture, windows, and 81 cupboards and lockers to search (hold Use). Walls go into
-  `ground.solids` (movement and the nav flow field); bullets use `houses.rayHit`, bites and sight lines use
-  `houses.segBlocked`.
-- **Random landing** with a helicopter drop-off (`src/heli.js`, the `heli` sound). A new run starts at the
-  camp or at a site, never the same one twice in a row (`save.lastLand`). `?debug&land=farm` picks one.
-- **The break is the player's.** After a wave the next one starts only on N (Settings > Keys) or the Start wave
-  button on phones. Only the attract demo counts down by itself.
-- **Continue.** Save and quit (and every wave end) writes `save.cont` (`snapRun` in main.js, checked by
-  `savedRun` in modes.js); the main page's Continue resumes it. Game over or finishing a run deletes it.
-- **Checks.** Unit tests for sites, rooms, doors, loot and the saved run; the `sites` e2e scenario.
-
-`npm test` and every e2e scenario passed on 2026-12-22 (headless Chrome only). The debug APK
-was rebuilt with this work. Commit after the owner says yes.
+Not committed at handoff (check `git status`; the owner may have committed since). The owner said "implement them
+all" to these six ideas:
+- **Sleepers** in the site buildings (`sleepAt`, `wake`, `SLEEP` in `src/zombies.js`; `placeSleepers` in
+  main.js). They and the long-break stragglers have `z.extra = true`: never counted for a wave's end.
+- **Boarding up doorways**: B at a site doorway (`houses.doorwayNear`, `freeDoorway` in main.js).
+- **Search spots on the maps** (`src/minimap.js`), sleepers hidden there.
+- **A long break**: stragglers after 150 s (`STRAGGLE`, `straggle()` in main.js).
+- **Local analytics**: new `METRIC_KEYS` and `save.landings` (`initMetrics` in `src/gameplay.js`), shown in
+  Missions > Records.
+- **Hounds**: zombie dogs in packs from wave 7 (`hound` in TYPES, `HOUND` layout and `buildHound` in
+  `src/zombieModel.js`, `animateQuad`, packs in `src/waves.js` and the spawner, `z_bark`/`z_snarl` sounds, a
+  mission).
+- **Checks**: unit tests for all of it; the `dangers` e2e scenario.
 
 Kept for later, from a reference picture the owner sent: armoured zombies (a firefighter in a helmet), a bigger
 container yard, ornate guns.
@@ -139,7 +139,7 @@ container yard, ornate guns.
 - New guns: Assault Rifle, Crossbow, Flamethrower, Grenade Launcher, Revolver, a Minigun drop.
 - Mobile controls: layout presets, a grenade aim arc (hold and drag), a first-run hint about the layout editor.
 - Gamepad support on computers.
-- Zombie dogs (fast, in packs) and an Alpha; zombies drawn by gunfire; a Screamer.
+- An Alpha hound that leads a pack; a Screamer that calls zombies; sleeping hound packs.
 - Game feel: a boss intro card, slow motion on the last kill of a wave, coins flying to the counter, hit-stop.
 - Analytics on which buttons players move or hide.
 

@@ -64,10 +64,20 @@ export class MiniMap {
     c.rotate(rot);
     const [px, pz] = this.toPx(player.pos.x, player.pos.z);
     c.drawImage(this.img, -px * k, -pz * k, this.img.width * k, this.img.height * k);
+    // search spots within 45 m: gold while there is something to find, grey once searched
+    if (this.houses && this.houses.blds) for (const b of this.houses.blds) {
+      if (Math.abs(b.cx - player.pos.x) > 60 || Math.abs(b.cz - player.pos.z) > 60) continue;
+      for (const L of b.loot) {
+        const dx = L.x - player.pos.x, dz = L.z - player.pos.z; if (dx * dx + dz * dz > 45 * 45) continue;
+        c.fillStyle = L.stock ? '#ffd23a' : '#7d7d78'; c.globalAlpha = L.stock ? 1 : 0.8;
+        c.fillRect((dx / PX) * k - 1.8, (dz / PX) * k - 1.8, 3.6, 3.6);
+      }
+      c.globalAlpha = 1;
+    }
     // zombies
     const seen = night ? (night === true ? 40 : night) : range * 1.5; // night: true or a range in metres (the watchtower)
     for (const zb of zombies) {
-      if (!zb.alive) continue;
+      if (!zb.alive || zb.sleep > 0) continue; // a sleeper is a surprise
       const dx = zb.pos.x - player.pos.x, dz = zb.pos.z - player.pos.z, d = Math.hypot(dx, dz);
       if (d > seen) continue;
       let mx = (dx / PX) * k, mz = (dz / PX) * k;
@@ -99,7 +109,7 @@ export class MiniMap {
     const at = (x, z) => { const [a, b] = this.toPx(x, z); return [ox + a * sc, oy + b * sc]; };
     // zones with live zombie counts
     const counts = new Map();
-    for (const zb of zombies) if (zb.alive) { const zn = nearestZone(zb.pos.x, zb.pos.z); counts.set(zn, (counts.get(zn) || 0) + 1); }
+    for (const zb of zombies) if (zb.alive && !(zb.sleep > 0)) { const zn = nearestZone(zb.pos.x, zb.pos.z); counts.set(zn, (counts.get(zn) || 0) + 1); }
     c.textAlign = 'center'; c.font = `bold ${Math.round(12 * sc + 6)}px system-ui, sans-serif`;
     for (const Z of ZONES) {
       const [x, y] = at(Z.x, Z.z), n = counts.get(Z.name) || 0;
@@ -114,9 +124,12 @@ export class MiniMap {
     if (this.houses && this.houses.sites) for (const s of this.houses.sites) {
       const [x, y] = at(s.x, s.z);
       c.font = `bold ${Math.round(10 * sc + 6)}px system-ui, sans-serif`; c.fillStyle = '#000a'; c.fillText(s.name, x + 1, y + 1); c.fillStyle = '#bfe3ff'; c.fillText(s.name, x, y);
+      // how much is left to search there
+      let left = 0, all = 0; for (const b of s.blds || []) for (const L of b.loot) { all++; if (L.stock) left++; }
+      if (all) { const t = left ? `${left} of ${all} to search` : 'Searched'; c.font = `${Math.round(8 * sc + 6)}px system-ui, sans-serif`; c.fillStyle = '#000a'; c.fillText(t, x + 1, y + 12 * sc + 7); c.fillStyle = left ? '#ffd23a' : '#b0b0a8'; c.fillText(t, x, y + 12 * sc + 6); }
     }
     for (const zb of zombies) {
-      if (!zb.alive) continue;
+      if (!zb.alive || zb.sleep > 0) continue;
       const [x, y] = at(zb.pos.x, zb.pos.z);
       c.fillStyle = zb.T.color || '#ff2a2a'; c.strokeStyle = '#400'; c.lineWidth = 1;
       c.beginPath(); c.arc(x, y, Math.max(2.5, 2 * sc) * (zb.T.scale > 1.2 ? 1.6 : 1), 0, Math.PI * 2); c.fill(); c.stroke();

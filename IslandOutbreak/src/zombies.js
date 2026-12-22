@@ -1,6 +1,7 @@
 // Zombies: the type table, chase AI with separation, rising out of the ground, melee attacks, hits and death.
 // Types: Walker (the crowd), Runner (fast, weak), Brute (huge, charges, smashes doors), Spitter (keeps its
-// distance and lobs acid), Bloater (swells up and explodes; the blast hurts zombies too).
+// distance and lobs acid), Bloater (swells up and explodes; the blast hurts zombies too), Hound (a dead dog on four
+// legs: fast and low, comes in packs that circle round the player before they close in).
 import { CLIMB_TOP } from './collision.js';
 import * as THREE from 'three';
 import { takeZombieRig, releaseZombieRig, VARIANTS, SPINE_Y, LEG, ZMAT, BOSS_GLOW, HOWL_GLOW } from './zombieModel.js';
@@ -41,6 +42,10 @@ export const TYPES = {
     tip: 'Vaults barricades, sandbags and cars. Only walls and doors stop it.' },
   bloater: { name: 'Bloater', hp: 140, speed: 1.15, dmg: 0, reach: 0, rate: 1, scale: 1.06, radius: 0.55, coins: 10, knock: 0.6, color: '#ffd84a', explode: { radius: 4.5, dmg: 38, zdmg: 160, door: 160, fuse: 0.9, trigger: 2.4 },
     hits: [[1.69, 0.24, true], [1.15, 0.42, false], [0.55, 0.28, false]], tip: 'Explodes when it gets close. Shoot it near other zombies.' },
+  // from wave 7, in packs of three: quick and low, they swing round to the player's sides, then dash in and bite.
+  // hits: [height, radius, head, how far ahead of the feet] (a dog's head is out in front)
+  hound: { name: 'Hound', hp: 45, speed: 5.4, dmg: 5, reach: 1.2, rate: 0.6, scale: 1, radius: 0.36, coins: 4, knock: 1.6, color: '#ff6a3a', quad: true, pack: { ring: 3.4, close: 4.5, far: 26 },
+    hits: [[0.7, 0.14, true, 0.8], [0.62, 0.23, false, 0.15], [0.6, 0.2, false, -0.25]], tip: 'Fast and low, in packs. They circle round you, then rush in.' },
   // every 10th wave. Phase 1: ground slams. Phase 2 (below 60%): throws rocks and calls the dead. Phase 3 (below 30%): enraged, charges.
   boss: { name: 'The Abomination', hp: 4000, speed: 1.45, dmg: 35, reach: 2.6, rate: 1.8, scale: 2.1, radius: 1.3, coins: 250, knock: 0, color: '#d84aff', doorDmg: 400, boss: true,
     hits: [[1.69, 0.26, true], [1.25, 0.42, false], [0.55, 0.36, false]],
@@ -56,6 +61,9 @@ export const TYPES = {
 // set by the game: night makes them faster
 export const ZOMBIE_MODS = { speed: 1 };
 
+// sleepers: they wake when the player comes within near metres, or within see metres in plain sight; a shot heard
+// within shot metres wakes them too. Getting up takes WAKE seconds.
+export const SLEEP = { near: 2.6, see: 6.5, shot: 18 }, WAKE = 1.0;
 export const ANIM_NEAR = 24, ANIM_FAR = 40; // zombie pose updates: every frame nearer than ANIM_NEAR, every 2nd, then every 3rd
 const _tg = { x: 0, z: 0 };
 const _v = new THREE.Vector3(), _o = new THREE.Vector3(), _w = new THREE.Vector3(), _c = new THREE.Color(), _fl = { x: 0, z: 0 };
@@ -97,6 +105,10 @@ export class Zombie {
     this.crawl = false; this.armLost = false; this.dstyle = null; this.dside = 1; this.impacted = false; this.slideV = 0;
     this.lift = 0; // a climber going over something low: how high it is lifted
     this.released = false; this.stepT = null; this.beepT = 0; this.atkSnd = false; this.lured = false; // the last four: main.js
+    // extra: not part of the wave (sleepers in the buildings, stragglers in a long break); sleep: lying on the floor
+    // until something wakes it; wakeT: getting up (the fall played backwards)
+    this.extra = false; this.sleep = 0; this.wakeT = 0; this.woke = false;
+    this.flank = (this.id % 2 ? 1 : -1) * (0.8 + Math.random() * 0.7); this.flanking = false; // a hound's side of the circle
     if (this.T.boss) ZMAT.glow[this.type].color.setHex((this.T.glow || BOSS_GLOW)[0]);
   }
   place(x, z, ground) {
@@ -104,6 +116,13 @@ export class Zombie {
     this.rise = 1; // rises out of the ground
     this.rig.root.position.copy(this.pos);
   }
+  // lying asleep on a floor at (x, z) with its feet towards face (the body stretches out behind)
+  sleepAt(x, z, face, ground) {
+    this.place(x, z, ground); this.rise = 0; this.sleep = 1; this.extra = true; this.wakeT = 0; this.face = face;
+    this.dstyle = 'back'; this.deathT = 1; this.impacted = true; this.slideV = 0; this.animateDeath(0);
+  }
+  // something woke it: it gets up over WAKE seconds (sooner when hurt)
+  wake(fast = false) { if (this.sleep > 0 && this.wakeT <= 0 && this.alive) { this.wakeT = fast ? WAKE * 0.6 : WAKE; this.woke = true; } }
   // a lost zombie (stuck far away) comes back somewhere it can reach the player from: it rises there again
   relocate(x, z, ground) { this.place(x, z, ground); this.vel.set(0, 0, 0); this.knock.set(0, 0, 0); this.stillT = 0; this.ax = x; this.az = z; this.lost = false; this.viaField = false; this.detourT = 0; this.relocated = (this.relocated || 0) + 1; }
   // hit volumes in world space
@@ -111,8 +130,8 @@ export class Zombie {
     if (!this.alive || this.rise > 0.5) return null;
     let best = null;
     const s = this.size;
-    for (const [cy, r, head] of this.T.hits) {
-      this.part(cy, _w);
+    for (const [cy, r, head, fw] of this.T.hits) {
+      this.part(cy, _w, fw || 0);
       _v.set(_w.x - o.x, _w.y - o.y, _w.z - o.z);
       const b = _v.dot(d), c = _v.lengthSq() - (r * s) ** 2;
       if (b < 0 && c > 0) continue;
@@ -126,6 +145,10 @@ export class Zombie {
   damage(n, dir, head = false, cy = -1) {
     if (!this.alive) return false;
     this.hp -= n; this.hitT = 0.12;
+    if (this.sleep > 0) { // hit in its sleep: it wakes, or dies where it lies
+      if (this.hp <= 0) { this.alive = false; this.sleep = 0; this.wakeT = 0; this.impacted = false; this.slideV = 0; if (dir) this.knock.addScaledVector(dir, 1.2 * this.T.knock).setY(0); return true; }
+      this.wake(true); this.flashT = 0.09; return false;
+    }
     this.wound(n, head, cy);
     if (dir) this.knock.addScaledVector(dir, 2.2 * this.T.knock).setY(0);
     this.react(n, dir, head);
@@ -141,7 +164,7 @@ export class Zombie {
   // gore (looks, plus a crawler is slower): a heavy hit to the legs can leave a walker or runner crawling, a heavy hit
   // to the body can tear an arm off, and so can a big killing blow. Never the boss or a brute.
   wound(n, head, cy) {
-    const T = this.T; if (T.boss || T.doorDmg || this.rise > 0) return;
+    const T = this.T; if (T.boss || T.doorDmg || T.quad || this.rise > 0) return;
     const big = n / this.maxHp;
     if (this.hp > 0) {
       if (cy >= 0 && cy < 0.9 && !this.crawl && (this.type === 'walker' || this.type === 'runner') && big >= 0.3 && Math.random() < 0.6) { this.crawl = true; this.chargeT = 0; }
@@ -169,7 +192,7 @@ export class Zombie {
   // how it falls: away from the shot, on its face when it was running, big ones drop to their knees first
   dieStyle(dir, head) {
     const T = this.T, sp = Math.hypot(this.vel.x, this.vel.z);
-    this.dstyle = T.boss || T.doorDmg ? 'knees' : T.gait === 'run' && sp > 2 ? 'fwd' : head ? 'back' : ['back', 'back', 'fwd', 'side'][Math.floor(Math.random() * 4)];
+    this.dstyle = T.quad ? 'side' : T.boss || T.doorDmg ? 'knees' : T.gait === 'run' && sp > 2 ? 'fwd' : head ? 'back' : ['back', 'back', 'fwd', 'side'][Math.floor(Math.random() * 4)];
     this.dside = Math.random() < 0.5 ? -1 : 1; this.impacted = false;
     this.slideV = T.gait === 'run' ? Math.min(3, sp * 0.6) : 0;
     if (FX && !dir && !this.T.explode) FX.hit(this.center(_v), null, { kill: true, kind: this.type }); // blasts and turrets
@@ -186,9 +209,28 @@ export class Zombie {
       if (this.deathT > 0.55 && this.boomT < 0) this.dead = true;
       return;
     }
+    if (this.sleep > 0) { // asleep on the floor, or getting up
+      const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z, d = Math.hypot(dx, dz);
+      if (this.wakeT > 0) {
+        this.wakeT = Math.max(0, this.wakeT - dt); this.deathT = this.wakeT / WAKE;
+        let da = Math.atan2(dx, dz) - this.face; da = Math.atan2(Math.sin(da), Math.cos(da)); this.face += da * Math.min(1, dt * 3);
+        this.animateDeath(0);
+        if (this.wakeT === 0) { this.sleep = 0; this.deathT = 0; R.body.position.set(0, 0, 0); R.body.rotation.set(0, 0, 0); this.ax = NaN; }
+        return;
+      }
+      // the player close by, or in plain sight a little further off
+      if (player.hp > 0 && (d < SLEEP.near || (d < SLEEP.see && !(houses && houses.segBlocked(this.pos, player.pos))))) this.wake();
+      R.root.position.copy(this.pos);
+      return;
+    }
     if (this.rise > 0) { // climb out of the ground
       this.rise = Math.max(0, this.rise - dt * (T.gait === 'run' ? 1.8 : 1.2));
       R.root.position.set(this.pos.x, this.pos.y - this.rise * 1.9 * this.size, this.pos.z);
+      if (T.quad) { // a dog scrabbles up out of the dirt, front paws first
+        R.armL.rotation.x = -1.1 + Math.sin(this.rise * 40) * 0.5; R.armR.rotation.x = -1.1 - Math.sin(this.rise * 40) * 0.5; R.spine.rotation.x = -0.6 * this.rise; R.jaw.rotation.x = 0.4;
+        R.root.rotation.y = this.face = Math.atan2(player.pos.x - this.pos.x, player.pos.z - this.pos.z);
+        return;
+      }
       R.armL.rotation.set(-Math.PI * (0.5 + this.rise * 0.45) + Math.sin(this.rise * 40) * 0.2, 0, -0.2); R.armR.rotation.set(-Math.PI * (0.5 + this.rise * 0.45) - Math.sin(this.rise * 40) * 0.2, 0, 0.2);
       R.elbowL.rotation.x = R.elbowR.rotation.x = -0.5 - Math.sin(this.rise * 30) * 0.3; // clawing out of the dirt
       R.spine.rotation.x = 0.6 * this.rise; R.body.rotation.z = Math.sin(this.rise * 33) * 0.06 * this.rise; R.jaw.rotation.x = 0.5;
@@ -219,11 +261,17 @@ export class Zombie {
     // the boss is too big for a cabin: once the door is open it stands outside it and slams
     let hold = false;
     if (T.boss && houses && living) { const H = houses.houseOf(player.pos.x, player.pos.z); if (H && H.passable()) { const o = H.doorPoint('out', 1.6); gx = o.x - this.pos.x; gz = o.z - this.pos.z; hold = Math.hypot(gx, gz) < 0.8; } }
+    this.flanking = false;
+    if (T.pack && living && clear && !atDoor && dist > T.pack.close && dist < T.pack.far) {
+      const a = Math.atan2(this.pos.x - player.pos.x, this.pos.z - player.pos.z) + this.flank; // the bearing from the player, turned to its side
+      gx = player.pos.x + Math.sin(a) * T.pack.ring - this.pos.x; gz = player.pos.z + Math.cos(a) * T.pack.ring - this.pos.z; this.flanking = true;
+    }
     const gd = Math.hypot(gx, gz);
     let want = 0, sx = 0, sz = 0;
     if (living && !atDoor && !hold && (!direct ? gd > 0.05 : dist > T.reach * 0.8)) {
       want = T.speed * this.speedMul * ZOMBIE_MODS.speed * (this.crawl ? 0.42 : 1);
       sx = gx / gd; sz = gz / gd;
+      if (T.quad && direct && !this.flanking) want *= Math.min(1, Math.max(0.15, (dist - T.reach * 0.7) / 1.6)); // a dog checks its rush as it reaches you
       if (this.detourT > 0) { const c = Math.cos(1.3 * this.detour), s = Math.sin(1.3 * this.detour), tx = sx * c - sz * s; sz = sx * s + sz * c; sx = tx; }
     }
     // brute: a charge in a straight line when the player is in the open at mid range
@@ -307,7 +355,7 @@ export class Zombie {
     if (this.leapH > 0) this.pos.y += this.leapH; // the Howler in the air
     // face the player (or the way it walks)
     const backing = T.ranged && want > 0 && sx * dx + sz * dz < 0;
-    const target = atDoor ? Math.atan2(nav.door.doorCenter().x - this.pos.x, nav.door.doorCenter().z - this.pos.z) : want > 0 && !direct && !backing ? Math.atan2(sx, sz) : Math.atan2(dx, dz);
+    const target = atDoor ? Math.atan2(nav.door.doorCenter().x - this.pos.x, nav.door.doorCenter().z - this.pos.z) : want > 0 && (!direct || this.flanking) && !backing ? Math.atan2(sx, sz) : Math.atan2(dx, dz);
     let da = target - this.face; da = Math.atan2(Math.sin(da), Math.cos(da));
     this.face += da * Math.min(1, (this.chargeT > 0 ? 2 : 5) * dt);
     // attack
@@ -387,8 +435,37 @@ export class Zombie {
     this.summonT -= dt;
     if (living && this.summonT <= 0) { this.summonT = T.call.cool * (ph === 3 ? 0.7 : 1); this.howlT = T.call.time; ev && ev.howl && ev.howl(this, T.call.n + (ph === 3 ? 2 : 0)); }
   }
+  // a hound: a gallop (front and back pairs out of step), the body rocking at the hips, the head low; the bite is a
+  // lunge with the jaws wide, then a snap
+  animateQuad(dt, dist, living) {
+    const R = this.rig, sp = Math.hypot(this.vel.x, this.vel.z);
+    this.moveK += (Math.min(1, sp / 4) - this.moveK) * Math.min(1, dt * 8);
+    const m = this.moveK, w = (this.walkT += dt * (3 + sp * 1.7));
+    this.breath += dt * 3; const br = Math.sin(this.breath);
+    const F = this.fl;
+    F.vx += (-110 * F.x - 11 * F.vx) * dt; F.x += F.vx * dt; F.vz += (-110 * F.z - 11 * F.vz) * dt; F.z += F.vz * dt; F.vh += (-140 * F.h - 12 * F.vh) * dt; F.h += F.vh * dt;
+    const atk = this.swing > 0, u = atk ? 1 - this.swing : 0;
+    const wind = atk ? (u < 0.4 ? ease(u / 0.4) : 1 - ease((u - 0.4) / 0.6)) : 0, strike = atk && u >= 0.4 ? Math.sin(((u - 0.4) / 0.6) * Math.PI) : 0;
+    // legs: front pair, then the back pair half a stride behind; each lower leg folds back as it swings forward
+    const f1 = Math.sin(w), f2 = Math.sin(w + 0.35), b1 = Math.sin(w + Math.PI), b2 = Math.sin(w + Math.PI + 0.35);
+    R.armL.rotation.set(-f1 * 0.75 * m - 0.05, 0, 0); R.armR.rotation.set(-f2 * 0.75 * m - 0.05, 0, 0);
+    R.elbowL.rotation.x = 0.15 + Math.max(0, Math.cos(w)) * 1.1 * m; R.elbowR.rotation.x = 0.15 + Math.max(0, Math.cos(w + 0.35)) * 1.1 * m;
+    R.legL.rotation.set(-0.35 - b1 * 0.6 * m, 0, 0); R.legR.rotation.set(-0.35 - b2 * 0.6 * m, 0, 0);
+    R.kneeL.rotation.x = 0.6 + Math.max(0, -Math.cos(w + Math.PI)) * 0.7 * m; R.kneeR.rotation.x = 0.6 + Math.max(0, -Math.cos(w + Math.PI + 0.35)) * 0.7 * m;
+    // body: bounding up and down, rocking, the lunge
+    R.body.position.set(0, Math.abs(Math.sin(w)) * 0.045 * m + 0.008 * br * (1 - m), 0.32 * strike);
+    R.body.rotation.set(0, 0, Math.sin(w * 0.5) * 0.04 * m + F.z * 0.5);
+    R.spine.rotation.set(Math.sin(w) * 0.09 * m + 0.12 * wind - 0.08 * strike + F.x * 0.4 + 0.02 * br * (1 - m), 0, 0);
+    // head low and ahead when it runs, raised and snarling close to the player
+    const close = living && dist < 5;
+    R.head.rotation.set((close ? 0.15 : -0.05) + Math.sin(w) * 0.12 * m - 0.35 * wind + 0.3 * strike + F.h, Math.sin(w * 0.3) * 0.08, R.tilt);
+    R.jaw.rotation.x = atk ? 0.15 + 0.7 * wind + 0.2 * (1 - strike) * (u > 0.6 ? 0 : 1) : close ? 0.3 + Math.abs(Math.sin(time * 14 + this.id)) * 0.25 : 0.12 + m * 0.18;
+    this.hitT = Math.max(0, this.hitT - dt);
+    this.updateFlash(dt);
+  }
   animate(dt, dist, atDoor, living) {
     const R = this.rig, T = this.T;
+    if (T.quad) { this.animateQuad(dt, dist, living); return; }
     const sp = Math.hypot(this.vel.x, this.vel.z), charging = this.chargeT > 0;
     const st = T.boss ? 'boss' : T.doorDmg ? 'brute' : T.gait === 'run' ? 'run' : T.ranged ? 'spitter' : T.explode ? 'bloater' : 'walker';
     const G = GAIT[st], run = st === 'run' || charging;
@@ -543,6 +620,16 @@ export class Zombie {
   // falling down: a recoil, the knees give, the body drops and hits the ground (or kneels first, for the big ones)
   animateDeath(dt, ground = null) {
     const R = this.rig, t = this.deathT, s = this.dstyle || 'back', big = !!(this.T.boss || this.T.doorDmg);
+    if (this.T.quad) { // a dog goes over on its side, its legs kicking
+      const fall = easeIn(t / 0.35), kick = t > 0.35 && t < 1.6 ? Math.sin(t * 30) * 0.3 * (1.6 - t) : 0;
+      R.body.rotation.set(0, 0, 1.45 * fall * this.dside); R.body.position.set(0, 0.1 * fall, 0); R.spine.rotation.set(0.05, 0, 0);
+      R.armL.rotation.x = -0.4 + kick; R.armR.rotation.x = -0.2 - kick; R.legL.rotation.x = 0.2 - kick; R.legR.rotation.x = 0.35 + kick;
+      R.elbowL.rotation.x = R.elbowR.rotation.x = 0.35; R.kneeL.rotation.x = R.kneeR.rotation.x = 0.4;
+      R.head.rotation.set(0.25 * fall, 0, 0.2 * this.dside); R.jaw.rotation.x = 0.45;
+      if (t > 0.35 && !this.impacted) { this.impacted = true; if (FX) FX.burst(_v.set(this.pos.x, this.pos.y + 0.1, this.pos.z), 5, 0x8a7a5a, { speed: 1.6, up: 0.5, life: 0.5, size: 0.12, grow: 1.3, grav: 1 }); R.setSlot(2, DEAD_EYE); }
+      this.flashT = 0; this.updateFlash(dt); R.root.position.copy(this.pos); R.root.rotation.y = this.face;
+      return;
+    }
     if (this.slideV > 0 && ground) { // a runner skids on with its momentum
       const fx = Math.sin(this.face), fz = Math.cos(this.face), d = this.slideV * dt;
       if (ground.walkable(this.pos.x - fx * d, this.pos.z - fz * d)) { this.pos.x -= fx * d; this.pos.z -= fz * d; this.pos.y = ground.height(this.pos.x, this.pos.z); }
@@ -580,15 +667,18 @@ export class Zombie {
     R.root.rotation.y = this.face;
   }
   // world point at height cy (rig units) on the body's centre line; above the hip it follows the hunch
-  part(cy, out) {
+  // fw: metres ahead of the feet at rig scale (a hound's head); a hound is low and level, so cy is just a height
+  part(cy, out, fw = 0) {
     const s = this.size, lean = this.rig.spine.rotation.x, fx = Math.sin(this.face), fz = Math.cos(this.face);
+    if (this.T.quad) return out.set(this.pos.x + fx * fw * s, this.pos.y + cy * s, this.pos.z + fz * fw * s);
+    if (this.sleep > 0 && this.wakeT === 0) return out.set(this.pos.x - fx * cy * 0.9 * s, this.pos.y + 0.25 * s, this.pos.z - fz * cy * 0.9 * s); // lying on its back
     if (this.crawl && this.alive) { const [f, u] = cy > 1.5 ? [0.97, 0.42] : cy >= 0.9 ? [0.62, 0.34] : [0, 0.15]; return out.set(this.pos.x + fx * f * s, this.pos.y + u * s, this.pos.z + fz * f * s); } // lying low
     let fwd = 0, up = cy;
     if (cy > SPINE_Y) { fwd = Math.sin(lean) * (cy - SPINE_Y); up = SPINE_Y + Math.cos(lean) * (cy - SPINE_Y); }
     return out.set(this.pos.x + fx * fwd * s, this.pos.y + this.rig.body.position.y + up * s, this.pos.z + fz * fwd * s);
   }
-  center(out) { return this.part(1.2, out); }
-  headPoint(out) { return this.part(1.69, out); }
+  center(out) { return this.T.quad ? this.part(0.62, out, 0.15) : this.part(1.2, out); }
+  headPoint(out) { return this.T.quad ? this.part(0.7, out, 0.8) : this.part(1.69, out); }
   dispose() { if (!this.released) { this.released = true; releaseZombieRig(this.rig); } } // the rig goes back to the pool for the next zombie of this look
 }
 

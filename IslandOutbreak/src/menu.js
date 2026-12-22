@@ -351,7 +351,10 @@ export function recordRows(S) {
     ['Waves', [['Best wave, Classic', v(S.best)], ['Best wave, Endless Nights', v(S.bestNights)], ['Best daily wave', v(d.best)], ['Highest extraction', R.extractWave ? `wave ${R.extractWave}` : '-']]],
     ['Fighting', [['Zombies killed', S.kills || 0], ['Headshots', R.heads || 0], ['Bosses beaten', R.bosses || 0], ['Knife kills', R.knife || 0], ['Best kill streak', R.bestStreak ? `x${R.bestStreak}` : '-']]],
     ['Runs', [['Runs played', M.runs || 0], ['Longest run', R.longestRun ? clock(R.longestRun) : '-'], ['Extractions', M.extracted || 0], ['Second chances used', (M.revAd || 0) + (M.revCoins || 0)]]],
+    ['Exploring', [['Cupboards searched', M.searched || 0], ['Doorways boarded up', M.boarded || 0], ['Average break', M.breaks ? clock(Math.round(M.breakS / M.breaks)) : '-']]],
   ];
+  const L = Object.values(S.landings || {}).filter((e) => e.runs).sort((a, b) => b.runs - a.runs);
+  if (L.length) groups.push(['Landings', L.map((e) => [e.name, `best wave ${e.best || '-'}, ${e.runs} run${e.runs > 1 ? 's' : ''}`])]);
   return groups.map(([t, rows]) => `<p class="secT">${t}</p><div class="recs">${rows.map(([k, n]) => `<div><small>${esc(k)}</small><b>${esc(n)}</b></div>`).join('')}</div>`).join('');
 }
 

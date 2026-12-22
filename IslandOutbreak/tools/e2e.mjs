@@ -224,6 +224,47 @@ const scenarios = {
     check(!errs.length, `sites: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
+  // what waits on the island: sleepers in the buildings (a shot wakes them), a boarded doorway, stragglers in a long
+  // break, a hound pack at wave 7, and the records of where the player landed
+  async dangers() {
+    const { page, errs } = await open({ save: { best: 9, coins: 300 }, q: '&land=hollow' });
+    await play(page);
+    const s0 = await page.evaluate(() => { const D = window.__dbg; return { sleepers: D.zombies.filter((z) => z.sleep > 0).length, extra: D.zombies.every((z) => z.extra), left: document.getElementById('leftT').textContent }; });
+    check(s0.sleepers >= 4 && s0.extra && /press N/.test(s0.left), `dangers: the dead lie asleep in the buildings (${s0.sleepers}) and the wave still waits`);
+    // a shot near a sleeper wakes it; it gets up and comes
+    const w = await page.evaluate(() => {
+      const D = window.__dbg, P = D.player.pos, z = D.zombies.filter((q) => q.sleep > 0).sort((a, b) => a.pos.distanceTo(P) - b.pos.distanceTo(P))[0];
+      D.player.spawn(z.pos.x + 12, z.pos.z, -Math.PI / 2); D.step(2); const asleep = z.sleep > 0 && z.wakeT === 0;
+      D.fire(); D.step(2); const waking = z.wakeT > 0; for (let i = 0; i < 90; i++) D.step(1);
+      return { asleep, waking, up: z.sleep === 0 && z.alive };
+    });
+    check(w.asleep && w.waking && w.up, 'dangers: a gunshot wakes a sleeper and it gets up');
+    // board up a doorway of the bungalow
+    const b = await page.evaluate(() => {
+      const D = window.__dbg, H = D.houses, bl = H.blds.find((q) => q.site && q.site.id === 'hollow' && q.tplId === 'bungalow');
+      for (const z of D.zombies) z.alive = false; D.step(2);
+      const o = bl.ops.find((q) => q.k === 'd' && q.ext), [x, z] = o.horiz ? bl.toWorld(o.c, o.fixed) : bl.toWorld(o.fixed, o.c), dx = x - bl.cx, dz = z - bl.cz, d = Math.hypot(dx, dz);
+      D.player.spawn(x + (dx / d) * 1.8, z + (dz / d) * 1.8, Math.atan2(-dx, -dz)); D.step(3);
+      return { prompt: document.getElementById('prompt').textContent };
+    });
+    await page.keyboard.press('KeyB'); await sleep(200);
+    const b2 = await page.evaluate(() => ({ toast: document.getElementById('toast').textContent, n: window.__dbg.save.metrics.boarded }));
+    check(/Doorway/.test(b.prompt) && /Doorway boarded up/.test(b2.toast) && b2.n === 1, `dangers: B at a doorway boards it up (${b.prompt})`);
+    // a long break: the dead drift in, and they are not part of a wave
+    const st = await page.evaluate(() => { const D = window.__dbg; for (let i = 0; i < 175; i++) D.step(30); return { n: D.zombies.filter((z) => z.alive && z.extra && !z.sleep).length, phase: D.run.phase, wave: D.run.wave }; });
+    check(st.n >= 1 && st.phase === 'break' && st.wave === 0, `dangers: after a long break a few stragglers drift in (${st.n}), and the wave still waits`);
+    // wave 7: a hound pack
+    const h = await page.evaluate(() => { const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2); D.wave(7); let n = 0; for (let i = 0; i < 400 && n < 3; i++) { D.step(1); n = D.zombies.filter((z) => z.type === 'hound').length; } const hs = D.zombies.filter((z) => z.type === 'hound'); let far = 0; for (const a of hs) for (const c of hs) far = Math.max(far, a.pos.distanceTo(c.pos)); return { n, far: far.toFixed(1), banner: document.getElementById('banner').textContent }; });
+    check(h.n >= 3 && +h.far < 8 && /Hound/.test(h.banner), `dangers: wave 7 brings a pack of hounds that rise together (${h.n}, ${h.far} m apart)`);
+    // records: the landing and the new counters
+    await page.keyboard.press('KeyP'); await sleep(300); await page.evaluate(() => document.getElementById('btnQuit').click()); await sleep(800);
+    await page.evaluate(() => document.querySelector('[data-panel="missions"]').click()); await sleep(300);
+    await page.evaluate(() => document.querySelector('[data-tab="records"]').click()); await sleep(300);
+    const rec = await page.evaluate(() => document.querySelector('#panel, .panel.show, body').innerText);
+    check(/Pine Hollow/.test(rec) && /Doorways boarded up/.test(rec), 'dangers: Records show where the player landed and what they did there');
+    check(!errs.length, `dangers: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
   // the player's own controls: the phone button layout editor and safe grenade, then key rebinding on a computer
   async controls() {
     const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 3 } });

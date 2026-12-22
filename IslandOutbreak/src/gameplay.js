@@ -123,12 +123,14 @@ export class Barricades {
     return { x: px, z: pz, yaw };
   }
   add(at, ground, hpMul = 1) {
-    const m = barricadeMesh(); m.position.set(at.x, ground.height(at.x, at.z), at.z); m.rotation.y = at.yaw; this.scene.add(m);
+    const m = barricadeMesh(); m.position.set(at.x, Number.isFinite(at.y) ? at.y : ground.height(at.x, at.z), at.z); m.rotation.y = at.yaw; this.scene.add(m);
     const id = this.solids ? this.solids.addBox(at.x, at.z, BARRICADE.hx, BARRICADE.hz, at.yaw, 'barricade') : -1;
     const b = { x: at.x, z: at.z, yaw: at.yaw, hp: BARRICADE.hp * hpMul, max: BARRICADE.hp * hpMul, mesh: m, id, shake: 0 };
     this.list.push(b); this.changed(b); return b;
   }
   changed(b) { if (this.nav) this.nav.invalidate(b.x, b.z, 3); }
+  // a barricade already standing within m metres of (x, z)
+  near(x, z, m = 1) { return this.list.find((b) => Math.hypot(b.x - x, b.z - z) < m) || null; }
   // how far a circle at (x, z) of radius r is from touching barricade b (negative: touching)
   gap(b, x, z, r) {
     const dx = x - b.x, dz = z - b.z, c = Math.cos(b.yaw), s = Math.sin(b.yaw), u = dx * c - dz * s, v = dx * s + dz * c;
@@ -272,10 +274,16 @@ export const extractBonus = (runCoins, wave) => Math.round(Math.max(0, runCoins)
 export const MIDGAME = { minPlay: 90 };
 export const midgameOk = ({ sdk, adWatched, playT }) => !!sdk && !adWatched && playT >= MIDGAME.minPlay;
 // counters kept in the save, for tuning (nothing leaves the device)
-export const METRIC_KEYS = ['runs', 'revOffer', 'revAd', 'revCoins', 'revNo', 'extracted', 'midAds'];
+// searched: cupboards opened; boarded: doorways boarded up; breaks, breakS: breaks between waves and their seconds;
+// straggle: stragglers that came in a long break
+export const METRIC_KEYS = ['runs', 'revOffer', 'revAd', 'revCoins', 'revNo', 'extracted', 'midAds', 'searched', 'boarded', 'breaks', 'breakS', 'straggle'];
 export function initMetrics(S) {
   const m = S.metrics && typeof S.metrics === 'object' ? S.metrics : {};
   S.metrics = {}; for (const k of METRIC_KEYS) S.metrics[k] = Number.isFinite(m[k]) && m[k] >= 0 ? Math.floor(m[k]) : 0;
+  // by landing spot: { id: { name, runs, deaths, best } }
+  const L = S.landings && typeof S.landings === 'object' ? S.landings : {}, n = (v) => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+  S.landings = {};
+  for (const id of Object.keys(L).slice(0, 12)) { const e = L[id]; if (e && typeof e === 'object') S.landings[id] = { name: typeof e.name === 'string' ? e.name.slice(0, 30) : id, runs: n(e.runs), deaths: n(e.deaths), best: n(e.best) }; }
 }
 
 // ------------------------------------------------------------------ records (Missions > Records)
