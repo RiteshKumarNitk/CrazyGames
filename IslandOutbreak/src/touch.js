@@ -22,9 +22,9 @@ export function lookScale(sens, view, zoomK = 1) { return 0.0052 * sens * (view 
 export const LAYOUT_DEFAULTS = { size: 1, opacity: 0.85, left: false, floating: false };
 // buttons that act when the finger lifts, still on them: a swipe that happens to start on one turns the camera
 // instead (no more grenades thrown by a look swipe that began over the Grenade button)
-export const SAFE = new Set(['nade', 'flare', 'build']);
+export const SAFE = new Set(['nade', 'flare', 'build', 'wave']);
 export const SLOP = 22; // pixels a finger may move on a safe button and still count as a tap
-export const NO_HIDE = new Set(['fire', 'pause', 'use', 'stick']); // the layout editor never hides these
+export const NO_HIDE = new Set(['fire', 'pause', 'use', 'stick', 'wave']); // the layout editor never hides these
 // save.tPos: { [button or 'stick']: { x, y (centre, 0..1 of the screen, for the right-handed layout), s (size), hide } }
 export function cleanPos(P) {
   const out = {}; if (!P || typeof P !== 'object') return out;
@@ -46,6 +46,7 @@ const BUTTONS = [
   ['melee', 'Melee', false, 'sm'], ['roll', 'Roll', false, 'sm'],
   ['use', 'Use', true, 'ctx'], ['lock', 'Lock', false, 'ctx'], ['pause', 'Pause', false, 'top'],
   ['build', 'Build', false, 'ctx'], ['flare', 'Flare', false, 'ctx'], ['light', 'Light', false, 'ctx'],
+  ['wave', 'Start wave', false, 'ctx'],
 ];
 
 export class TouchControls {
@@ -120,10 +121,10 @@ export class TouchControls {
   get sprint() { return (this.sprintOn || this.move.mag > 0.94) && this.move.y > 0.5; }
   // on during a run only; context buttons (door use and lock) show when there is a door
   setEnabled(on) { this.enabled = on; this.root.classList.toggle('on', on); if (!on) this.release(); }
-  // use: the Use button without Lock (a bonus cache to open); extra: { build, flare, light } show those buttons
+  // use: the Use button without Lock (a bonus cache to open); extra: { build, flare, light, wave } show those buttons
   setContext(door, use = false, extra = null) {
     this.btn.use.classList.toggle('show', !!door || !!use); this.btn.lock.classList.toggle('show', !!door);
-    if (extra) for (const k of ['build', 'flare', 'light']) this.btn[k].classList.toggle('show', !!extra[k]);
+    if (extra) for (const k of ['build', 'flare', 'light', 'wave']) this.btn[k].classList.toggle('show', !!extra[k]);
   }
   setLight(on) { this.btn.light.classList.toggle('on', !!on); }
   setAim(on) { this.btn.aim.classList.toggle('on', on); }

@@ -7,6 +7,7 @@ import { KEY_ACTIONS, bindKey, keyName, defaultKeys } from './controls.js';
 import { CAMP, campCost, buyCamp } from './camp.js';
 import { UPGRADES, OUTFITS, GUN_UNLOCKS, upgradeCost, buyUpgrade, buyOutfit, buyGun, equipGun, outfitFor, owns, mods, GUN_SKINS, skinUnlocked, missionsCompleted, GUN_MODS, gunMods, buyGunMod, MELEES, buyMelee, equipMelee } from './shop.js';
 import { missionText } from './missions.js';
+import { savedRun } from './modes.js';
 import { dailyMods, initDaily, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, weeklyMutator, initWeekly, WEEKLY_UNLOCK, WEEKLY_GOAL, WEEKLY_REWARD } from './modes.js';
 import { WEAPON_ORDER, WEAPON_INFO, RARITY_NAMES, CATEGORIES, gunStats } from './armory.js';
 import { GUNS } from './weapons.js';
@@ -40,12 +41,12 @@ const onButton = (root, fn) => root.addEventListener('click', (e) => { const b =
 // ctx: { save, sfx, onPlay(mode), onPanel(id), onSetting(key) }
 export class HomeMenu {
   constructor(ctx) {
-    this.ctx = ctx; this.mode = 'classic';
+    this.ctx = ctx; this.mode = MODE_NAMES[ctx.save.lastMode] ? ctx.save.lastMode : 'classic';
     $('playIco').innerHTML = ICON.play; $('contIco').innerHTML = ICON.resume; $('pRankIco').innerHTML = ICON.rank; $('pBestIco').innerHTML = ICON.wave;
     $('modeNights').insertAdjacentHTML('afterbegin', `<span id="nightsIco">${ICON.moon}</span>`);
     onButton($('modeSel'), (b, d) => { this.mode = d.mode; ctx.sfx.repair(); this.render(); });
     $('btnPlay').addEventListener('click', () => ctx.onPlay(this.mode));
-    $('btnContinue').addEventListener('click', () => ctx.onPlay(ctx.save.lastMode));
+    $('btnContinue').addEventListener('click', () => ctx.onContinue());
     onButton($('tiles'), (b, d) => ctx.onPanel(d.panel));
     // class and difficulty for the next run (the same save keys as Settings)
     onButton($('runSel'), (b, d) => {
@@ -90,10 +91,11 @@ export class HomeMenu {
     $('playSub').textContent = sub;
     this.renderRun();
     const play = $('btnPlay'); play.classList.toggle('night', this.mode === 'nights'); play.classList.toggle('daily', this.mode === 'daily');
-    // continue: the mode played last time
-    const last = S.lastMode && MODE_NAMES[S.lastMode] && (S.lastMode !== 'nights' || nightsOpen) ? S.lastMode : null;
-    $('btnContinue').classList.toggle('hidden', !last);
-    if (last) { const best = last === 'nights' ? S.bestNights : last === 'daily' ? D.best : S.best; $('contSub').textContent = `${MODE_NAMES[last]}${best ? `, best wave ${best}` : ''}`; }
+    // continue: the run the player quit, from the break where they left it (Play starts a new one)
+    const C = savedRun(S);
+    $('btnContinue').classList.toggle('hidden', !C);
+    if (C) $('contSub').textContent = `${MODE_NAMES[C.mode]}, wave ${C.wave + 1} next`;
+    if (C) $('playSub').textContent = `New run. ${sub}`;
     // the tiles
     const ownedGuns = S.guns.length, upLv = UPGRADES.reduce((a, u) => a + (S.upg[u.id] || 0), 0), upMax = UPGRADES.reduce((a, u) => a + u.max, 0);
     const built = CAMP.filter((u) => S.camp[u.id] > 0).length;

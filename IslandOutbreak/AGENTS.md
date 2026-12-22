@@ -2,7 +2,7 @@
 
 Read this before changing anything. It holds what the code and README do not: how the owner works, the rules
 that must not break, the current state, and the traps already found. README.md describes every feature and file;
-IOS.md covers the iOS app. Last updated 2026-12-21.
+IOS.md covers the iOS app. Last updated 2026-12-22.
 
 ## The project in one paragraph
 
@@ -111,26 +111,36 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-Committed up to `18a8ea8`. That includes CI, records, the Climber, danger arrows and subtitles, iOS saves through
-Preferences, the CrazyGames zip, the Howler, weekly mutators, gun mods and melee weapons.
+Committed up to `3daf270` (the controls work: safe phone buttons, the button layout editor, key rebinding).
 
-Not committed at handoff (check `git status`; the owner may have committed since). This is the controls work,
-asked for because the grenade kept firing during look swipes on a phone:
-- **Safe phone buttons.** Grenade, Flare and Build act on lift; a swipe that starts on them only turns the camera.
-- **Button layout editor.** Settings > Button layout > Customize: drag, Smaller/Bigger, Hide, Reset all, Done.
-  The layout is saved as `save.tPos`.
-- **Key rebinding** for computers (CrazyGames): Settings > Keys, saved as `save.keys`, in the new file
-  `src/controls.js`.
-- **Checks and docs.** Unit tests, the `controls` e2e scenario and README text.
+Not committed at handoff (check `git status`; the owner may have committed since). The owner asked for a better
+island, a different landing every run, Continue after quitting, and free time between waves:
+- **Sites with buildings** (`src/buildings.js`). Five sites placed round the island when it is made: Pine Hollow
+  (bungalow and cottages), Old Flats (two blocks of flats), Harbour Yard (warehouse and containers), Fuel Stop
+  and Miller Farm. Rooms, furniture, windows, and 81 cupboards and lockers to search (hold Use). Walls go into
+  `ground.solids` (movement and the nav flow field); bullets use `houses.rayHit`, bites and sight lines use
+  `houses.segBlocked`.
+- **Random landing** with a helicopter drop-off (`src/heli.js`, the `heli` sound). A new run starts at the
+  camp or at a site, never the same one twice in a row (`save.lastLand`). `?debug&land=farm` picks one.
+- **The break is the player's.** After a wave the next one starts only on N (Settings > Keys) or the Start wave
+  button on phones. Only the attract demo counts down by itself.
+- **Continue.** Save and quit (and every wave end) writes `save.cont` (`snapRun` in main.js, checked by
+  `savedRun` in modes.js); the main page's Continue resumes it. Game over or finishing a run deletes it.
+- **Checks.** Unit tests for sites, rooms, doors, loot and the saved run; the `sites` e2e scenario.
 
-All tests and all 8 e2e scenarios passed on 2026-12-21. The debug APK was rebuilt with this work. Commit it only
-after the owner says yes.
+`npm test` and every e2e scenario passed on 2026-12-22 (headless Chrome only). The debug APK
+was rebuilt with this work. Commit after the owner says yes.
+
+Kept for later, from a reference picture the owner sent: armoured zombies (a firefighter in a helmet), a bigger
+container yard, ornate guns.
 
 ## Open ideas the owner has heard but not yet ordered
 
 - New guns: Assault Rifle, Crossbow, Flamethrower, Grenade Launcher, Revolver, a Minigun drop.
 - Mobile controls: layout presets, a grenade aim arc (hold and drag), a first-run hint about the layout editor.
 - Gamepad support on computers.
+- Zombie dogs (fast, in packs) and an Alpha; zombies drawn by gunfire; a Screamer.
+- Game feel: a boss intro card, slow motion on the last kill of a wave, coins flying to the counter, hit-stop.
 - Analytics on which buttons players move or hide.
 
 ## Needs the owner, not an agent

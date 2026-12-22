@@ -38,6 +38,8 @@ import { Colliders, TREE_R, BAND } from '../src/collision.js';
 import { Platform, nativePrefs, pickSave } from '../src/sdk.js';
 import { threats, viewAngle, sideOf, Captions, CAP_GAP, CAP_TIME, initAlerts, THREAT } from '../src/alerts.js';
 import { NavField } from '../src/nav.js';
+import { SITES } from '../src/buildings.js';
+import { CONT_V, savedRun } from '../src/modes.js';
 import { buildArena, ARENA_RULES } from '../src/arena.js';
 import { buildVegetation } from '../src/island/world.js';
 import { makeMaterials } from '../src/island/util.js';
@@ -728,9 +730,9 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
 // ---------------------------------------------------------------- zombie paths, spawns and the arena on the real island (with its forest)
 {
   makeMaterials();
-  const gN = new Ground(track); gN.solids = new Colliders(gN.B); gN.setHouses(houses);
+  const gN = new Ground(track); gN.solids = new Colliders(gN.B); gN.setHouses(houses); houses.addSolids(gN.solids);
   const tv = Date.now();
-  buildVegetation(track, new THREE.Scene(), { block: (x, z) => houses.blocks(x, z), onTree: (x, z, n, s) => gN.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
+  buildVegetation(track, new THREE.Scene(), { block: (x, z) => houses.blocks(x, z) || !!houses.siteAt(x, z), onTree: (x, z, n, s) => gN.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
   gN.nav = new NavField(gN, houses);
   const H0 = houses.list[0], home = H0.doorPoint('out', 2.4);
   const A = buildArena(gN, houses, home);
@@ -1172,6 +1174,60 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   beat = recordRun(sv, { streak: 3, playT: 50, heads: 5, knife: 0, bosses: 0, extracted: false, wave: 12 });
   check(!beat.length && sv.records.heads === 15 && sv.records.knife === 2 && sv.records.bosses === 1 && sv.records.extractWave === 10, 'totals add up; an ordinary run beats nothing (and dying is no extraction)');
   check(clock(65) === '1:05' && clock(600) === '10:00', 'run lengths read as minutes and seconds');
+}
+
+// ---------------------------------------------------------------- the sites: buildings to walk through, search spots, the saved run
+{
+  makeMaterials();
+  const gB = new Ground(track); gB.solids = new Colliders(gB.B); gB.setHouses(houses); houses.addSolids(gB.solids);
+  buildVegetation(track, new THREE.Scene(), { block: (x, z) => houses.blocks(x, z) || !!houses.siteAt(x, z), onTree: (x, z, n, s) => gB.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
+  gB.nav = new NavField(gB, houses);
+  const S = houses.sites, ids = S.map((s) => s.id).join(',');
+  check(S.length === SITES.length, `every site found a place on the island (${ids})`);
+  let apart = true; for (const a of S) for (const b of S) if (a !== b && Math.hypot(a.x - b.x, a.z - b.z) < 80) apart = false;
+  check(apart && S.every((s) => houses.list.every((h) => Math.hypot(h.cx - s.x, h.cz - s.z) > s.r)), 'the sites are far apart and clear of the safehouse cabins');
+  const rooms = houses.blds.filter((b) => b.rooms.length);
+  check(rooms.every((b) => b.tpl.container || b.loot.length >= 3) && houses.blds.reduce((n, b) => n + b.loot.length, 0) > 60, `every building has things to search (${houses.blds.reduce((n, b) => n + b.loot.length, 0)} search spots)`);
+  check(houses.blds.every((b) => Math.abs(gB.height(b.cx, b.cz) - b.floorY) < 1e-6 && gB.depth(b.cx, b.cz) === 0), 'inside a building the ground is its floor');
+  // every doorway is free on both sides (furniture never blocks one), and every room can be walked to from the site's landing spot
+  let blockedDoors = 0, doors = 0, cut = [];
+  for (const b of houses.blds) for (const o of b.ops) {
+    if (o.k !== 'd') continue;
+    for (const s of [-0.75, 0.75]) { const [x, z] = o.horiz ? b.toWorld(o.c, o.fixed + s) : b.toWorld(o.fixed + s, o.c); doors++; if (gB.solids.blocked(x, z, 0.35)) blockedDoors++; }
+  }
+  check(blockedDoors === 0, `furniture never blocks a doorway (${doors} doorway sides checked, ${blockedDoors} blocked)`);
+  for (const s of S) {
+    gB.nav.setGoal(s.land.x, s.land.z, true);
+    for (const b of s.blds) for (const r of b.rooms) {
+      let ok = 0; const o = b.foot; // the room's 1 m cells: at least one a zombie can reach
+      for (let x = Math.floor(o.x0); x <= o.x1; x++) for (let z = Math.floor(o.z0); z <= o.z1; z++) { const [lx, lz] = b.toLocal(x + 0.5, z + 0.5); if (lx > r.x0 && lx < r.x1 && lz > r.z0 && lz < r.z1 && gB.nav.free(x, z) && gB.nav.cost(x + 0.5, z + 0.5) >= 0) ok++; }
+      if (!ok) cut.push(`${s.id}/${b.tplId}/${r.kind}`);
+    }
+  }
+  check(cut.filter((c) => !c.includes('container')).length === 0, `zombies can walk into every room from outside${cut.length ? ` (cut off: ${cut.join(', ')})` : ''}`);
+  // walls stop bullets, windows do not; nothing bites through a wall, but through a doorway it can
+  const hb = houses.blds.find((b) => b.tplId === 'bungalow'), y = hb.floorY + 1.5;
+  const win = hb.ops.find((o) => o.k === 'w' && o.horiz && o.fixed > 0), dr = hb.ops.find((o) => o.k === 'd' && o.horiz && o.fixed > 0);
+  const ray = (lx0, lz0, lx1, lz1) => { const [ax, az] = hb.toWorld(lx0, lz0), [bx, bz] = hb.toWorld(lx1, lz1), L = Math.hypot(bx - ax, bz - az); return houses.rayHit({ x: ax, y, z: az }, { x: (bx - ax) / L, y: 0, z: (bz - az) / L }, 0, L); };
+  check(ray(-1.2, 7, -1.2, 2) > 0 && ray(win.c, 7, win.c, 2) < 0, 'a wall stops a bullet, a window lets it through');
+  const seg = (lx0, lz0, lx1, lz1) => { const [ax, az] = hb.toWorld(lx0, lz0), [bx, bz] = hb.toWorld(lx1, lz1); return houses.segBlocked({ x: ax, z: az }, { x: bx, z: bz }); };
+  check(seg(-1.2, 5.5, -1.2, 3.5) && seg(win.c, 5.5, win.c, 3.5) && !seg(dr.c, 5.5, dr.c, 3.5), 'no bite or stab goes through a wall or a window; through a doorway it does');
+  // a Walker outside finds its way through the doorways to the player in the back bedroom
+  const bed = hb.rooms.find((r) => r.kind === 'bed'), [bx, bz] = hb.toWorld((bed.x0 + bed.x1) / 2, (bed.z0 + bed.z1) / 2), fb = gB.solids.free(bx, bz, 0.4, null, 2);
+  const PB = new Player(scene, gB, houses); PB.spawn(fb.x, fb.z, 0);
+  const [wx, wz] = hb.toWorld(0, 14), zw = new Zombie('walker', scene); zw.place(wx, wz, gB); zw.rise = 0; zw.speedMul = 1;
+  let bite = 0, inWall = 0, t = 0; for (; t < 60 * 40 && !bite; t++) { gB.nav.setGoal(PB.pos.x, PB.pos.z); PB.update(dt, { mx: 0, mz: 0 }); zw.update(dt, PB, [zw], gB, () => { bite++; }, houses, null, null); if (gB.solids.blocked(zw.pos.x, zw.pos.z, 0.15)) inWall++; }
+  check(bite > 0 && inWall < 10, `a Walker walks in through the doorways and reaches the player in a back bedroom (${(t / 60).toFixed(1)} s, ${inWall} frames against a wall)`);
+  zw.dispose();
+  // search spots
+  const L0 = hb.loot[0];
+  check(houses.lootNear({ x: L0.x, y: hb.floorY, z: L0.z }) === L0 && !houses.lootNear({ x: L0.x + 9, y: hb.floorY, z: L0.z + 9 }), 'standing at a cupboard you can search it; away from it you cannot');
+  L0.stock = false; check(houses.lootNear({ x: L0.x, y: hb.floorY, z: L0.z }) !== L0, 'an empty cupboard is not offered again'); L0.stock = true;
+  // the saved run behind Continue
+  const C = { v: CONT_V, mode: 'classic', wave: 4, guns: [{ id: 'pistol', ammo: 5, reserve: -1 }, null] };
+  check(savedRun({ cont: C }) === C && !savedRun({}) && !savedRun({ cont: { ...C, v: 0 } }) && !savedRun({ cont: { ...C, mode: 'nope' } }), 'a saved run is kept only when it is whole and of a known mode');
+  check(!savedRun({ cont: { ...C, mode: 'daily', day: '2020-01-01' } }, '2020-01-02') && !!savedRun({ cont: { ...C, mode: 'daily', day: '2020-01-02' } }, '2020-01-02'), "a daily run can be continued only on its own day");
+  check(KEY_ACTIONS.some((a) => a.id === 'wave' && a.def === 'KeyN'), 'the next wave has its own key (N), and waits for it');
 }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

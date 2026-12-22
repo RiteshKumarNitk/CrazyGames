@@ -39,6 +39,12 @@ export class MiniMap {
       c.strokeStyle = '#f2e6c8'; c.lineWidth = 1; c.strokeRect(x0, z0, x1 - x0, z1 - z0);
       const dc = h.doorCenter(), [dx, dz] = this.toPx(dc.x, dc.z); c.fillStyle = '#ffd24a'; c.fillRect(dx - 1.2, dz - 1.2, 2.4, 2.4);
     }
+    // the walk-through buildings of the sites: grey roofs
+    if (houses && houses.blds) for (const b of houses.blds) {
+      const o = b.foot, [x0, z0] = this.toPx(o.x0, o.z0), [x1, z1] = this.toPx(o.x1, o.z1);
+      c.fillStyle = b.tpl.container ? '#7a5a48' : '#5e6268'; c.fillRect(x0, z0, Math.max(1.5, x1 - x0), Math.max(1.5, z1 - z0));
+      c.strokeStyle = '#d8d4c8'; c.lineWidth = 0.6; c.strokeRect(x0, z0, Math.max(1.5, x1 - x0), Math.max(1.5, z1 - z0));
+    }
     this.img = img;
     this.open = false;
   }
@@ -104,6 +110,10 @@ export class MiniMap {
       const [x, y] = at(h.cx, h.cz);
       c.font = `bold ${Math.round(9 * sc + 6)}px system-ui, sans-serif`; c.fillStyle = '#000a'; c.fillText(`\u2302 House ${h.id + 1}${h.locked ? ' \uD83D\uDD12' : ''}`, x + 1, y - 7);
       c.fillStyle = '#ffe9b0'; c.fillText(`\u2302 House ${h.id + 1}${h.locked ? ' \uD83D\uDD12' : ''}`, x, y - 8);
+    }
+    if (this.houses && this.houses.sites) for (const s of this.houses.sites) {
+      const [x, y] = at(s.x, s.z);
+      c.font = `bold ${Math.round(10 * sc + 6)}px system-ui, sans-serif`; c.fillStyle = '#000a'; c.fillText(s.name, x + 1, y + 1); c.fillStyle = '#bfe3ff'; c.fillText(s.name, x, y);
     }
     for (const zb of zombies) {
       if (!zb.alive) continue;

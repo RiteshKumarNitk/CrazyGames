@@ -215,6 +215,7 @@ export class Sfx {
     const lp = inside ? 900 : 20000; if (A.lvl.lp !== lp) { A.lvl.lp = lp; this.ambLp.frequency.setTargetAtTime(lp, t, 0.25); }
   }
   // distant thunder: after the flash, a crack when it is close, then the long roll
+  heli() { this.play('heli', { vol: 0.7, key: 'heli', max: 1 }); }
   thunder(vol = 0.6, delay = 0.5) { this.play('thunder', { vol: Math.min(1, vol * 1.3), delay, bus: 'amb', key: 'thunder', max: 2, jit: 0.08, rate: vol > 0.6 ? 1 : 0.85 }); }
   // ------------------------------------------------------------------ small interface sounds (live, simple)
   noise(dur, freq, q, vol, type = 'lowpass', t0 = 0) {

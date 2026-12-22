@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { part, merge, MAT } from './island/util.js';
 import { courseClear } from './island/course.js';
+import { planSites } from './buildings.js';
 import { CAMP, PLAINS, LAGOON, VALLEY, LAKE, VOLCANO, RUINS, HELIX, CLIFF, shoreZ } from './island/track.js';
 
 export const W = 7.2, D = 5.6, H = 2.8, T = 0.22; // outer size, wall height and thickness (metres)
@@ -167,7 +168,8 @@ const ANCHORS = [
 const AVOID = [[CAMP.x, CAMP.z, 42], [VOLCANO.x, VOLCANO.z, VOLCANO.r + 15], [RUINS.x, RUINS.z, 45], [HELIX.x, HELIX.z, 38], [CLIFF.x, CLIFF.z, 25], [LAKE.x, LAKE.z, LAKE.r + 10], [LAGOON.x, LAGOON.z, LAGOON.r + 12]];
 
 export class Houses {
-  constructor() { this.list = []; this.player = null; }
+  // list: the safehouse cabins; blds: the walk-through buildings of the sites (src/buildings.js)
+  constructor() { this.list = []; this.player = null; this.sites = []; this.blds = []; }
   // pick flat, dry spots away from roads, camp props and landmarks; the same island always gives the same houses
   plan(ground, track) {
     const ok = (cx, cz, rot) => {
@@ -199,12 +201,49 @@ export class Houses {
         }
       }
     }
+    const S = planSites(ground, track, { avoid: AVOID, houses: this.list, shoreZ, courseClear });
+    this.sites = S.sites; this.blds = S.blds;
     return this.list;
   }
-  build(scene, ground) { for (const h of this.list) h.build(scene, ground); }
+  build(scene, ground) {
+    for (const h of this.list) h.build(scene, ground);
+    for (const b of this.blds) b.build(scene);
+    if (ground.solids) this.addSolids(ground.solids);
+  }
+  // the buildings' walls and big furniture are solid for bodies (and so for the zombie flow field); top: how tall each stands
+  addSolids(solids) {
+    for (const b of this.blds) for (const w of b.w2) { const id = solids.addBox((w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2, (w.x1 - w.x0) / 2, (w.z1 - w.z0) / 2, 0, 'wall'); if (id >= 0) solids.S[id].top = w.y1 - b.floorY; }
+  }
+  // the walk-through building whose rooms (x, z) is in, or null
+  buildingAt(x, z) { for (const b of this.blds) if (x > b.foot.x0 && x < b.foot.x1 && z > b.foot.z0 && z < b.foot.z1 && b.inside(x, z)) return b; return null; }
+  // indoors at all: a cabin or a building's room (roofs, sound, footsteps)
+  indoorAt(x, z) { return this.houseOf(x, z) || this.buildingAt(x, z); }
+  // the site (x, z) is in (its clearing), or null
+  siteAt(x, z, m = 0) { for (const s of this.sites) if (Math.hypot(x - s.x, z - s.z) < s.r + m) return s; return null; }
+  // the nearest stocked search spot within reach of p, or null
+  lootNear(p, reach = 1.4) {
+    let best = null, bd = reach;
+    for (const b of this.blds) {
+      if (p.x < b.foot.x0 - 3 || p.x > b.foot.x1 + 3 || p.z < b.foot.z0 - 3 || p.z > b.foot.z1 + 3) continue;
+      for (const L of b.loot) { if (!L.stock) continue; const d = Math.hypot(L.x - p.x, L.z - p.z); if (d < bd && Math.abs(p.y - b.floorY) < 1.5) { bd = d; best = L; } }
+    }
+    return best;
+  }
+  *lootSpots() { for (const b of this.blds) for (const L of b.loot) yield L; }
   // ground hooks
-  floorAt(x, z) { for (const h of this.list) if (x > h.outer.x0 && x < h.outer.x1 && z > h.outer.z0 && z < h.outer.z1 && h.onFloor(x, z)) return h.floorY; return NaN; }
-  blocks(x, z, m = 3) { for (const h of this.list) if (x > h.outer.x0 - m && x < h.outer.x1 + m && z > h.outer.z0 - m && z < h.outer.z1 + m + 2) return true; return false; }
+  floorAt(x, z) {
+    for (const h of this.list) if (x > h.outer.x0 && x < h.outer.x1 && z > h.outer.z0 && z < h.outer.z1 && h.onFloor(x, z)) return h.floorY;
+    for (const b of this.blds) if (x > b.foot.x0 - 0.05 && x < b.foot.x1 + 0.05 && z > b.foot.z0 - 0.05 && z < b.foot.z1 + 0.05) return b.floorY;
+    return NaN;
+  }
+  blocks(x, z, m = 3) {
+    for (const h of this.list) {
+      if (x > h.outer.x0 - m && x < h.outer.x1 + m && z > h.outer.z0 - m && z < h.outer.z1 + m + 2) return true;
+      const d = h.doorOut || (h.doorOut = h.doorPoint('out', 2.6)); if (Math.hypot(x - d.x, z - d.z) < m + 1.6) return true; // the way to the door, whichever way the cabin faces
+    }
+    for (const b of this.blds) if (x > b.foot.x0 - m && x < b.foot.x1 + m && z > b.foot.z0 - m && z < b.foot.z1 + m) return true;
+    return false;
+  }
   houseOf(x, z) { for (const h of this.list) if (h.inside(x, z)) return h; return null; }
   near(x, z, m) { return this.blocks(x, z, m); }
   *boxes(withFurniture = true, x = null, z = null, range = 20) {
@@ -239,6 +278,10 @@ export class Houses {
       if (slab(o.x, d.x, b.x0, b.x1) && slab(o.y, d.y, b.y0, b.y1) && slab(o.z, d.z, b.z0, b.z1)) best = S.t0;
     };
     for (const h of this.list) { for (const b of h.walls) test(b); const c = h.closedBox(); if (c) test(c); for (const b of h.furniture) test(b); }
+    if (this.blds.length) { // the buildings whose box the ray's span touches: their walls (windows are gaps) and furniture
+      const ex = o.x + d.x * maxT, ez = o.z + d.z * maxT, rx0 = Math.min(o.x, ex), rx1 = Math.max(o.x, ex), rz0 = Math.min(o.z, ez), rz1 = Math.max(o.z, ez);
+      for (const B of this.blds) { const u = B.outer; if (rx1 < u.x0 || rx0 > u.x1 || rz1 < u.z0 || rz0 > u.z1) continue; for (const b of B.w3) test(b); }
+    }
     return best;
   }
   // is the straight line between two feet positions cut by a wall or closed door (melee through walls)?
@@ -250,6 +293,10 @@ export class Houses {
       if (a.x < h.outer.x0 - range || a.x > h.outer.x1 + range || a.z < h.outer.z0 - range || a.z > h.outer.z1 + range) continue;
       for (const box of h.walls) if (hit(box)) return true;
       const c = h.closedBox(); if (c && hit(c)) return true;
+    }
+    for (const B of this.blds) { // building walls between doorways, windows included (nothing bites or stabs through a window)
+      const u = B.outer; if (Math.max(a.x, b.x) < u.x0 || Math.min(a.x, b.x) > u.x1 || Math.max(a.z, b.z) < u.z0 || Math.min(a.z, b.z) > u.z1) continue;
+      for (const box of B.w2) if (box.y1 - B.floorY > 1.2 && hit(box)) return true;
     }
     return false;
   }
@@ -268,6 +315,14 @@ export class Houses {
   update(dt, viewer) {
     const inside = viewer ? this.houseOf(viewer.x, viewer.z) : null;
     for (const h of this.list) h.update(dt, h === inside);
+    const inB = viewer ? this.buildingAt(viewer.x, viewer.z) : null;
+    for (const b of this.blds) for (const r of b.roofs) r.visible = b !== inB;
+    // loot glints near the viewer: turning, and only while there is something to find
+    this.glintT = (this.glintT || 0) + dt;
+    for (const b of this.blds) {
+      const near = viewer && viewer.x > b.foot.x0 - 14 && viewer.x < b.foot.x1 + 14 && viewer.z > b.foot.z0 - 14 && viewer.z < b.foot.z1 + 14;
+      for (const L of b.loot) { if (!L.mesh) continue; const on = !!near && L.stock && Math.hypot(L.x - viewer.x, L.z - viewer.z) < 10; L.mesh.visible = on; if (on) { L.mesh.rotation.y = this.glintT * 2.5; L.mesh.position.y = L.y + Math.sin(this.glintT * 3 + L.x) * 0.06; } }
+    }
   }
   // where a zombie should walk to reach the player when walls are in the way
   // returns { x, z, door } where door is a closed house door the zombie is standing at

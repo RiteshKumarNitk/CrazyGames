@@ -69,7 +69,7 @@ Next: upload to CrazyGames (the zip is built and checked by `npm run crazygames`
 WASD move, mouse aim (click the game to lock the mouse), left-click shoot, right-click zoom,
 R reload, Shift sprint, Space jump, M map, E door (hold to repair), L lock, 1 / 2 / Q / wheel switch gun,
 G grenade, V knife, C or left Ctrl dodge roll, B barricade (between waves), X flare (at night),
-F flashlight, Esc or P pause.
+F flashlight, N start the next wave, E (hold) search a cupboard, Esc or P pause.
 Every key except Esc, 1 and 2 can be moved to another key in Settings > Keys (click an action, press the new
 key; a key already in use swaps over; Esc cancels; Reset keys). The prompts and the HUD show the keys chosen.
 
@@ -446,6 +446,36 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   (UserDefaults / SharedPreferences), which the system does not clear the way it may clear a web view's storage.
   An older app's localStorage save is copied over on the first start. Browsers and CrazyGames work as before.
 
+## The island's sites, landings and the run between waves (`src/buildings.js`, `src/heli.js`)
+- **Sites**: five named places with buildings to walk through, placed by `planSites` on flat, dry ground clear of
+  roads, the race course, landmarks and the cabins (the same island every time). Pine Hollow: a four-room house
+  and three cottages. Old Flats: two blocks of four flats each off a corridor, with a second storey to look at
+  (there is no way up). Harbour Yard: a warehouse with racks and an office, and shipping containers (closed,
+  stacked, open at one end, open at both). Fuel Stop: a shop with a storeroom under a forecourt canopy with
+  pumps. Miller Farm: a barn and a farmhouse. Trees keep out of each site.
+- **Buildings**: walls turned in quarter turns, so each is a box. Doorways stand open, 2 m wide; there are no
+  doors to lock, which the safehouse cabins still have. Windows stop bodies but not bullets. Walls and big
+  furniture are solid for the player and zombies, and the flow field routes zombies through the doorways. Walls
+  also stop bullets, grenades, acid, the camera, bites and melee. Roofs (and the flats' upper storey) hide while
+  you are inside. Furniture is placed by a seeded routine along each room's walls, never in front of a doorway
+  and never with a tall piece over a window.
+- **Searching**: wardrobes, shelves, cupboards, fridges, lockers, racks and crates (81 on the island) show a small
+  gold diamond when you are near and there is something in them. Hold Use (E) for 0.9 s. You get health (fridges
+  mostly hold food), ammo for your gun, a grenade, a flare at night, sometimes a gun from a locker, rack or crate,
+  and otherwise coins. Each spot is searched once; at every break about a third of the empty ones fill again.
+- **Landing**: every new run starts somewhere else: one of the five sites or the camp cabin, never the same place
+  twice in a row. A helicopter comes in over the spot, hangs a moment and flies off (looks and sound only).
+  `?debug&land=harbour` picks one.
+- **The break is the player's**: after the cards the next wave does not start on a timer. The HUD says "Ready?
+  press N"; on a phone an orange Start wave pill shows under Pause. It can be moved but not hidden in the layout
+  editor, and like Grenade it acts when the finger lifts. Wave 1 waits the same way. The headless demo still
+  counts down.
+- **Continue**: at the start of every break the run is written to the save (`save.cont`). It holds the wave, the
+  cards, guns and ammo, health, grenades, flares, battery, barricades and where you stand. Pause > Save and quit
+  keeps it; quitting mid-wave goes back to the break before that wave. The main page then shows Continue
+  survival ("Classic, wave 7 next"), and Play starts a new run. Dying (before the second chance) or extracting
+  clears it. A daily run continues only on its own day. Quitting also keeps the best wave reached.
+
 ## Files
 - `src/main.js` game flow, waves, HUD, input. `src/player.js` movement, the avatar's animation layers and IK, and the cameras.
 - `src/zombies.js` zombie types, AI, spawning, spitter acid; per-type gaits, hit flinch and stagger, attack
@@ -469,6 +499,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/sfx.js` the sound engine (bank, voices, buses, ambience); `src/audio/` sound recipes, 3D placement, reload foley and the music (see above).
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the CrazyGames SDK wrapper copied from Island Rush (own save key).
+- `src/buildings.js` the sites, building templates, furniture and search spots. `src/heli.js` the drop-off helicopter.
 - `src/alerts.js` danger arrows and subtitles. `src/controls.js` the key list, defaults and rebinding. `tools/crazygames-zip.mjs` the CrazyGames zip and its checks.
 - `src/gameplay.js` difficulty, classes, aim help, knife (and the melee weapons' numbers), records, flashlight battery, barricades, flares and wave
   objectives, second chance, extraction, midgame ad rules, local counters. `src/haptics.js` vibration. `src/tips.js` one-time tips.

@@ -612,6 +612,10 @@ body.touch.playing #touchUI.on{display:block}
 .tBtn[data-t=light]{right:calc(var(--R0) + 298 * var(--u));bottom:calc(var(--B0) + 140 * var(--u));background:#2a3a4ad0}
 .tBtn.top{width:44px;height:44px;left:50%;top:calc(max(var(--st),6px) + 6px);margin-left:-22px;border-radius:10px}
 .tBtn.top span{display:none}
+/* between waves: a wide orange pill under Pause; the next wave starts only when the player taps it */
+.tBtn[data-t=wave]{left:50%;top:calc(max(var(--st),6px) + 58px);translate:-50% 0;width:auto;height:calc(44 * var(--u));padding:0 calc(16 * var(--u)) 0 calc(12 * var(--u));border-radius:calc(10 * var(--u));flex-direction:row;gap:calc(6 * var(--u));background:#c8641ee8;box-shadow:0 0 0 2px #ffb46a66}
+.tBtn[data-t=wave] svg{width:calc(20 * var(--u));height:calc(20 * var(--u))}
+.tBtn[data-t=wave] span{font-size:calc(14 * var(--u))}
 /* left-handed: the stick and the buttons swap sides */
 #touchUI.lefty .tStick{left:auto;right:var(--L0)}
 #touchUI.lefty .tBtn:not(.top){transform:none}
@@ -771,7 +775,7 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
     <div class="runLine" id="pauseLine"></div>
     <button class="btn primary" id="btnResume">Resume</button>
     <div id="pauseSettings"></div>
-    <button class="btn ghost" id="btnQuit">Quit to menu</button>
+    <button class="btn ghost" id="btnQuit">Save and quit</button>
   </div>
 </div>
 

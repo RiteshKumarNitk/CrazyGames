@@ -193,6 +193,37 @@ const scenarios = {
     check(!errs.length, `new: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
+  // the island between waves: a landing at a site, a break that waits, a cupboard searched, Save and quit, Continue
+  async sites() {
+    const { page, errs } = await open({ save: { best: 3, coins: 0 }, q: '&land=hollow' });
+    await play(page);
+    const land = await page.evaluate(() => ({ title: document.getElementById('banner').textContent, inside: !!window.__dbg.houses.siteAt(window.__dbg.player.pos.x, window.__dbg.player.pos.z) }));
+    check(/Pine Hollow/.test(land.title) && land.inside, `sites: the run lands at a site (${land.title.slice(0, 40)})`);
+    await page.evaluate(() => { for (let i = 0; i < 30; i++) window.__dbg.step(30); }); // 30 s
+    const idle = await page.evaluate(() => ({ phase: window.__dbg.run.phase, wave: window.__dbg.run.wave, left: document.getElementById('leftT').textContent }));
+    check(idle.phase === 'break' && idle.wave === 0 && /press N/.test(idle.left), `sites: the first wave waits for the player (${idle.left})`);
+    // walk up to a cupboard and hold Use
+    const got = await page.evaluate(() => {
+      const D = window.__dbg, H = D.houses, L = [...H.lootSpots()].find((q) => q.b.site && q.b.site.id === 'hollow');
+      D.player.spawn(L.x, L.z, 0); D.step(2); return { kind: L.kind, coins: D.save.coins, hp: D.player.hp, nades: D.run.grenades };
+    });
+    await page.keyboard.down('KeyE'); await page.evaluate(() => { for (let i = 0; i < 40; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyE');
+    const after = await page.evaluate(() => ({ coins: window.__dbg.save.coins, nades: window.__dbg.run.grenades, toast: document.getElementById('toast').textContent, left: [...window.__dbg.houses.lootSpots()].filter((q) => !q.stock).length }));
+    check(after.left === 1 && after.toast.length > 3, `sites: holding Use at a ${got.kind} searches it (${after.toast})`);
+    await page.keyboard.press('KeyN'); await sleep(150);
+    const go = await page.evaluate(() => window.__dbg.run.phase);
+    check(go === 'fight', 'sites: N starts the wave');
+    await clearWave(page); await sleep(200);
+    await page.evaluate(() => document.querySelector('#cardRow .ucard').click()); await sleep(300);
+    await page.keyboard.press('KeyP'); await sleep(300); await page.evaluate(() => document.getElementById('btnQuit').click()); await sleep(800);
+    const home = await page.evaluate(() => ({ cont: !document.getElementById('btnContinue').classList.contains('hidden'), sub: document.getElementById('contSub').textContent }));
+    check(home.cont && /wave 2 next/.test(home.sub), `sites: after Save and quit the main page offers Continue (${home.sub})`);
+    await page.evaluate(() => document.getElementById('btnContinue').click()); await sleep(1200);
+    const back = await page.evaluate(() => ({ wave: window.__dbg.run.wave, phase: window.__dbg.run.phase, picks: Object.keys(window.__dbg.save.cont.stats.picks).length, state: window.__dbg.state }));
+    check(back.state === 'play' && back.wave === 1 && back.phase === 'break' && back.picks === 1, 'sites: Continue picks the run up at the same break with its card');
+    check(!errs.length, `sites: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
   // the player's own controls: the phone button layout editor and safe grenade, then key rebinding on a computer
   async controls() {
     const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 3 } });

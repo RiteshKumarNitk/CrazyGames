@@ -10,6 +10,7 @@ export const KEY_ACTIONS = [
   { id: 'grenade', name: 'Grenade', def: 'KeyG' }, { id: 'melee', name: 'Melee', def: 'KeyV' },
   { id: 'roll', name: 'Dodge roll', def: 'KeyC' }, { id: 'use', name: 'Use, open a door (hold to repair)', def: 'KeyE' },
   { id: 'lock', name: 'Lock a door', def: 'KeyL' }, { id: 'build', name: 'Build a barricade', def: 'KeyB' },
+  { id: 'wave', name: 'Start the next wave', def: 'KeyN' },
   { id: 'flare', name: 'Flare', def: 'KeyX' }, { id: 'torch', name: 'Flashlight', def: 'KeyF' },
   { id: 'map', name: 'Island map', def: 'KeyM' }, { id: 'pause', name: 'Pause', def: 'KeyP' },
 ];

@@ -220,6 +220,12 @@ def('land', 2, 0.35, 0.45, (c, o, t) => { tone(c, o, t, { f0: 110, f1: 50, dur: 
 def('jump', 2, 0.3, 0.2, (c, o, t) => { noise(c, o, t, { type: 'bandpass', f: 2400, q: 0.6, dur: 0.15, vol: 0.7, atk: 0.03 }); noise(c, o, t, { type: 'bandpass', f: 900, q: 0.8, dur: 0.12, vol: 0.4, atk: 0.04 }); });
 def('hurt', 4, 0.5, 0.55, (c, o, t) => { const f = 135 * jit(0.12); vocal(c, o, t, { path: [[0, f * 1.1], [1, f * 0.8]], dur: 0.24, atk: 0.015, vowels: ['uh', 'uh'], fk: 1, vib: 0, sub: 0, breath: 0.45, drive: 2.5 }); tone(c, o, t, { f0: 120, f1: 50, dur: 0.12, vol: 0.6 }); noise(c, o, t, { type: 'lowpass', f: 700, dur: 0.08, vol: 0.5 }); });
 def('heartbeat', 1, 0.7, 0.4, (c, o, t) => { tone(c, o, t, { f0: 62, f1: 38, dur: 0.12, vol: 1, atk: 0.008 }); tone(c, o, t + 0.22, { f0: 55, f1: 35, dur: 0.14, vol: 0.7, atk: 0.008 }); });
+// the drop-off helicopter: rotor chops that swell in, hang, and fade away, over a turbine whine (7 s)
+def('heli', 1, 7.4, 0.6, (c, o, t) => {
+  const env = (s) => (s < 2.6 ? 0.15 + 0.85 * (s / 2.6) : s < 3.8 ? 1 : Math.max(0, 1 - (s - 3.8) / 3.4));
+  for (let s = 0; s < 7.2; s += 1 / 11) { const v = env(s); if (v > 0.02) { noise(c, o, t + s, { type: 'lowpass', f: 260 + 120 * v, dur: 0.07, vol: 0.85 * v, atk: 0.008 }); tone(c, o, t + s, { f0: 70, f1: 48, dur: 0.06, vol: 0.35 * v }); } }
+  tone(c, o, t, { type: 'sawtooth', f0: 900, f1: 1150, dur: 2.6, vol: 0.025, atk: 1.6 }); tone(c, o, t + 2.6, { type: 'sawtooth', f0: 1150, f1: 820, dur: 4.4, vol: 0.025, atk: 0.1 });
+});
 // weather: thunder and the loops
 def('thunder', 2, 4.5, 0.9, (c, o, t, i) => {
   const b = gain(c, 1); b.connect(reverb(c, o, 2.4, 2, 0.45, 900)); b.connect(o);

@@ -40,6 +40,7 @@ export const ICON = {
 
 // touch controls (src/touch.js)
 export const TOUCH_ICONS = {
+  wave: line('<path d="M7 5l12 7-12 7z"/>'),
   fire: line('<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/>'),
   aim: line('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>'),
   reload: line('<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>'),
