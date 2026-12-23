@@ -8,9 +8,9 @@ import { buildTerrain, buildWater, buildProps, buildVegetation, buildSky, buildL
 import { Platform } from './sdk.js';
 import { Ground, aimAt } from './ground.js';
 import { Player } from './player.js';
-import { Zombie, findSpawn, spawnOk, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx, SLEEP } from './zombies.js';
+import { Zombie, findSpawn, spawnOk, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx, SLEEP, HELMET_PASS } from './zombies.js';
 import { buildZombieRig, KINDS, zombieWarmer, poolStats } from './zombieModel.js';
-import { waveSpec, bossFor } from './waves.js';
+import { waveSpec, bossFor, PACK } from './waves.js';
 import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, todayKey, weeklyMutator, initWeekly, finishWeekly, weekKey, WEEKLY_UNLOCK, WEEKLY_GOAL, WEEKLY, CONT_V, savedRun } from './modes.js';
 import { initMissions, track as trackMission, missionText } from './missions.js';
 import { Camp, initCamp, MED_HPS, TOWER_RANGE } from './camp.js';
@@ -38,7 +38,7 @@ import { syncUnlocks, GUN_SKINS, skinUnlocked } from './shop.js';
 import { resolveGfx, GFX } from './env/quality.js';
 import { Environment } from './env/index.js';
 import { WEATHER } from './env/weather.js';
-import { DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, meleeStats, batteryStep, torchLevel, BARRICADE, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, extractOffered, extractBonus, midgameOk, initMetrics, initRecords, recordRun } from './gameplay.js';
+import { sleepersFor, DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, meleeStats, batteryStep, torchLevel, BARRICADE, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, extractOffered, extractBonus, midgameOk, initMetrics, initRecords, recordRun } from './gameplay.js';
 import { DropShip } from './heli.js';
 import { Haptics } from './haptics.js';
 import { Tips, initTips } from './tips.js';
@@ -229,7 +229,7 @@ async function boot() {
     // for checking zombies by eye: no waves, no dying, zombies placed in front of the player, time stepped by hand
     calm: () => { run.breakT = 1e9; player.maxHp = player.hp = 1e9; },
     spawn: (kind, d = 8, side = 0) => { const f = Math.sin(player.yaw), g = Math.cos(player.yaw), z = new Zombie(kind, scene); z.place(player.pos.x + f * d - g * side, player.pos.z + g * d + f * side, ground); z.rise = 0; zombies.push(z); return z; },
-    get zombies() { return zombies; }, get heli() { return dropShip; }, get ground() { return ground; }, get run() { return run; }, get renderer() { return renderer; }, pool: poolStats, res: RES, get arena() { return arena; }, wave: (n) => startWave(n),
+    get zombies() { return zombies; }, get heli() { return dropShip; }, dogPack: () => placeDogPack(), slay: (z) => { if (z.damage(1e6, null, true)) killReward(z, true, 'debug'); }, get ground() { return ground; }, get run() { return run; }, get renderer() { return renderer; }, pool: poolStats, res: RES, get arena() { return arena; }, wave: (n) => startWave(n),
     // collision shapes within r metres drawn as orange outlines at knee height (and again at head height)
     solidsView: (cx, cz, r = 40) => { const S = ground.solids, v = []; for (const o of S.S) { if (Math.hypot(o.x - cx, o.z - cz) > r) continue; const y = ground.height(o.x, o.z); const pts = []; if (o.k === 0) for (let i = 0; i <= 16; i++) { const a = (i / 16) * 6.283; pts.push([o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r]); } else for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) { const lu = u * o.hx, lw = w * o.hz; pts.push([o.x + lu * o.c + lw * o.s, o.z - lu * o.s + lw * o.c]); } for (const h of [0.5, 1.6]) for (let i = 1; i < pts.length; i++) v.push(pts[i - 1][0], y + h, pts[i - 1][1], pts[i][0], y + h, pts[i][1]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xff7a00, depthTest: false })); m.renderOrder = 999; scene.add(m); return m; },
     spots: () => env && env.props && env.props.spots, blobs: () => blobs, gp: () => ({ barricades, flares, objective, haptics, meleeCool, autoShot, torchOn }), tips: () => tips, get state() { return state; }, kill: () => { player.hp = 0; gameOver(); }, revive: { ad: () => reviveAd(), coins: () => reviveCoins(), no: () => reviveDecline() }, extract: { now: () => extractNow(), fight: () => keepFighting(), show: () => showExtract() }, retry: () => retryRun(), melee: () => doMelee(), roll: () => doRoll(), build: () => buildBarricade(), flare: () => throwFlare(), torch: () => toggleTorch(), objDone: () => objectiveDone(), get save() { return save; }, get camera() { return camera; }, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
@@ -385,7 +385,7 @@ function startRun(mode = 'classic', C = null) {
   { const at = C && C.at && ground.walkable(C.at.x, C.at.z) ? C.at : run.land || home; const f = ground.solids ? ground.solids.free(at.x, at.z, 0.45, (x, z) => ground.walkable(x, z)) : null; player.spawn(f ? f.x : at.x, f ? f.z : at.z, at.yaw ?? home.yaw); } // never inside something solid
   Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [], spawnTier: {}, relocated: 0, idleT: 0, straggleT: 0, straggleMsg: false, pack: null });
   run.grenades = run.rules.grenades ?? 1 + save.camp.bench;
-  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, revived: false, adWatched: false, playT: 0, streak: 0, bestStreak: 0, lastKillT: -99, knife: 0, bosses: 0, extracted: false, extractBonus: 0 });
+  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, helmTip: false, alpha: null, revived: false, adWatched: false, playT: 0, streak: 0, bestStreak: 0, lastKillT: -99, knife: 0, bosses: 0, extracted: false, extractBonus: 0 });
   if (C) { // back where the player left it: the same break, cards, guns, health and barricades
     run.wave = C.wave; Object.assign(run, C.r || {}); run.landId = C.land || 'camp';
     run.grenades = C.grenades ?? run.grenades; run.flares = C.flares || 0; run.battery = C.battery ?? 1;
@@ -414,7 +414,7 @@ function startRun(mode = 'classic', C = null) {
   else banner(R.mode === 'classic' ? 'Survive the outbreak' : modeName(R), R.mode === 'daily' ? dailyMods().map((m) => m.name).join(' + ') : R.mode === 'nights' ? 'Every wave is a night. Coins x2.' : touch ? 'The cabin behind you is your camp. Use opens the door, Lock locks it.' : `The cabin behind you is your camp. ${K('use')} opens the door, ${K('lock')} locks it.`, 3);
   if (run.mut) setTimeout(() => run.mut && state === 'play' && run.wave <= 1 && toast(`Weekly mutator: ${run.mut.name}. ${run.mut.desc}.`, 3.2), 3200);
   if (!C && !DEMO) { const L = run.land || { x: home.x, z: home.z, yaw: home.yaw }; dropShip.start(L, ground.height(L.x, L.z)); sfx.heli && sfx.heli(); player.pitch = 0.3; } // dropped off by helicopter
-  placeSleepers(C ? 6 : 8, C ? 30 : 16); // the dead asleep in the buildings, none right next to the player
+  { const F = C ? { n: 6, minD: 30 } : sleepersFor(save.landings && save.landings[run.landId]); placeSleepers(F.n, F.minD); } // the dead asleep in the buildings, none right next to the player (fewer where runs often end)
   snapRun();
   Platform.gameplayStart();
 }
@@ -434,6 +434,7 @@ function placeSleepers(n, minD) {
   if (DEMO || !houses.blds.length) return 0;
   const cap = Platform.device === 'desktop' ? SLEEPERS.max : SLEEPERS.maxPhone;
   let have = zombies.filter((z) => z.sleep > 0).length, put = 0;
+  if (have + 3 <= cap && Math.random() < 0.4) { const p = placeDogPack(); have += p; put += p; }
   const spots = [...houses.lootSpots()].filter((L) => !L.b.tpl.container && Math.hypot(L.x - player.pos.x, L.z - player.pos.z) > minD);
   for (let tries = 0; put < n && have < cap && tries < n * 6 && spots.length; tries++) {
     const L = spots.splice(Math.floor(Math.random() * spots.length), 1)[0];
@@ -446,6 +447,22 @@ function placeSleepers(n, minD) {
   return put;
 }
 // a noise at p: sleepers within r metres get up
+// a pack of hounds asleep together in a barn or a warehouse (once a player has met hounds)
+function placeDogPack() {
+  if (Math.max(run.wave, save.best || 0) < 7) return 0;
+  const spots = [...houses.lootSpots()].filter((L) => (L.b.tpl.barn || L.b.tpl.metal) && Math.hypot(L.x - player.pos.x, L.z - player.pos.z) > 35);
+  for (let tries = 0; tries < 30 && spots.length; tries++) {
+    const L = spots[Math.floor(Math.random() * spots.length)], a = Math.random() * Math.PI * 2, at = [];
+    if (tries % 5 === 4) spots.splice(spots.indexOf(L), 1); // a few turns at each spot before giving it up
+    for (const [u, v] of [[0, 0], [1.3, 0.7], [-1.1, 0.9]]) { const x = L.x + Math.cos(a) * u - Math.sin(a) * v, z = L.z + Math.sin(a) * u + Math.cos(a) * v; if (houses.buildingAt(x, z) && !(ground.solids && ground.solids.blocked(x, z, 0.35))) at.push([x, z]); }
+    if (at.length < 3 || zombies.some((z) => Math.hypot(z.pos.x - L.x, z.pos.z - L.z) < 4)) continue;
+    const id = ++dogPackId;
+    for (const [x, z] of at) { const d = new Zombie('hound', scene, { hpMul: run.W ? run.W.hpMul : 1 }); d.sleepAt(x, z, Math.random() * Math.PI * 2, ground); d.sleepPack = id; zombies.push(d); }
+    return 3;
+  }
+  return 0;
+}
+let dogPackId = 0;
 function wakeNear(p, r) { for (const z of zombies) if (z.sleep > 0 && Math.hypot(z.pos.x - p.x, z.pos.z - p.z) < r) z.wake(); }
 // the dead that are part of the wave (not sleepers or stragglers)
 const waveAlive = () => { let n = 0; for (const z of zombies) if (z.alive && !z.extra) n++; return n; };
@@ -724,12 +741,12 @@ function updateWaves(dt) {
     if (run.spawnT <= 0 && alive < run.maxAlive) {
       const type = run.queue[0];
       const camDir = camera.getWorldDirection(new THREE.Vector3());
-      const quick = type === 'runner' || type === 'hound';
+      const quick = type === 'runner' || type === 'hound' || type === 'alpha', dog = type === 'hound' || type === 'alpha';
       let at = null;
-      if (type === 'hound' && run.pack && run.playT - run.pack.t < 3) for (let k = 0; k < 8 && !at; k++) { const a = Math.random() * Math.PI * 2, x = run.pack.x + Math.cos(a) * 1.8, z = run.pack.z + Math.sin(a) * 1.8; if (spawnOk(ground, x, z, houses, zombies)) at = { x, z, tier: run.pack.tier }; } // a pack rises together
+      if (dog && run.pack && run.playT - run.pack.t < 3) for (let k = 0; k < 8 && !at; k++) { const a = Math.random() * Math.PI * 2, x = run.pack.x + Math.cos(a) * 1.8, z = run.pack.z + Math.sin(a) * 1.8; if (spawnOk(ground, x, z, houses, zombies)) at = { x, z, tier: run.pack.tier }; } // a pack rises together
       if (!at) at = findSpawn(ground, player, camDir, quick ? 40 : TYPES[type].boss ? 24 : 30, quick ? 66 : TYPES[type].boss ? 40 : 58, houses, zombies, arena && arena.spawns);
-      if (at) { run.spawnTier[at.tier] = (run.spawnTier[at.tier] || 0) + 1; const z = new Zombie(type, scene, { hpMul: run.W.hpMul }); z.place(at.x, at.z, ground); zombies.push(z); run.queue.shift(); if (type === 'hound') run.pack = { x: at.x, z: at.z, t: run.playT, tier: at.tier }; }
-      run.spawnT = at && type === 'hound' && run.queue[0] === 'hound' ? 0.15 : run.W.spawnGap * (0.6 + Math.random() * 0.8);
+      if (at) { run.spawnTier[at.tier] = (run.spawnTier[at.tier] || 0) + 1; const z = new Zombie(type, scene, { hpMul: run.W.hpMul }); z.place(at.x, at.z, ground); zombies.push(z); run.queue.shift(); if (dog) { const P = run.pack && run.playT - run.pack.t < 3 ? run.pack : null; if (type === 'hound' && run.alpha && run.alpha.alive && !(run.alpha.flee > 0) && zombies.filter((o) => o.leader === run.alpha).length < PACK) z.leader = run.alpha; else if (type === 'hound' && P && P.leader) z.leader = P.leader; run.pack = { x: at.x, z: at.z, t: run.playT, tier: at.tier, leader: type === 'alpha' ? z : P ? P.leader : null }; if (type === 'alpha') run.alpha = z; } }
+      run.spawnT = at && dog && run.queue[0] === 'hound' ? 0.15 : run.W.spawnGap * (0.6 + Math.random() * 0.8);
     }
     run.toSpawn = run.queue.length;
   } else if (alive === 0 && !zombies.some((z) => !z.extra)) {
@@ -839,14 +856,17 @@ function shoot() {
   const byZ = new Map();
   for (const h of raw) { const g = byZ.get(h.z); if (g) { g.dmg += h.dmg; g.head = g.head || h.head; } else byZ.set(h.z, { ...h }); }
   for (const h of byZ.values()) {
-    run.hits++; if (h.head) run.heads++;
+    const helm = h.head && h.z.helmetHp > 0, hd = h.head && !helm; // a helmet takes the headshot: it clangs and counts as no headshot
+    run.hits++; if (hd) run.heads++;
     h.dmg *= adr;
     const killed = h.z.damage(h.dmg, h.dir, h.head, h.cy);
-    fx.hit(h.point, h.dir, { head: h.head, kill: killed, kind: h.z.type }); // blood (or dust, with Blood off), sparks for a headshot
-    damageNumber(h.point, Math.round(h.dmg), h.head, killed);
+    fx.hit(h.point, h.dir, { head: hd, kill: killed, kind: h.z.type }); // blood (or dust, with Blood off), sparks for a headshot
+    if (helm) fx.burst(h.point, 6, 0xffd080, { speed: 5, life: 0.25, size: 0.05, grav: 6 });
+    damageNumber(h.point, Math.round(helm ? h.dmg * HELMET_PASS : h.dmg), hd, killed);
     const boss = !!h.z.T.boss;
-    if (killed) { const c = killReward(h.z, h.head, W.id); sfx.kill(h.head, h.point, h.z.type); if (h.head) haptics.fire('head'); hitmark(h.head ? 'kill head' : 'kill'); hud.kill(h.head, c, boss); if (stats.shock && h.head) shockwave(h.z); }
-    else { sfx.hit(h.head, h.point, boss ? 'boss' : h.z.type); hitmark(h.head ? 'head' : boss ? 'boss' : 'body'); if (boss) hud.bossHit(); }
+    if (killed) { const c = killReward(h.z, hd, W.id); sfx.kill(hd, h.point, h.z.type); if (hd) haptics.fire('head'); hitmark(hd ? 'kill head' : 'kill'); hud.kill(hd, c, boss); if (stats.shock && hd) shockwave(h.z); }
+    else { sfx.hit(hd, h.point, boss || helm ? 'boss' : h.z.type); hitmark(hd ? 'head' : boss || helm ? 'boss' : 'body'); if (boss) hud.bossHit(); }
+    if (h.z.helmetOff) { h.z.helmetOff = false; if (!run.helmTip) { run.helmTip = true; toast('Helmet off! Now go for the head', 1.8); } }
   }
 }
 function killReward(z, head, cause = '') {
@@ -856,6 +876,10 @@ function killReward(z, head, cause = '') {
   const c = Math.round(killCoins(z.T, head) * stats.coinMul * run.rules.coinMul * (run.W && run.W.night ? 1.5 : 1) * (z.T.boss && run.W ? Math.max(1, run.W.n / 10) : 1));
   missionsDone(trackMission(save, 'kill', { type: z.type, head, cause }));
   if (z.T.boss) { missionsDone(trackMission(save, 'boss')); run.bosses++; }
+  if (z.T.leader) { // the Alpha is down: its pack runs (and pays as if killed)
+    let n = 0; for (const o of zombies) if (o.leader === z && o.alive && !(o.flee > 0)) { o.flee = z.T.flee; o.rallyT = 0; n++; }
+    if (n) { const pay = Math.round(n * TYPES.hound.coins * stats.coinMul * run.rules.coinMul); save.coins += pay; run.coins += pay; toast(`The Alpha is down. Its pack runs! +${pay} coins`, 2.2); }
+  }
   save.coins += c; run.coins += c;
   const steal = stats.lifesteal + (run.rules.lifesteal || 0); // cards, and the Bloodthirst mutator
   if (steal && player.hp > 0) player.hp = Math.min(player.maxHp, player.hp + steal);
@@ -955,6 +979,8 @@ function blast(p, E, src = null) {
 }
 // events from the zombies' AI
 const zev = {
+  // an Alpha howls: its pack comes on faster for a while
+  rally: (z) => { for (const o of zombies) if (o.leader === z && o.alive) o.rallyT = z.T.call.rally; const d = z.pos.distanceTo(player.pos); if (d < 50) { sfx.zombie('alpha', z.pos); caption('rally', z); } },
   spit: (z, from, pl) => { acid.launch(from, pl, z.T.ranged.dmg); const d = z.pos.distanceTo(player.pos); if (d < 35) { sfx.spit(0.3 * (1 - d / 35), z.pos); caption('spit', z); } },
   explode: (z) => { explosion(z); caption('burst', z); },
   roar: (z) => { const d = z.pos.distanceTo(player.pos); if (d < 45) { sfx.roar(0.45 * (1 - d / 45), z.pos, !!z.T.boss); shake = Math.max(shake, 0.25 * (1 - d / 45)); caption(z.T.boss ? 'boss' : 'brute', z); } },
@@ -1455,7 +1481,7 @@ function update(dt) {
     if (lure) lureTarget.pos.set(lure.x, lure.y, lure.z);
     z.update(dt, lure ? lureTarget : player, zombies, ground, zombieAttack, houses, zombieDoor, zev);
     if (barricades.list.length && z.alive && z.rise === 0 && !(z.sleep > 0)) zombieAtBarricade(z);
-    if (z.woke) { z.woke = false; const d = z.pos.distanceTo(player.pos); if (d < 45) { sfx.zombie(z.type, z.pos); if (d < 20) caption(z.type, z); } }
+    if (z.woke) { z.woke = false; const d = z.pos.distanceTo(player.pos); if (d < 45) { sfx.zombie(z.type, z.pos); if (d < 20) caption(z.type, z); } if (z.sleepPack) for (const o of zombies) if (o.sleepPack === z.sleepPack) o.wake(); } // a sleeping pack wakes together
     if (z.lost && z.alive && state === 'play') { // stuck far away: bring it back where it can reach the player
       const at = findSpawn(ground, player, camera.getWorldDirection(_camDir), 30, 58, houses, zombies, arena && arena.spawns);
       if (at) { z.relocate(at.x, at.z, ground); run.relocated++; } else z.stillT = 0;
@@ -1483,7 +1509,7 @@ function update(dt) {
   nades.update(dt, ground, houses, (v) => sfx.bounce(v), (p) => blast(p, NADE));
   for (let i = zombies.length - 1; i >= 0; i--) {
     const z = zombies[i];
-    if (z.dead) { corpses.add(z); zombies.splice(i, 1); } // the body finishes falling and sinks away in corpses
+    if (z.dead) { if (z.vanish) z.dispose(); else corpses.add(z); zombies.splice(i, 1); } // the body finishes falling and sinks away in corpses
   }
   corpses.update(dt, ground);
   houses.update(dt, player.pos);

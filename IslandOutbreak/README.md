@@ -127,7 +127,9 @@ own port and plays through a desktop wave, the phone controls (stick, no overlap
 portrait), the second chance, extraction and Retry, four graphics, camera and screen-size combinations (a wave, and
 the app going to the background), an old save, and the newer pieces (the weekly row on a phone main page, the Howler
 at wave 20, a danger arrow and a subtitle for a zombie behind you), and the player's own controls (moving and
-resizing a phone button, a swipe from Grenade that throws nothing, Grenade moved to T on a computer), each in a
+resizing a phone button, a swipe from Grenade that throws nothing, Grenade moved to T on a computer), the dangers (sleepers, a doorway
+boarded up, stragglers, a hound pack) and the packs (a sleeping dog pack waking together, the Firefighter's helmet,
+the Alpha's pack running when it dies), each in a
 fresh browser profile.
 `node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
 not frame rates.
@@ -428,6 +430,20 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   and weak (45 hp, 5 a bite). A pack rises together; each hound swings round to one side of you (3.4 m out) before
   it rushes in, so the danger arrows matter. Its head is low and out in front. Barks and snarls; "Snarling" in the
   subtitles; a mission (Put down 9 Hounds) once you have reached wave 7.
+- **Alpha Hound** (first at wave 12 with its pack; later a hound pack has a 25% chance, rising to 50%, of coming
+  with one): the pack leader, half again as big, near black, with a mane of bone spikes, long fangs and yellow
+  eyes. 320 hp, 12 a bite, 4.9 m/s. Every 11 s or so, when it has a clear view of you within 28 m, it stops and
+  howls: its pack (and itself) runs 30% faster for 5 s ("Howling" in the subtitles). Kill the Alpha and the hounds
+  that follow it run away and are gone, and you are paid for them ("The Alpha is down. Its pack runs!"). A hound
+  joins the living Alpha until the pack has three. A mission (Bring down 2 Alpha Hounds) once you have reached wave 12.
+- **Firefighter** (from wave 11; orange eyes): a dead firefighter in a turnout coat with reflective bands, an air
+  tank, rubber boots and a red or yellow helmet. 160 hp, slow (1.55 m/s), 13 a hit. While the helmet is on, a
+  headshot only puts 20% of its damage through (`HELMET_PASS` in `src/zombies.js`); the helmet takes 70 damage, then
+  breaks off in a burst of red bits ("Helmet off! Now go for the head", once a run) and headshots land in full.
+  Body shots are not slowed by the helmet. A mission (Stop 6 Firefighters) once you have reached wave 11.
+- **Sleeping dog packs**: once you have reached wave 7, a run's sleepers sometimes (40%) include a pack of three
+  hounds curled up on their sides in a barn or the warehouse, over 35 m away. Wake one and all three get up.
+  A knife does not wake them, so you can thin a pack quietly.
 - **The Howler** (every 20th wave instead of the Abomination; 10 and 30 stay the Abomination): a tall, lean boss
   with green glowing cracks. It crouches, then leaps at where you stood and lands with a shockwave (roll or
   sidestep as it crouches); below 60% it stops to howl and runners and climbers come; below 30% it is frenzied and
@@ -488,7 +504,9 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   at once; 6 on phones). They get up when you come within 2.6 m, or within 6.5 m in plain sight (not through a
   wall), at a gunshot within 18 m, at a blast nearby, or when hurt; a knife does not wake the others. One killed
   in its sleep stays down. Sleepers are not part of a wave: they never hold up its end, and they are hidden on the
-  maps.
+  maps. Landings that are hard on you get fewer: after 3 runs at a landing, if 60% or more of them ended in death
+  there, a run starts with 5 sleepers, none within 24 m (`sleepersFor` in `src/gameplay.js`, from Records >
+  Landings).
 - **Boarding up a doorway**: in the break, stand at a doorway of a building and press B (or Build): the
   barricade (25 coins, counts towards the 3) fits across the opening, so any building can be your fort. The prompt
   shows "Doorway: B board it up". It works like any barricade: zombies claw it down, climbers vault it.

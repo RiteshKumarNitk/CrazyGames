@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import { Track, ISLAND1, CAMP } from '../src/island/track.js';
 import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
-import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE } from '../src/zombies.js';
+import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE, HELMET_PASS } from '../src/zombies.js';
 import { buildZombieRig, KINDS, VARIANTS } from '../src/zombieModel.js';
-import { waveSpec, isNight, isBoss, INTRO, bossFor, PACK } from '../src/waves.js';
+import { waveSpec, isNight, isBoss, INTRO, bossFor, PACK, alphaChance } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
 import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
 import { Pickups, Grenades, FUSE } from '../src/pickups.js';
@@ -55,7 +55,7 @@ import { setGunSkin, gunMaterials } from '../src/gunModels.js';
 import { EMOTES } from '../src/player.js';
 import { baseRules } from '../src/modes.js';
 import { ROLL } from '../src/player.js';
-import { REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS, initRecords, recordRun, clock } from '../src/gameplay.js';
+import { sleepersFor, SLEEPERS_AT, REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS, initRecords, recordRun, clock } from '../src/gameplay.js';
 import { Tips, TIPS, initTips, TIP_GAP } from '../src/tips.js';
 
 let fails = 0;
@@ -1284,6 +1284,42 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   zh2.dispose();
   const hm = MISSIONS.find((m) => m.id === 'hound');
   check(hm && !hm.when({ best: 5 }) && hm.when({ best: 7 }) && hm.test({ type: 'hound' }), 'the hound mission comes once a player has seen wave 7');
+
+  // ---- the Alpha: it leads a pack from wave 12, howls to drive it on, and when it dies the pack runs and is gone
+  const w12 = waveSpec(12).queue;
+  check(INTRO[12] === 'alpha' && w12[1] === 'alpha' && w12.slice(2, 2 + PACK).every((k) => k === 'hound') && alphaChance(11) === 0 && alphaChance(30) <= 0.5 && w12.length === Math.round(6 + 12 * 3.2) && !waveSpec(11).queue.includes('alpha'), 'the first Alpha comes at wave 12 at the head of a pack; none before, and never more than half the packs');
+  const PA = new Player(scene, gB, houses); PA.spawn(site.land.x, site.land.z, 0);
+  const al = new Zombie('alpha', scene); al.place(site.land.x + 14, site.land.z, gB); al.rise = 0; al.callT = 0;
+  const pk = [1, -1].map((s) => { const h = new Zombie('hound', scene); h.place(site.land.x + 15, site.land.z + s * 1.5, gB); h.rise = 0; h.leader = al; return h; });
+  const all3 = [al, ...pk]; let rallies = 0;
+  const ev3 = { rally: (z) => { rallies++; for (const o of all3) if (o.leader === z) o.rallyT = z.T.call.rally; } };
+  for (let i = 0; i < 30; i++) for (const z of all3) z.update(dt, PA, all3, gB, () => {}, houses, null, ev3);
+  check(rallies === 1 && al.callAnim > 0 && pk.every((h) => h.rallyT > 0) && Math.hypot(al.vel.x, al.vel.z) < 1, 'an Alpha stops to howl, and its pack comes on faster');
+  for (const h of pk) h.flee = TYPES.alpha.flee;
+  const d0 = pk.map((h) => h.pos.distanceTo(PA.pos)); let bitten = 0;
+  for (let i = 0; i < 60 * 2; i++) for (const h of pk) h.update(dt, PA, pk, gB, () => { bitten++; }, houses, null, null);
+  const ran = pk.every((h, i) => !h.alive || h.pos.distanceTo(PA.pos) > d0[i] + 5);
+  for (let i = 0; i < 60 * 5; i++) for (const h of pk) h.update(dt, PA, pk, gB, () => {}, houses, null, null);
+  check(ran && !bitten && pk.every((h) => !h.alive && h.dead && h.vanish), 'when its Alpha dies the pack runs from the player, bites no one, and is gone');
+  for (const z of all3) z.dispose();
+  // a firefighter's helmet: the first headshots mostly glance off it; once it is off, headshots land in full
+  const ff = new Zombie('firefighter', scene), hp0 = ff.hp;
+  ff.damage(40, null, true); const glanced = hp0 - ff.hp;
+  ff.damage(40, null, true); const off = ff.helmetHp === 0 && ff.helmetOff && ff.rig.helmet.scale.x < 0.01;
+  const hp1 = ff.hp; ff.damage(30, null, true);
+  check(Math.abs(glanced - 40 * HELMET_PASS) < 1e-6 && off && Math.abs(hp1 - ff.hp - 30) < 1e-6 && INTRO[11] === 'firefighter', `a firefighter's helmet takes ${Math.round((1 - HELMET_PASS) * 100)}% of a headshot until ${TYPES.firefighter.helmet} damage knocks it off`);
+  ff.dispose(); const ff2 = new Zombie('firefighter', scene);
+  check(ff2.helmetHp === TYPES.firefighter.helmet && ff2.rig.helmet.scale.x === 1, 'the next firefighter has its helmet on again (rigs are reused)');
+  ff2.dispose();
+  // a sleeping dog lies on its side, low
+  const sd = new Zombie('hound', scene); sd.sleepAt(site.land.x, site.land.z, 0, gB);
+  check(sd.headPoint(new THREE.Vector3()).y - sd.pos.y < 0.45 && Math.abs(sd.rig.body.rotation.z) > 1.3, 'a hound asleep lies on its side');
+  sd.dispose();
+  // landings where most runs end get fewer sleepers, further off
+  const easy = sleepersFor({ runs: 5, deaths: 1 }), hard = sleepersFor({ runs: 4, deaths: 3 }), fresh = sleepersFor({ runs: 2, deaths: 2 });
+  check(!easy.hard && hard.hard && hard.n < easy.n && hard.minD > easy.minD && !fresh.hard && sleepersFor(undefined).n === SLEEPERS_AT.n, 'a landing where most runs end in death gets fewer sleepers (after 3 runs there)');
+  const am = MISSIONS.find((m) => m.id === 'alpha'), fm = MISSIONS.find((m) => m.id === 'firefighter');
+  check(am && fm && !am.when({ best: 11 }) && am.when({ best: 12 }) && !fm.when({ best: 10 }) && fm.when({ best: 11 }), 'the Alpha and Firefighter missions come once a player has met them');
 
   // ---- the local counters: the new ones are kept, unknown ones dropped, landings cleaned
   const SM = { metrics: { searched: 4, boarded: 2, breaks: 3, breakS: 90, straggle: 1, bogus: 5 }, landings: { hollow: { name: 'Pine Hollow', runs: 2, deaths: 1, best: 6 }, bad: 'x', neg: { runs: -3 } } };

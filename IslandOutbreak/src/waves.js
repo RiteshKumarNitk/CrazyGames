@@ -3,7 +3,8 @@
 // (the Abomination; every 20th it is the Howler instead). Hounds come in packs of PACK, more of them at night.
 // Endless: counts, mix and health keep growing after the table runs out.
 
-export const INTRO = { 2: 'runner', 4: 'spitter', 5: 'brute', 6: 'bloater', 7: 'hound', 8: 'climber' };
+export const INTRO = { 2: 'runner', 4: 'spitter', 5: 'brute', 6: 'bloater', 7: 'hound', 8: 'climber', 11: 'firefighter', 12: 'alpha' };
+export const alphaChance = (e) => (e < 12 ? 0 : Math.min(0.5, 0.25 + 0.02 * (e - 12))); // the share of packs an Alpha leads
 export const PACK = 3; // hounds in a pack // the wave where a type first shows up
 export const isNight = (n) => n > 0 && n % 3 === 0;
 export const isBoss = (n) => n > 0 && n % 10 === 0;
@@ -28,16 +29,18 @@ export function waveSpec(n, r = Math.random, R = null) {
   if (e >= 4 || all) mix.spitter = Math.min(0.16, 0.07 + 0.015 * Math.max(0, e - 4));
   if (e >= 6 || all) mix.bloater = Math.min(0.14, 0.07 + 0.01 * Math.max(0, e - 6));
   if (e >= 7 || all) mix.hound = Math.min(0.1, 0.05 + 0.008 * Math.max(0, e - 7)) * (night ? 1.5 : 1); // one draw brings a whole pack
+  if (e >= 11 || all) mix.firefighter = Math.min(0.1, 0.04 + 0.006 * Math.max(0, e - 11)); // its helmet takes the first headshots
   if (e >= 8 || all) mix.climber = Math.min(0.14, 0.06 + 0.01 * Math.max(0, e - 8)); // vaults barricades and low cover
   for (const k in bias) if (mix[k]) mix[k] *= bias[k];
   const brutes = e < 5 ? 0 : boss ? Math.floor((n - 10) / 10) : Math.floor((e - 3) / 4) + (horde ? 1 : 0);
   const queue = [];
-  for (let i = 0; i < count - brutes; i++) { const k = weighted(mix, r); if (k === 'hound') { for (let j = 0; j < PACK && i < count - brutes; j++, i++) queue.push(k); i--; } else queue.push(k); }
+  for (let i = 0; i < count - brutes; i++) { const k = weighted(mix, r); if (k === 'hound') { if (r() < alphaChance(e) && i < count - brutes) { queue.push('alpha'); i++; } for (let j = 0; j < PACK && i < count - brutes; j++, i++) queue.push(k); i--; } else queue.push(k); }
   // brutes come after the first third, spread out
   for (let b = 0; b < brutes; b++) queue.splice(Math.floor(queue.length * (0.35 + (0.55 * b) / Math.max(1, brutes))), 0, 'brute');
   // the newly introduced type shows up early, twice, so the player meets it
   const intro = off || all ? null : INTRO[n];
   if (intro === 'hound') for (let j = 1; j <= PACK; j++) queue[j] = 'hound'; // the first pack comes early
+  else if (intro === 'alpha') { queue[1] = 'alpha'; for (let j = 2; j <= PACK + 1; j++) queue[j] = 'hound'; } // and the first Alpha with its pack
   else if (intro && intro !== 'brute') { queue[1] = intro; queue[4] = intro; }
   const bossKind = boss ? bossFor(n) : null;
   if (boss) queue.splice(2, 0, bossKind); // the boss rises early; the rest keep coming

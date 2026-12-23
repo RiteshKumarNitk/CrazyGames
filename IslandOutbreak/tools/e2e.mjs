@@ -265,6 +265,40 @@ const scenarios = {
     check(!errs.length, `dangers: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
+  // the new dangers: a sleeping dog pack, the firefighter's helmet, and the Alpha that leads a pack
+  async packs() {
+    const { page, errs } = await open({ save: { best: 13, coins: 300 }, q: '&land=hollow' });
+    await play(page);
+    // a dog pack asleep in a barn or warehouse: one wakes, all three get up
+    const d = await page.evaluate(() => {
+      const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2);
+      const n = D.dogPack(), dogs = D.zombies.filter((z) => z.type === 'hound' && z.sleep > 0), pack = dogs.length && dogs.every((z) => z.sleepPack === dogs[0].sleepPack);
+      if (dogs.length) D.hit(dogs[0], 1, false); for (let i = 0; i < 90; i++) D.step(1);
+      return { n, pack, up: dogs.length === 3 && dogs.every((z) => z.sleep === 0) };
+    });
+    check(d.n === 3 && d.pack && d.up, `packs: three hounds sleep together in a barn and wake together (${d.n})`);
+    // wave 11: the firefighter; a headshot glances off the helmet until it is knocked off
+    const f = await page.evaluate(() => {
+      const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2); D.calm(); D.wave(11); D.step(2);
+      const banner = document.getElementById('banner').textContent, z = D.spawn('firefighter', 9), hp0 = z.hp;
+      D.hit(z, 40, true); const glance = hp0 - z.hp; D.hit(z, 40, true); D.step(2);
+      return { banner, glance, off: z.helmetHp === 0, toast: document.getElementById('toast').textContent };
+    });
+    check(/Firefighter/.test(f.banner) && f.glance < 10 && f.off, `packs: wave 11 brings the Firefighter, whose helmet takes most of a headshot (${f.glance} of 40)`);
+    // wave 12: an Alpha with its pack; when it dies, the hounds run and are gone
+    const a = await page.evaluate(() => {
+      const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2); D.wave(12);
+      let al = null; for (let i = 0; i < 500 && !(al && D.zombies.filter((z) => z.type === 'hound').length >= 3); i++) { D.step(1); al = D.zombies.find((z) => z.type === 'alpha'); }
+      const banner = document.getElementById('banner').textContent, dogs = D.zombies.filter((z) => z.type === 'hound');
+      if (!al) return { banner };
+      D.slay(al); D.step(2); const toast = document.getElementById('toast').textContent, fleeing = dogs.filter((z) => z.flee > 0).length;
+      for (let i = 0; i < 30; i++) D.step(30);
+      return { banner, dogs: dogs.length, toast, fleeing, gone: dogs.every((z) => !D.zombies.includes(z)) };
+    });
+    check(/Alpha/.test(a.banner) && a.dogs >= 3 && /Alpha is down/.test(a.toast) && a.fleeing >= 3 && a.gone, `packs: wave 12 brings an Alpha with its pack, and when it dies the pack runs (${a.fleeing} of ${a.dogs})`);
+    check(!errs.length, `packs: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
   // the player's own controls: the phone button layout editor and safe grenade, then key rebinding on a computer
   async controls() {
     const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 3 } });

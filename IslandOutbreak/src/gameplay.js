@@ -274,6 +274,13 @@ export const extractBonus = (runCoins, wave) => Math.round(Math.max(0, runCoins)
 export const MIDGAME = { minPlay: 90 };
 export const midgameOk = ({ sdk, adWatched, playT }) => !!sdk && !adWatched && playT >= MIDGAME.minPlay;
 // counters kept in the save, for tuning (nothing leaves the device)
+// sleepers at the start of a run: fewer, and further off, where most runs that landed there ended in death
+// (L: the landing's tally from save.landings; at least 3 runs before it counts)
+export const SLEEPERS_AT = { n: 8, minD: 16, hardN: 5, hardMinD: 24, hardRate: 0.6, minRuns: 3 };
+export function sleepersFor(L) {
+  const S = SLEEPERS_AT, hard = !!L && L.runs >= S.minRuns && L.deaths / L.runs >= S.hardRate;
+  return hard ? { n: S.hardN, minD: S.hardMinD, hard } : { n: S.n, minD: S.minD, hard };
+}
 // searched: cupboards opened; boarded: doorways boarded up; breaks, breakS: breaks between waves and their seconds;
 // straggle: stragglers that came in a long break
 export const METRIC_KEYS = ['runs', 'revOffer', 'revAd', 'revCoins', 'revNo', 'extracted', 'midAds', 'searched', 'boarded', 'breaks', 'breakS', 'straggle'];

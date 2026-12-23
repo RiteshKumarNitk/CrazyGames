@@ -28,6 +28,9 @@ const reach = (thigh, knee) => LEG.thigh * Math.cos(thigh) + LEG.shin * Math.cos
 
 // hits: hit spheres [height, radius, isHead] in rig units (scaled by the zombie's size)
 const HITS = [[1.69, 0.24, true], [1.2, 0.3, false], [0.55, 0.28, false]];
+// a dog's: [height, radius, head, how far ahead of the feet] (its head is out in front)
+const HOUND_HITS = [[0.7, 0.14, true, 0.8], [0.62, 0.23, false, 0.15], [0.6, 0.2, false, -0.25]];
+export const HELMET_PASS = 0.2; // the share of a headshot that gets through a helmet
 export const TYPES = {
   walker: { name: 'Walker', hp: 100, speed: 1.7, dmg: 10, reach: 1.35, rate: 1.1, scale: 1, radius: 0.45, coins: 5, knock: 1, color: '#ff2a2a', hits: HITS,
     tip: 'Slow, but they come in crowds.' },
@@ -45,7 +48,14 @@ export const TYPES = {
   // from wave 7, in packs of three: quick and low, they swing round to the player's sides, then dash in and bite.
   // hits: [height, radius, head, how far ahead of the feet] (a dog's head is out in front)
   hound: { name: 'Hound', hp: 45, speed: 5.4, dmg: 5, reach: 1.2, rate: 0.6, scale: 1, radius: 0.36, coins: 4, knock: 1.6, color: '#ff6a3a', quad: true, pack: { ring: 3.4, close: 4.5, far: 26 },
-    hits: [[0.7, 0.14, true, 0.8], [0.62, 0.23, false, 0.15], [0.6, 0.2, false, -0.25]], tip: 'Fast and low, in packs. They circle round you, then rush in.' },
+    hits: HOUND_HITS, tip: 'Fast and low, in packs. They circle round you, then rush in.' },
+  // from wave 12 some packs come with one: bigger and tougher; it howls to drive its pack on, and when it dies the pack runs
+  alpha: { name: 'Alpha Hound', hp: 320, speed: 4.9, dmg: 12, reach: 1.6, rate: 0.85, scale: 1.45, radius: 0.55, coins: 30, knock: 0.35, color: '#ffd23a', quad: true, leader: true,
+    pack: { ring: 4.5, close: 5.5, far: 30 }, call: { cool: 11, time: 1.1, rally: 5, boost: 1.3 }, flee: 5,
+    hits: HOUND_HITS, tip: 'It leads a pack and howls to drive it on. Bring it down and the pack runs.' },
+  // from wave 11: a firefighter in full turnout gear; its helmet takes the first headshots (HELMET_PASS gets through)
+  firefighter: { name: 'Firefighter', hp: 160, speed: 1.55, dmg: 13, reach: 1.35, rate: 1.2, scale: 1.04, radius: 0.48, coins: 14, knock: 0.7, color: '#ff8a1a', hits: HITS, helmet: 70,
+    tip: 'Its helmet takes the first headshots. Knock it off, then aim for the head.' },
   // every 10th wave. Phase 1: ground slams. Phase 2 (below 60%): throws rocks and calls the dead. Phase 3 (below 30%): enraged, charges.
   boss: { name: 'The Abomination', hp: 4000, speed: 1.45, dmg: 35, reach: 2.6, rate: 1.8, scale: 2.1, radius: 1.3, coins: 250, knock: 0, color: '#d84aff', doorDmg: 400, boss: true,
     hits: [[1.69, 0.26, true], [1.25, 0.42, false], [0.55, 0.36, false]],
@@ -109,6 +119,10 @@ export class Zombie {
     // until something wakes it; wakeT: getting up (the fall played backwards)
     this.extra = false; this.sleep = 0; this.wakeT = 0; this.woke = false;
     this.flank = (this.id % 2 ? 1 : -1) * (0.8 + Math.random() * 0.7); this.flanking = false; // a hound's side of the circle
+    // a pack: its alpha (leader), driven on by its howl (rallyT), running once it is dead (flee); the alpha's own howl
+    // (callT to the next, callAnim while it howls); sleepPack: sleeping hounds that wake together; vanish: gone, not killed
+    this.leader = null; this.rallyT = 0; this.flee = 0; this.callT = 2 + Math.random() * 2; this.callAnim = 0; this.sleepPack = 0; this.vanish = false;
+    this.helmetHp = this.T.helmet || 0; this.helmetOff = false; // a firefighter's helmet
     if (this.T.boss) ZMAT.glow[this.type].color.setHex((this.T.glow || BOSS_GLOW)[0]);
   }
   place(x, z, ground) {
@@ -144,6 +158,10 @@ export class Zombie {
   // head: a headshot (only changes how the hit looks); cy: the height of the hit volume (low: the legs)
   damage(n, dir, head = false, cy = -1) {
     if (!this.alive) return false;
+    if (head && this.helmetHp > 0) { // the helmet takes it
+      this.helmetHp -= n; n *= HELMET_PASS;
+      if (this.helmetHp <= 0) { this.helmetHp = 0; this.helmetOff = true; if (this.rig.helmet) this.rig.helmet.scale.setScalar(1e-4); if (FX) FX.burst(this.headPoint(_v), 10, 0x8a1c16, { speed: 4, up: 3, life: 0.8, size: 0.09, grav: 12 }); }
+    }
     this.hp -= n; this.hitT = 0.12;
     if (this.sleep > 0) { // hit in its sleep: it wakes, or dies where it lies
       if (this.hp <= 0) { this.alive = false; this.sleep = 0; this.wakeT = 0; this.impacted = false; this.slideV = 0; if (dir) this.knock.addScaledVector(dir, 1.2 * this.T.knock).setY(0); return true; }
@@ -238,7 +256,8 @@ export class Zombie {
       return;
     }
     const dx = player.pos.x - this.pos.x, dz = player.pos.z - this.pos.z, dist = Math.hypot(dx, dz);
-    const living = player.hp > 0;
+    const living = player.hp > 0 && !(this.flee > 0); // a hound that runs leaves the player be
+    if (this.flee > 0) { this.flee -= dt; if (this.flee <= 0 || dist > 45) { this.alive = false; this.dead = true; this.vanish = true; return; } }
     // walls in the way: walk to the door of the house, through it, or stand at a closed one
     const nav = houses && living ? houses.nav(this.pos, player.pos) : null;
     const atDoor = nav && nav.door;
@@ -262,17 +281,26 @@ export class Zombie {
     let hold = false;
     if (T.boss && houses && living) { const H = houses.houseOf(player.pos.x, player.pos.z); if (H && H.passable()) { const o = H.doorPoint('out', 1.6); gx = o.x - this.pos.x; gz = o.z - this.pos.z; hold = Math.hypot(gx, gz) < 0.8; } }
     this.flanking = false;
-    if (T.pack && living && clear && !atDoor && dist > T.pack.close && dist < T.pack.far) {
+    if (this.flee > 0) { gx = -dx; gz = -dz; this.flanking = true; } // running away from the player
+    else if (T.pack && living && clear && !atDoor && dist > T.pack.close && dist < T.pack.far) {
       const a = Math.atan2(this.pos.x - player.pos.x, this.pos.z - player.pos.z) + this.flank; // the bearing from the player, turned to its side
       gx = player.pos.x + Math.sin(a) * T.pack.ring - this.pos.x; gz = player.pos.z + Math.cos(a) * T.pack.ring - this.pos.z; this.flanking = true;
     }
     const gd = Math.hypot(gx, gz);
     let want = 0, sx = 0, sz = 0;
-    if (living && !atDoor && !hold && (!direct ? gd > 0.05 : dist > T.reach * 0.8)) {
+    if ((living || this.flee > 0) && !atDoor && !hold && (!direct ? gd > 0.05 : dist > T.reach * 0.8)) {
       want = T.speed * this.speedMul * ZOMBIE_MODS.speed * (this.crawl ? 0.42 : 1);
       sx = gx / gd; sz = gz / gd;
       if (T.quad && direct && !this.flanking) want *= Math.min(1, Math.max(0.15, (dist - T.reach * 0.7) / 1.6)); // a dog checks its rush as it reaches you
+      if (this.flee > 0) want *= 1.2;
+      if (this.rallyT > 0) want *= 1.3; // its alpha howled
       if (this.detourT > 0) { const c = Math.cos(1.3 * this.detour), s = Math.sin(1.3 * this.detour), tx = sx * c - sz * s; sz = sx * s + sz * c; sx = tx; }
+    }
+    this.rallyT = Math.max(0, this.rallyT - dt);
+    if (T.call && living) { // the alpha howls now and then, and its pack comes on faster
+      this.callT -= dt;
+      if (this.callAnim > 0) { this.callAnim -= dt; want = 0; }
+      else if (this.callT <= 0 && clear && dist < 28) { this.callT = T.call.cool; this.callAnim = T.call.time; want = 0; ev && ev.rally && ev.rally(this); }
     }
     // brute: a charge in a straight line when the player is in the open at mid range
     if (T.howl) this.howlerAI(dt, dist, clear, living, ev, () => { want = 0; }, (m) => { want *= m; }, player, ground);
@@ -360,7 +388,7 @@ export class Zombie {
     this.face += da * Math.min(1, (this.chargeT > 0 ? 2 : 5) * dt);
     // attack
     this.atkT = Math.max(0, this.atkT - dt);
-    const canBite = T.dmg > 0 && living && dist < T.reach * (this.size / T.scale) && !(houses && houses.segBlocked(this.pos, player.pos)); // no biting through walls
+    const canBite = T.dmg > 0 && living && !(this.callAnim > 0) && dist < T.reach * (this.size / T.scale) && !(houses && houses.segBlocked(this.pos, player.pos)); // no biting through walls
     // at a closed door: push an unlocked one open, bash a locked one (bloaters just burst)
     if (atDoor && !T.explode) {
       const H = nav.door;
@@ -460,6 +488,7 @@ export class Zombie {
     const close = living && dist < 5;
     R.head.rotation.set((close ? 0.15 : -0.05) + Math.sin(w) * 0.12 * m - 0.35 * wind + 0.3 * strike + F.h, Math.sin(w * 0.3) * 0.08, R.tilt);
     R.jaw.rotation.x = atk ? 0.15 + 0.7 * wind + 0.2 * (1 - strike) * (u > 0.6 ? 0 : 1) : close ? 0.3 + Math.abs(Math.sin(time * 14 + this.id)) * 0.25 : 0.12 + m * 0.18;
+    if (this.callAnim > 0) { const k = Math.min(1, (this.T.call.time - this.callAnim) * 5) * Math.min(1, this.callAnim * 5); R.spine.rotation.x = -0.3 * k; R.head.rotation.x = -0.95 * k; R.jaw.rotation.x = 0.85 * k; R.armL.rotation.x = R.armR.rotation.x = -0.25 * k; } // the howl: head thrown back
     this.hitT = Math.max(0, this.hitT - dt);
     this.updateFlash(dt);
   }
@@ -670,8 +699,8 @@ export class Zombie {
   // fw: metres ahead of the feet at rig scale (a hound's head); a hound is low and level, so cy is just a height
   part(cy, out, fw = 0) {
     const s = this.size, lean = this.rig.spine.rotation.x, fx = Math.sin(this.face), fz = Math.cos(this.face);
+    if (this.sleep > 0 && this.wakeT === 0) return this.T.quad ? out.set(this.pos.x + fx * fw * s, this.pos.y + 0.28 * s, this.pos.z + fz * fw * s) : out.set(this.pos.x - fx * cy * 0.9 * s, this.pos.y + 0.25 * s, this.pos.z - fz * cy * 0.9 * s); // lying on its side (a dog) or its back
     if (this.T.quad) return out.set(this.pos.x + fx * fw * s, this.pos.y + cy * s, this.pos.z + fz * fw * s);
-    if (this.sleep > 0 && this.wakeT === 0) return out.set(this.pos.x - fx * cy * 0.9 * s, this.pos.y + 0.25 * s, this.pos.z - fz * cy * 0.9 * s); // lying on its back
     if (this.crawl && this.alive) { const [f, u] = cy > 1.5 ? [0.97, 0.42] : cy >= 0.9 ? [0.62, 0.34] : [0, 0.15]; return out.set(this.pos.x + fx * f * s, this.pos.y + u * s, this.pos.z + fz * f * s); } // lying low
     let fwd = 0, up = cy;
     if (cy > SPINE_Y) { fwd = Math.sin(lean) * (cy - SPINE_Y); up = SPINE_Y + Math.cos(lean) * (cy - SPINE_Y); }

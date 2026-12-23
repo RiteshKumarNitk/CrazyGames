@@ -9,6 +9,8 @@ export const MISSIONS = [
   { id: 'spitter', ev: 'kill', goals: [8, 20, 50], test: (d) => d.type === 'spitter', text: (g) => `Defeat ${g} Spitters` },
   { id: 'climber', ev: 'kill', goals: [8, 20, 50], test: (d) => d.type === 'climber', when: (s) => (s.best || 0) >= 8, text: (g) => `Stop ${g} Climbers` },
   { id: 'hound', ev: 'kill', goals: [9, 24, 60], test: (d) => d.type === 'hound', when: (s) => (s.best || 0) >= 7, text: (g) => `Put down ${g} Hounds` },
+  { id: 'alpha', ev: 'kill', goals: [2, 6, 15], test: (d) => d.type === 'alpha', when: (s) => (s.best || 0) >= 12, text: (g) => `Bring down ${g} Alpha Hound${g > 1 ? 's' : ''}` },
+  { id: 'firefighter', ev: 'kill', goals: [6, 15, 40], test: (d) => d.type === 'firefighter', when: (s) => (s.best || 0) >= 11, text: (g) => `Stop ${g} Firefighters` },
   { id: 'bloater', ev: 'kill', goals: [6, 15, 40], test: (d) => d.type === 'bloater', text: (g) => `Pop ${g} Bloaters` },
   { id: 'brute', ev: 'kill', goals: [3, 8, 20], test: (d) => d.type === 'brute', text: (g) => `Bring down ${g} Brutes` },
   { id: 'boom', ev: 'kill', goals: [10, 30, 80], test: (d) => d.cause === 'grenade' || d.cause === 'bloater', text: (g) => `Defeat ${g} zombies with explosions` },

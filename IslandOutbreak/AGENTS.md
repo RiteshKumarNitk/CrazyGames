@@ -2,7 +2,7 @@
 
 Read this before changing anything. It holds what the code and README do not: how the owner works, the rules
 that must not break, the current state, and the traps already found. README.md describes every feature and file;
-IOS.md covers the iOS app. Last updated 2026-12-22 (evening).
+IOS.md covers the iOS app. Last updated 2026-12-23.
 
 ## The project in one paragraph
 
@@ -92,10 +92,11 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 - **Phone buttons.** Buttons are listed in `BUTTONS` in `src/touch.js`. Those in `SAFE` (grenade, flare,
   build) act when the finger lifts, and a slide over 22 px turns into a camera drag. Those in `NO_HIDE` (fire,
   pause, use, stick) cannot be hidden in the layout editor.
-- **Performance.** Zombie rigs are pooled: 9 kinds x 12 looks = 108. Adding a zombie kind means updating
+- **Performance.** Zombie rigs are pooled: 11 kinds x 12 looks = 132. Adding a zombie kind means updating
   `KINDS` in `src/zombieModel.js`, `TYPES` in `src/zombies.js`, the sound map in `src/sfx.js`, the wave mix in
   `src/waves.js` and the tests. A body that is not a person's shape brings its own joint layout (`lay`, as the
-  hound's `HOUND`) and its own animate and death code (`T.quad`).
+  hound's `HOUND`) and its own animate and death code (`T.quad`). A part that can be knocked off (the firefighter's helmet) is its own mesh on a bone
+  (`rig.helmet`), kept out of the glow slot, and is restored when the rig goes back to the pool.
 - **Sound bank budget.** `npm test` keeps all baked sounds under 12 MB; a new recipe may need fewer variations or
   a shorter length.
 - **Capacitor plugins** must match core 8.x (for example `@capacitor/preferences` 8.0.1). The 9.x plugins need
@@ -114,32 +115,32 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-Committed up to `5c0fb0c`: the sites with buildings (`src/buildings.js`), the random landing with the helicopter
-(`src/heli.js`), the player-paced break (N or Start wave) and Continue after Save and quit.
+Committed up to `dd1d5c4`: the sites with buildings, the random landing with the helicopter, the player-paced
+break and Continue (`5c0fb0c`); then sleepers, boarding up doorways, search spots on the maps, long-break
+stragglers, local analytics (`save.landings`, Records) and Hounds (`dd1d5c4`). Sleepers and stragglers have
+`z.extra = true`: never counted for a wave's end.
 
 Not committed at handoff (check `git status`; the owner may have committed since). The owner said "implement them
-all" to these six ideas:
-- **Sleepers** in the site buildings (`sleepAt`, `wake`, `SLEEP` in `src/zombies.js`; `placeSleepers` in
-  main.js). They and the long-break stragglers have `z.extra = true`: never counted for a wave's end.
-- **Boarding up doorways**: B at a site doorway (`houses.doorwayNear`, `freeDoorway` in main.js).
-- **Search spots on the maps** (`src/minimap.js`), sleepers hidden there.
-- **A long break**: stragglers after 150 s (`STRAGGLE`, `straggle()` in main.js).
-- **Local analytics**: new `METRIC_KEYS` and `save.landings` (`initMetrics` in `src/gameplay.js`), shown in
-  Missions > Records.
-- **Hounds**: zombie dogs in packs from wave 7 (`hound` in TYPES, `HOUND` layout and `buildHound` in
-  `src/zombieModel.js`, `animateQuad`, packs in `src/waves.js` and the spawner, `z_bark`/`z_snarl` sounds, a
-  mission).
-- **Checks**: unit tests for all of it; the `dangers` e2e scenario.
+all" to these ideas:
+- **Alpha Hound** (`alpha` in TYPES: `leader`, `call` for the howl that speeds up its pack, `flee` when it dies;
+  `buildHound(..., alpha)` in `src/zombieModel.js`; `alphaChance` and the wave 12 intro in `src/waves.js`;
+  `zev.rally`, `run.alpha` and the leader branch of `killReward` in main.js). A fleeing hound has `flee > 0`
+  and is removed with `vanish` (no corpse).
+- **Firefighter** (`firefighter` in TYPES with `helmet: 70`; `helmetHp`, `HELMET_PASS` in `src/zombies.js`; the
+  helmet mesh `rig.helmet` in `src/zombieModel.js`; wave 11 intro).
+- **Sleeping dog packs** (`placeDogPack` in main.js, `z.sleepPack`: wake one, wake all).
+- **Landing balance** (`SLEEPERS_AT`, `sleepersFor` in `src/gameplay.js`).
+- **Debug**: `__dbg.dogPack()` places a sleeping pack; `__dbg.slay(z)` kills with the full kill reward.
+- **Checks**: unit tests for all of it; the `packs` e2e scenario.
 
-Kept for later, from a reference picture the owner sent: armoured zombies (a firefighter in a helmet), a bigger
-container yard, ornate guns.
+Kept for later, from a reference picture the owner sent: a bigger container yard, ornate guns.
 
 ## Open ideas the owner has heard but not yet ordered
 
 - New guns: Assault Rifle, Crossbow, Flamethrower, Grenade Launcher, Revolver, a Minigun drop.
 - Mobile controls: layout presets, a grenade aim arc (hold and drag), a first-run hint about the layout editor.
 - Gamepad support on computers.
-- An Alpha hound that leads a pack; a Screamer that calls zombies; sleeping hound packs.
+- A Screamer that calls zombies; zombies drawn by noise.
 - Game feel: a boss intro card, slow motion on the last kill of a wave, coins flying to the counter, hit-stop.
 - Analytics on which buttons players move or hide.
 
