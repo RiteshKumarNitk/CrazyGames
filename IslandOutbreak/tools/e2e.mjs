@@ -4,13 +4,17 @@
 // danger arrows and subtitles), and the player's own controls (phone layout editor, key rebinding). Needs Google Chrome; set CHROME_PATH if it is somewhere else.
 // Exit code 0 when everything passes. Frame times here come from a software renderer and mean nothing for phones.
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { createServer } from 'node:net';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const PORT = +process.env.E2E_PORT || 8765, URL = `http://localhost:${PORT}/`;
+const PKG = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+// a free port the system picks (E2E_PORT to choose one): another program may hold any fixed port
+const freePort = () => new Promise((res, rej) => { const s = createServer(); s.on('error', rej); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)); }); });
+const PORT = +process.env.E2E_PORT || await freePort(), URL = `http://localhost:${PORT}/`;
 const CHROME = process.env.CHROME_PATH || {
   win32: 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   darwin: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -514,6 +518,8 @@ const scenarios = {
     await page.evaluate(() => document.querySelector('#panelUnlocks [data-act=back]').click()); await sleep(300);
     await page.evaluate(() => document.querySelector('#util [data-panel=settings]').click()); await sleep(300);
     const tabs = await page.evaluate(() => document.querySelectorAll('#panelSettings [data-stab]').length);
+    const ver = await page.evaluate(() => document.getElementById('appVer')?.textContent || '');
+    check(ver === `Island Outbreak ${PKG.version} (build ${PKG.buildNumber})`, `menu: Settings shows the version from package.json (${ver})`);
     await page.evaluate(() => document.querySelector('[data-stab=sound]').click()); await sleep(200);
     const s = await page.evaluate(() => { const i = document.querySelector('#panelSettings input[data-range=musicVol]'), b = i.getBoundingClientRect(); return { x: b.left + b.width * (+i.value / 100), y: b.top + b.height / 2, w: b.width, v: window.__dbg.save.musicVol }; });
     await drag(s.x, s.y, -s.w * 0.4, 0);

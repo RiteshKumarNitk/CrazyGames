@@ -154,10 +154,31 @@ under 20 MB (mobile home page; 50 MB initial and 250 MB total are the hard limit
 the page loads is inside, the SDK v3 script, text selection off, and no requests to other sites. Today: 2 files,
 about 0.3 MB zipped. Uploading it in the Developer Portal and running their QA tool stays a manual step.
 
+## Versions and Android releases (`tools/version.mjs`, `tools/android.mjs`)
+The version lives in one place, `package.json`: `"version"` (what players see, major.minor.patch; the first is
+1.0.0) and `"buildNumber"` (a whole number that only goes up: Android's versionCode, iOS's
+CURRENT_PROJECT_VERSION; a store refuses an upload whose number is not higher than the last).
+`tools/version.mjs` writes `src/version.js` (Settings > Game shows "Island Outbreak 1.0.0 (build 1)"), the iOS
+project and `package-lock.json` from it; Android's `build.gradle` reads `package.json` itself.
+```
+npm run version:patch     # 1.0.0 -> 1.0.1 and build 1 -> 2 (also version:minor, version:major); before every store upload
+npm run version:sync      # put src/version.js and the iOS project back in step with package.json
+npm run android:debug     # release/island-outbreak-<version>-b<build>-debug.apk, to install by hand
+npm run android:keystore  # once: makes the upload key (outside the repository) and android/keystore.properties
+npm run android:release   # release/island-outbreak-<version>-b<build>.aab (Play Store) and .apk, both signed
+```
+The Android scripts build the game, run `cap sync` and Gradle with Android Studio's own JDK (or JAVA_HOME /
+ANDROID_JAVA_HOME), and print who signed the release (apksigner for the APK). **The upload key**
+(`~/.island-outbreak/upload-keystore.jks`) and `android/keystore.properties` (its passwords) are git-ignored and
+must be backed up somewhere safe (a password manager or an encrypted drive): every Play Store update must be
+signed with the same key. With Play App Signing (the default for new apps) Google keeps the app signing key and a
+lost upload key can be reset through Play Console support, which takes days. `android:keystore` never replaces
+a key that is there. Uploading to the Play Store stays a manual step.
+
 Testing on an Android phone (not done yet; no frame rate in this README comes from a phone):
-1. `npm run build`, `npx cap sync android`, then in `android/`: `gradlew assembleDebug` (JAVA_HOME set to Android
-   Studio's `jbr` folder).
-2. Phone: Developer options > USB debugging on; `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`.
+1. `npm run android:debug` (or the release APK from `npm run android:release`).
+2. Phone: Developer options > USB debugging on; `adb install -r release/island-outbreak-1.0.0-b1-debug.apk`.
+   A debug and a release build are signed with different keys, so uninstall one before installing the other.
 3. In the game: Settings > Frame rate > Shown, Graphics on Auto. Play to wave 10 at night in a storm with the
    most zombies on screen, and note fps, draw calls and resolution; then the same on Low.
 4. Optional: `chrome://inspect` on the computer shows the app's web view (console, performance recording).
@@ -633,5 +654,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/gameplay.js` difficulty, classes, aim help, knife (and the melee weapons' numbers), records, flashlight battery, barricades, flares and wave
   objectives, second chance, extraction, midgame ad rules, local counters. `src/haptics.js` vibration. `src/tips.js` one-time tips.
 - `tools/sim-test.mjs` the Node tests (`npm test`); `tools/e2e.mjs` the browser checks (`npm run e2e`).
+- `tools/version.mjs` the version in step everywhere; `src/version.js` written by it. `tools/android.mjs` the
+  Android debug and signed release builds and the upload key.
 - `src/touch.js` phone controls. `src/collision.js` solid shapes. `src/nav.js` zombie flow field. `src/arena.js` the play area checks.
 - `ios/` the Capacitor iOS project, `android/` the Android one. `tools/app-art.html` draws the app icon and launch screen.

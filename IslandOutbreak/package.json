@@ -1,6 +1,7 @@
 {
   "name": "island-outbreak",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "buildNumber": 1,
   "private": true,
   "description": "Wave-based zombie survival shooter on the Island Rush island",
   "scripts": {
@@ -9,7 +10,14 @@
     "start": "node tools/build.mjs && node tools/serve.mjs",
     "test": "node tools/sim-test.mjs",
     "e2e": "node tools/build.mjs && node tools/e2e.mjs",
-    "crazygames": "node tools/build.mjs && node tools/crazygames-zip.mjs"
+    "crazygames": "node tools/build.mjs && node tools/crazygames-zip.mjs",
+    "version:sync": "node tools/version.mjs",
+    "version:patch": "node tools/version.mjs patch",
+    "version:minor": "node tools/version.mjs minor",
+    "version:major": "node tools/version.mjs major",
+    "android:debug": "node tools/android.mjs debug",
+    "android:release": "node tools/android.mjs release",
+    "android:keystore": "node tools/android.mjs keystore"
   },
   "dependencies": {
     "@capacitor/android": "^8.7.1",

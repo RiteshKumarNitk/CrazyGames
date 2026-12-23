@@ -13,6 +13,7 @@ import { WEAPON_ORDER, WEAPON_INFO, RARITY_NAMES, CATEGORIES, gunStats } from '.
 import { GUNS } from './weapons.js';
 import { GUN_ICONS, ICON } from './icons.js';
 import { levelOf, profileXp } from './profile.js';
+import { VERSION, BUILD } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -530,8 +531,9 @@ export class SettingsPanel {
       h += set('Slow motion', seg('slowmo', [[true, 'On'], [false, 'Off']]), 'The world slows for a moment on the last kill of a wave and on a boss (you keep most of your speed), and stops for a split second on a headshot kill with a single-shot gun.');
       h += set('Danger arrows', seg('threatArrows', [[true, 'On'], [false, 'Off']]), 'Arrows round the crosshair point at zombies close behind or beside you.');
       h += set('Subtitles', seg('subs', [[false, 'Off'], [true, 'On']]), 'Says what you hear and where from: groans, roars, acid, a ground slam. Works with the sound off.');
-      h += set('Tips', seg('tipsOn', [[true, 'On'], [false, 'Off']]), 'Short hints during play (knife, roll, grenade), each shown once.');
+      h += set('Tips', seg('tipsOn', [[true, 'On'], [false, 'Off']]), 'The first-run tutorial and short hints during play (knife, roll, grenade), each shown once.');
       if (!compact) h += '<p class="optNote">Difficulty, class and the weekly challenge are in Run setup on the main page.</p>';
+      h += `<p class="optNote" id="appVer">Island Outbreak ${VERSION} (build ${BUILD})</p>`;
     } else if (tab === 'controls') {
       if (!touch) h += rng('sens', 'Mouse sensitivity', 20, 250, 'x');
       if (touch) { // phone controls

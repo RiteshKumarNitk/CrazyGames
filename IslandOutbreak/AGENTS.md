@@ -44,22 +44,30 @@ for CrazyGames, and wrapped with Capacitor 8 for Android and iOS. The git reposi
 npm install
 npm start                  # build, then serve dist/ on http://localhost:8000
 npm run build              # writes dist/index.html and dist/game.js (~1 MB)
-npm test                   # tools/sim-test.mjs: ~350 Node checks of the real game modules; must say "all checks passed"
+npm test                   # tools/sim-test.mjs: ~370 Node checks of the real game modules; must say "all checks passed"
 npm run e2e                # build, then tools/e2e.mjs: headless Chrome scenarios (needs Google Chrome or CHROME_PATH)
-node tools/e2e.mjs controls newFeatures   # run only some scenarios
+node tools/e2e.mjs controls newFeatures   # run only some scenarios (a free port is picked; E2E_PORT=8777 picks one)
 npm run crazygames         # build, then check and write release/island-outbreak-crazygames.zip
 ```
 
-Android debug APK (Windows, Git Bash; the JDK comes from Android Studio):
+Versions and Android builds (any OS; the JDK is Android Studio's own when it is there):
 ```
-npx cap sync android
-cd android && JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew assembleDebug -q
-cp app/build/outputs/apk/debug/app-debug.apk ../release/island-outbreak-debug.apk
+npm run version:patch      # before a store upload: 1.0.0 -> 1.0.1, buildNumber + 1 (version:minor, version:major)
+npm run android:debug      # release/island-outbreak-<version>-b<build>-debug.apk
+npm run android:release    # release/island-outbreak-<version>-b<build>.aab and .apk, signed with the upload key
 ```
+The version lives only in `package.json` (`version`, `buildNumber`); `tools/version.mjs` writes `src/version.js`, the
+iOS project and the lock file, and `android/app/build.gradle` reads `package.json`. Never edit a version anywhere
+else. The first release is 1.0.0, build 1.
+**The upload key** is `~/.island-outbreak/upload-keystore.jks` on the owner's computer, and its passwords are in
+`android/keystore.properties`; both are git-ignored (root and android `.gitignore`) and must never be committed,
+printed or sent anywhere. `npm run android:keystore` refuses to replace a key. If the key is missing, ask the owner
+to restore it from their backup; never make a new one for an app already on the Play Store.
 `release/` is git-ignored. An iOS build needs a Mac with Xcode (see IOS.md); it has never been built.
 
 CI: `.github/workflows/island-outbreak.yml` (at the repo root) runs the tests, the build, e2e and the zip check
-on pushes and pull requests that touch `IslandOutbreak/`. It has not been seen running on GitHub yet.
+on pushes and pull requests that touch `IslandOutbreak/`, with the Node 24 action versions; a failed browser check
+is listed on the run's summary page. It passed for `44c0ff1` and `88dd932`.
 
 ## Definition of done for a change
 
@@ -68,7 +76,7 @@ on pushes and pull requests that touch `IslandOutbreak/`. It has not been seen r
 3. Look at the screen: open `http://localhost:8000/?debug` (add `&touch` for the phone controls) or take a
    puppeteer screenshot. Phone checks use an 844 x 390 viewport.
 4. README.md describes the change; new files go in its Files list.
-5. If the owner wants an APK: cap sync, assembleDebug, and copy it to `release/`.
+5. If the owner wants an APK: `npm run android:debug` (or `android:release` for the signed store bundle).
 
 ## Debug tools
 
@@ -128,7 +136,8 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-Committed and pushed up to `44c0ff1`: the clearer main page (mode cards, Run setup, Unlocks, Settings tabs, sliders
+Committed and pushed up to `88dd932`: the first-run tutorial, the drum rim, the quiet-play missions, the fire spark
+budget and CI on Node 24. Before it, `44c0ff1`: the clearer main page (mode cards, Run setup, Unlocks, Settings tabs, sliders
 that work), smoother moving, the suppressors, the noise ring, fuel drums, fire spread, crossbow bolts and silent
 kills. Before it: the Crossbow, the Flamethrower, gun noise, the hit-stop and Settings > Slow motion (`b603aff`); the sites with buildings, the random landing, the player-paced break and Continue
 (`5c0fb0c`); sleepers, boarded doorways, search spots on the maps, stragglers, local analytics and Hounds
@@ -137,7 +146,15 @@ Screamer, the Alpha's warning howl, falling helmets, slow motion, the boss card 
 Sleepers and stragglers have `z.extra = true`: never counted for a wave's end.
 
 Not committed at handoff (check `git status`; the owner may have committed since). The owner said "implement them
-all and push the code" to these ideas:
+all and push the code" and "it is the first version" to these:
+- **Version 1.0.0, build 1** in one place (`package.json`; `tools/version.mjs`, `src/version.js`, Settings > Game shows
+  it; Android reads it; the iOS project and the lock file follow it).
+- **Signed Android releases** (`tools/android.mjs`: `debug`, `release`, `keystore`; the signing config in
+  `android/app/build.gradle`; keystore patterns in both `.gitignore` files). The upload key was made on the owner's
+  computer; its SHA-256 starts 7E:87:2D:36.
+- **Checks**: unit checks for the version and the git-ignored key; Settings shows the version in the `menu` e2e.
+
+In `88dd932`:
 - **First-run tutorial** (`Tutorial`, `TUTORIAL`, `TUT_DONE` in `src/tips.js`; `save.tut`; `tutFrame` and `run.walked` in
   main.js; `#tut` in `public/index.html`, outside `#hud` at z-index 12 so Skip is above `#touchUI`). `tutFrame` also
   runs from the loop when the state is not `play`, because `update()` does not run then.

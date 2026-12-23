@@ -1,2 +1,6 @@
 node_modules/
 IslandOutbreak/release/
+# signing keys and their passwords never go in git
+*.jks
+*.keystore
+keystore.properties

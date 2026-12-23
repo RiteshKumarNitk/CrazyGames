@@ -59,6 +59,8 @@ import { ROLL } from '../src/player.js';
 import { sleepersFor, SLEEPERS_AT, REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS, initRecords, recordRun, clock } from '../src/gameplay.js';
 import { Tips, TIPS, initTips, TIP_GAP, Tutorial, TUTORIAL, TUT_DONE } from '../src/tips.js';
 import { FIRE_FX, emberRate } from '../src/gameplay.js';
+import { VERSION, BUILD } from '../src/version.js';
+import { bump, versionFile, iosProject, SEMVER } from './version.mjs';
 import { Barrels, BARREL } from '../src/barrels.js';
 
 let fails = 0;
@@ -1058,6 +1060,17 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   const k = (a) => ({ up: 'Z', left: 'Q', down: 'S', right: 'D', use: 'F', wave: 'Enter' })[a];
   check(TUTORIAL[0].text(false, k).startsWith('Z Q S D') && TUTORIAL[2].text(false, k).includes('Hold F') && TUTORIAL[0].text(true).includes('stick') && TUTORIAL.every((s) => s.text(true) && s.text(false)) && /tap Start wave/.test(TUT_DONE(true)) && /press N/.test(TUT_DONE(false)),
     'the tutorial names the player\'s own keys on a computer and the buttons on a phone'); }
+// ---- the version: one place (package.json), the same in the game, Android and iOS; signing keys never in git
+{ const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  check(SEMVER.test(pkg.version) && Number.isInteger(pkg.buildNumber) && pkg.buildNumber >= 1 && VERSION === pkg.version && BUILD === pkg.buildNumber, `src/version.js matches package.json (${VERSION}, build ${BUILD}): run npm run version:sync if not`);
+  check(bump('1.2.3', 'patch') === '1.2.4' && bump('1.2.3', 'minor') === '1.3.0' && bump('1.2.3', 'major') === '2.0.0' && bump('1.2.3', 'build') === '1.2.3' && versionFile('2.0.1', 7).includes("VERSION = '2.0.1'") && versionFile('2.0.1', 7).includes('BUILD = 7'), 'a version bump: patch, minor, major, or the build number only');
+  const gradle = fs.readFileSync(new URL('../android/app/build.gradle', import.meta.url), 'utf8');
+  check(/versionCode appPkg\.buildNumber/.test(gradle) && /versionName appPkg\.version/.test(gradle) && /signingConfig signingConfigs\.release/.test(gradle), 'Android takes its version from package.json and signs a release with the upload key when there is one');
+  const pbx = new URL('../ios/App/App.xcodeproj/project.pbxproj', import.meta.url); let iosOk = true;
+  if (fs.existsSync(pbx)) { const t = fs.readFileSync(pbx, 'utf8'); iosOk = [...t.matchAll(/MARKETING_VERSION = ([^;]+);/g)].every((m) => m[1] === pkg.version) && [...t.matchAll(/CURRENT_PROJECT_VERSION = ([^;]+);/g)].every((m) => +m[1] === pkg.buildNumber); }
+  check(iosOk && iosProject('MARKETING_VERSION = 1.0;\nCURRENT_PROJECT_VERSION = 1;', '1.4.0', 9) === 'MARKETING_VERSION = 1.4.0;\nCURRENT_PROJECT_VERSION = 9;', 'the iOS project has the same version and build');
+  const ign = fs.readFileSync(new URL('../android/.gitignore', import.meta.url), 'utf8');
+  check(['*.jks', '*.keystore', 'keystore.properties'].every((p) => ign.split(/\r?\n/).includes(p)), 'signing keys and their passwords are git-ignored'); }
 // ---- the fire's spark budget: a few fires spark fully, a crowd shares the budget (half on Low)
 { const r1 = emberRate(1), r20 = emberRate(20), low = emberRate(20, true);
   check(r1 === FIRE_FX.each && r20 * 20 <= FIRE_FX.budget + 1e-9 && Math.abs(low - r20 * FIRE_FX.lowK) < 1e-9 && emberRate(0) === FIRE_FX.each, `fire sparks stay within budget (1 fire: ${r1}/s, 20 fires: ${r20.toFixed(1)}/s each, Low: ${low.toFixed(2)})`); }
