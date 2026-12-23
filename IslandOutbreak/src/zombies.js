@@ -169,7 +169,7 @@ export class Zombie {
     }
     this.hp -= n; this.hitT = 0.12;
     if (this.sleep > 0) { // hit in its sleep: it wakes, or dies where it lies
-      if (this.hp <= 0) { this.alive = false; this.sleep = 0; this.wakeT = 0; this.impacted = false; this.slideV = 0; if (dir) this.knock.addScaledVector(dir, 1.2 * this.T.knock).setY(0); return true; }
+      if (this.hp <= 0) { this.alive = false; this.diedAsleep = true; this.sleep = 0; this.wakeT = 0; this.impacted = false; this.slideV = 0; if (dir) this.knock.addScaledVector(dir, 1.2 * this.T.knock).setY(0); return true; }
       this.wake(true); this.flashT = 0.09; return false;
     }
     this.wound(n, head, cy);

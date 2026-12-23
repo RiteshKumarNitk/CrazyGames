@@ -27,7 +27,7 @@ export class Weapon {
     const had = keep && this.G ? { ammo: this.ammo, reserve: this.reserve } : null;
     this.id = id;
     this.G = { ...B, dmg: B.dmg * (M.dmgMul || 1) * (P.dmgMul || 1), mag: B.mag + Math.round((M.magAdd || 0) * B.magScale) + (P.magAdd || 0), reload: B.reload * (M.reloadMul || 1) * (P.reloadMul || 1),
-      rate: B.rate * (M.rateMul || 1) * (P.rateMul || 1), spread: B.spread * (P.spreadMul || 1), head: B.head + (M.headAdd || 0), pierce: (B.pierce || 0) + (M.pierce || 0) };
+      rate: B.rate * (M.rateMul || 1) * (P.rateMul || 1), spread: B.spread * (P.spreadMul || 1), head: B.head + (M.headAdd || 0), pierce: (B.pierce || 0) + (M.pierce || 0), noise: (B.noise || 0) * (P.noiseMul || 1) };
     this.ammo = had ? Math.min(had.ammo, this.G.mag) : this.G.mag;
     this.reserve = had ? had.reserve : this.G.reserve;
     this.cool = 0; this.reloadT = 0;
@@ -59,6 +59,8 @@ export class Weapon {
     const hits = [];
     ctx.cam.getWorldDirection(_d);
     _o.copy(ctx.cam.position);
+    // barrelsHit: fuel drums the shot struck (it stops there); lastEnd: where a single round ended (a crossbow bolt lies there)
+    const barrelsHit = []; this.barrelsHit = barrelsHit; this.lastEnd = null;
     for (let p = 0; p < this.G.pellets; p++) {
       const d = _m.copy(_d);
       d.x += (Math.random() - 0.5) * this.G.spread * 2; d.y += (Math.random() - 0.5) * this.G.spread * 2; d.z += (Math.random() - 0.5) * this.G.spread * 2; d.normalize();
@@ -71,12 +73,14 @@ export class Weapon {
       let tg = ctx.ground.ray(_o, d, t0, far), wood = false;
       if (ctx.houses) { const tw = ctx.houses.rayHit(_o, d, t0, tg > 0 ? tg : far); if (tw > 0) { tg = tw; wood = true; } }
       if (ctx.solids) { const ts = ctx.solids.rayHit(_o, d, t0, tg > 0 ? tg : far, ctx.ground); if (ts > 0) { tg = ts; wood = true; } }
+      if (ctx.barrels) { const bh = ctx.barrels.rayHit(_o, d, t0, tg > 0 ? tg : far); if (bh) { tg = bh.t; wood = false; if (!barrelsHit.includes(bh.b)) barrelsHit.push(bh.b); } }
       const got = tg > 0 ? take.filter((h) => h.t < tg) : take;
       let end;
       if (tg > 0) { end = _hit.copy(_o).addScaledVector(d, tg); if (p < 3 || Math.random() < 0.3) ctx.fx.impact(end, wood, p); } // looks and sound only
       else if (got.length) end = _hit.copy(_o).addScaledVector(d, got[got.length - 1].t);
       else end = _hit.copy(_o).addScaledVector(d, this.G.range);
       if (p < 4) ctx.fx.tracer(ctx.muzzle, end);
+      if (this.G.pellets === 1 && (tg > 0 || got.length)) this.lastEnd = end.clone();
       const F = this.G.falloff;
       got.forEach((h, i) => {
         const fall = F ? Math.max(0.3, Math.min(1, 1 - (0.7 * (h.t - t0 - F[0])) / (F[1] - F[0]))) : 1;

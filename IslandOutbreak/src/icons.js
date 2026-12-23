@@ -38,6 +38,11 @@ export const ICON = {
   rank: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4l8 4 8-4v4l-8 4-8-4z"/><path d="M4 11l8 4 8-4v4l-8 4-8-4z" opacity=".6"/></svg>',
   flame: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4-1-6 1-9z"/></svg>',
   sound: line('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>'),
+  tune: line('<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'),
+  unlock: line('<rect x="5" y="11" width="14" height="10"/><path d="M8 11V8a4 4 0 0 1 7.6-1.8"/>'),
+  next: line('<path d="M9 5l7 7-7 7"/>'),
+  minus: line('<path d="M5 12h14"/>'),
+  plus: line('<path d="M5 12h14M12 5v14"/>'),
 };
 
 // touch controls (src/touch.js)

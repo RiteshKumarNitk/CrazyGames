@@ -173,10 +173,10 @@ const scenarios = {
   async newFeatures() {
     const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 12, coins: 0, subs: true, mutOn: true } });
     const home = await page.evaluate(() => {
-      const r = (id) => document.getElementById(id).getBoundingClientRect(), m = r('mutSel'), p = r('btnPlay');
-      return { mut: m.height > 10 && m.bottom <= innerHeight, play: p.bottom <= innerHeight + 1 && p.height > 20, on: !!document.querySelector('#mutSel button.on[data-mut=on]') };
+      const r = (id) => document.getElementById(id).getBoundingClientRect(), m = r('btnSetup'), p = r('btnPlay');
+      return { setup: m.height > 10 && m.bottom <= innerHeight, play: p.bottom <= innerHeight + 1 && p.height > 20, chips: document.getElementById('setupChips').textContent };
     });
-    check(home.mut && home.play && home.on, 'new: the weekly mutator row fits a phone main page with Play still on screen');
+    check(home.setup && home.play && !/Weekly off|No weekly/.test(home.chips), `new: the weekly challenge shows on a phone main page with Play still on screen (${home.chips})`);
     await page.evaluate(() => document.getElementById('btnPlay').click()); await sleep(1200);
     const r = await page.evaluate(() => {
       const D = window.__dbg; D.calm(); D.player.maxHp = D.player.hp = 1e9; D.wave(20);
@@ -250,8 +250,9 @@ const scenarios = {
     await page.keyboard.press('KeyB'); await sleep(200);
     const b2 = await page.evaluate(() => ({ toast: document.getElementById('toast').textContent, n: window.__dbg.save.metrics.boarded }));
     check(/Doorway/.test(b.prompt) && /Doorway boarded up/.test(b2.toast) && b2.n === 1, `dangers: B at a doorway boards it up (${b.prompt})`);
-    // a long break: the dead drift in, and they are not part of a wave
-    const st = await page.evaluate(() => { const D = window.__dbg; for (let i = 0; i < 175; i++) D.step(30); return { n: D.zombies.filter((z) => z.alive && z.extra && !z.sleep).length, phase: D.run.phase, wave: D.run.wave }; });
+    // a long break: the dead drift in, and they are not part of a wave (the player is kept alive: standing still for
+    // three minutes, the first stragglers can bite them to death, and then wave 7 below never comes)
+    const st = await page.evaluate(() => { const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; for (let i = 0; i < 175; i++) D.step(30); return { n: D.zombies.filter((z) => z.alive && z.extra && !z.sleep).length, phase: D.run.phase, wave: D.run.wave }; });
     check(st.n >= 1 && st.phase === 'break' && st.wave === 0, `dangers: after a long break a few stragglers drift in (${st.n}), and the wave still waits`);
     // wave 7: a hound pack
     const h = await page.evaluate(() => { const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2); D.wave(7); let n = 0; for (let i = 0; i < 400 && n < 3; i++) { D.step(1); n = D.zombies.filter((z) => z.type === 'hound').length; } const hs = D.zombies.filter((z) => z.type === 'hound'); let far = 0; for (const a of hs) for (const c of hs) far = Math.max(far, a.pos.distanceTo(c.pos)); return { n, far: far.toFixed(1), banner: document.getElementById('banner').textContent }; });
@@ -375,10 +376,132 @@ const scenarios = {
     check(!errs.length, `arms: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
+  // fire and quiet: a suppressed shot rings small on the map; a shot fuel drum goes up, kills what is beside it and
+  // sets the ones near it burning; fire walks from one zombie to the next; a crossbow bolt lies where it ended and
+  // is taken back; a knife in a sleeper kills it outright and pays the silent-kill bonus
+  async fire() {
+    const { page, errs } = await open({ save: { best: 13, coins: 300, guns: ['crossbow', 'flamer'], primary: 'crossbow', gunMods: ['p_supp'] }, q: '&land=fuel' });
+    await play(page);
+    await page.evaluate(() => { // turns the camera onto a point (yaw and pitch, a few frames to settle)
+      window.__aim = (tx, ty, tz) => { const D = window.__dbg; for (let k = 0; k < 6; k++) { D.step(1); const c = D.camera.position, v = c.clone(); D.camera.getWorldDirection(v);
+        let dy = Math.atan2(tx - c.x, tz - c.z) - Math.atan2(v.x, v.z); dy = Math.atan2(Math.sin(dy), Math.cos(dy)); D.player.yaw += dy;
+        D.player.pitch += Math.atan2(ty - c.y, Math.hypot(tx - c.x, tz - c.z)) - Math.asin(v.y); } };
+    });
+    const n = await page.evaluate(() => { const D = window.__dbg; D.calm(); for (const z of D.zombies) z.alive = false; D.step(2); D.arsenal.select(0); D.step(12); D.fire(); D.step(2); const R = D.map.noiseRing; return { gun: D.arsenal.w.id, noise: D.arsenal.w.G.noise, r: R && R.r }; });
+    check(n.gun === 'pistol' && n.r === n.noise && n.noise === 9, `fire: a suppressed pistol shot shows its noise on the map (${n.r} m)`);
+    const b = await page.evaluate(() => {
+      const D = window.__dbg, p = D.player.pos, G = D.ground, H = D.houses;
+      for (const z of D.zombies) z.alive = false; D.step(2);
+      const drums = D.barrels.list.filter((x) => !x.gone).sort((a, c) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(c.x - p.x, c.z - p.z));
+      for (const dr of drums) for (let k = 0; k < 16; k++) { // a clear spot 8 m off, with an open line to the drum
+        const a = (k / 16) * Math.PI * 2, x = dr.x + Math.sin(a) * 8, z = dr.z + Math.cos(a) * 8;
+        if (!G.walkable(x, z) || H.buildingAt(x, z) || G.solids.blocked(x, z, 0.5) || H.segBlocked({ x, z }, dr)) continue;
+        if (D.barrels.list.some((o) => o !== dr && !o.gone && Math.hypot(o.x - x, o.z - z) < 8.5)) continue; // only this drum in the line of fire
+        D.player.pos.set(x, G.height(x, z), z); D.step(2);
+        const nx = dr.x + (dr.x - x) / 8 * 1.1, nz = dr.z + (dr.z - z) / 8 * 1.1; // a walker just behind the drum, one 6.5 m off it to the side
+        const z1 = D.spawn('walker', 30, 0); z1.place(nx, nz, G); z1.rise = 0;
+        const sx = dr.x + Math.cos(a) * 6.5, sz = dr.z - Math.sin(a) * 6.5, z2 = D.spawn('walker', 30, 0); z2.place(sx, sz, G); z2.rise = 0; z2.burnT = 0;
+        const far = H.segBlocked({ x: dr.x, z: dr.z }, z2.pos);
+        window.__aim(dr.x, dr.y + 0.5, dr.z); const b0 = D.run.barrels || 0;
+        D.fire(); D.step(12);
+        return { gone: dr.gone, near: !z1.alive, burning: z2.alive && z2.burnT > 0, far, blasts: (D.run.barrels || 0) - b0, hp: Math.round(D.player.hp) };
+      }
+      return { none: true };
+    });
+    check(b.gone && b.near && b.blasts >= 1, `fire: a shot fuel drum goes up and kills the zombie beside it (${JSON.stringify(b)})`);
+    check(b.burning || b.far, 'fire: a zombie a little further from the drum is set burning');
+    const s = await page.evaluate(() => {
+      const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2);
+      const A = D.spawn('walker', 14, -0.5), B = D.spawn('walker', 14, 0.5); A.burnT = 6; A.burnDps = 4; A.burnBy = 'flamer'; const s0 = D.run.spread || 0;
+      D.step(45); return { lit: B.burnT > 0, spread: (D.run.spread || 0) - s0, gap: +Math.hypot(A.pos.x - B.pos.x, A.pos.z - B.pos.z).toFixed(2) };
+    });
+    check(s.lit && s.spread >= 1, `fire: a burning zombie sets the one beside it alight (${JSON.stringify(s)})`);
+    const t = await page.evaluate(() => {
+      const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2); D.arsenal.select(1); D.step(14);
+      const w = D.arsenal.w; w.reserve = 5; w.ammo = w.G.mag; const z = D.spawn('walker', 7, 0); D.step(1); const c = z.center(z.pos.clone()); window.__aim(c.x, c.y, c.z);
+      const k0 = D.pickups.list.filter((P) => P.kind === 'bolt').length; D.fire(); D.step(3);
+      const bolts = D.pickups.list.filter((P) => P.kind === 'bolt'); if (bolts.length <= k0) return { gun: w.id, bolts: bolts.length, dead: !z.alive };
+      const P = bolts[bolts.length - 1], r0 = w.reserve; D.player.pos.set(P.x, D.ground.height(P.x, P.z), P.z); D.step(3);
+      return { gun: w.id, dead: !z.alive, bolts: bolts.length - k0, taken: !D.pickups.list.includes(P), got: w.reserve - r0 };
+    });
+    check(t.gun === 'crossbow' && t.bolts === 1 && t.taken && t.got === 1, `fire: a crossbow bolt lies where it ended and is picked up as one bolt (${JSON.stringify(t)})`);
+    const k = await page.evaluate(() => {
+      const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2);
+      const awake = D.spawn('walker', 1.4, 0); D.step(1); D.melee(); D.step(1); const awakeAlive = awake.alive; awake.alive = false; D.step(25);
+      const z = D.spawn('walker', 1.4, 0); z.sleepAt(z.pos.x, z.pos.z, 0, D.ground); D.step(1); const c0 = D.save.coins, s0 = D.run.silent || 0;
+      D.melee(); D.step(2);
+      return { awakeAlive, dead: !z.alive, silent: (D.run.silent || 0) - s0, coins: D.save.coins - c0 };
+    });
+    check(k.awakeAlive && k.dead && k.silent === 1 && k.coins >= 15, `fire: a knife only hurts an awake walker but kills a sleeping one outright, with the silent-kill bonus (${JSON.stringify(k)})`);
+    check(!errs.length, `fire: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
+  // the main page on a phone: one screen, a locked mode that says what opens it, run setup, unlocks that scroll by
+  // finger, Settings tabs with sliders a finger can drag; then moving: the stick comes to a thumb that lands away from
+  // it, and slow motion and a hit-stop slow the world, not the player
+  async menu() {
+    const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 4, coins: 640, primary: null } });
+    const cdp = await page.target().createCDPSession();
+    const drag = async (x0, y0, dx, dy) => {
+      const tp = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y) }] });
+      await tp('touchStart', x0, y0); for (let k = 1; k <= 8; k++) { await tp('touchMove', x0 + (dx * k) / 8, y0 + (dy * k) / 8); await sleep(16); } await tp('touchEnd'); await sleep(400);
+    };
+    const fit = await page.evaluate(() => {
+      const r = ['modeSel', 'btnPlay', 'btnSetup', 'nextUp', 'tiles'].map((id) => document.getElementById(id).getBoundingClientRect());
+      return { fits: r.every((b) => b.height > 10 && b.top >= 0 && b.bottom <= innerHeight + 1), tiles: document.querySelectorAll('#tiles .tile').length, cards: document.querySelectorAll('#modeSel .mCard').length, locked: !!document.querySelector('.mCard.locked[data-mode=nights]'), next: document.getElementById('nextUp').textContent };
+    });
+    check(fit.fits && fit.tiles === 6 && fit.cards === 3, `menu: on a phone the modes, Play, run setup, next unlock and all 6 tiles fit one screen (${fit.tiles} tiles, ${fit.cards} modes)`);
+    await page.evaluate(() => document.querySelector('[data-mode=nights]').click()); await sleep(200);
+    const lock = await page.evaluate(() => ({ on: document.querySelector('.mCard.on').dataset.mode, toast: document.getElementById('toast').textContent }));
+    check(fit.locked && lock.on === 'classic' && /wave 6/.test(lock.toast) && /Weekly challenge/.test(fit.next), `menu: a locked mode says what opens it, and the next unlock shows (${lock.toast} / ${fit.next})`);
+    await page.evaluate(() => document.getElementById('btnSetup').click()); await sleep(300);
+    await page.evaluate(() => { document.querySelector('#panelRun [data-dif=hard]').click(); document.querySelector('#panelRun [data-cls=medic]').click(); }); await sleep(200);
+    const rs = await page.evaluate(() => ({ dif: window.__dbg.save.difficulty, cls: window.__dbg.save.cls, weeklyLocked: !!document.querySelector('#panelRun .lockBox') }));
+    await page.evaluate(() => document.querySelector('#panelRun [data-act=back]').click()); await sleep(300);
+    const chips = await page.evaluate(() => document.getElementById('setupChips').textContent);
+    check(rs.dif === 'hard' && rs.cls === 'medic' && rs.weeklyLocked && /Hard/.test(chips) && /Medic/.test(chips), `menu: run setup sets difficulty and class and shows the weekly challenge locked; the main page says so (${chips})`);
+    await page.evaluate(() => document.getElementById('nextUp').click()); await sleep(300);
+    const pos = await page.evaluate(() => { const l = document.querySelector('#panelUnlocks .list'), b = l.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height * 0.8, rows: l.querySelectorAll('.unl').length, nights: l.textContent.includes('4/6') }; });
+    await drag(pos.x, pos.y, 0, -110);
+    const st = await page.evaluate(() => document.querySelector('#panelUnlocks .list').scrollTop);
+    check(pos.rows >= 10 && pos.nights && st > 20, `menu: the unlocks list (${pos.rows} rows) scrolls with a finger (${st} px)`);
+    await page.evaluate(() => document.querySelector('#panelUnlocks [data-act=back]').click()); await sleep(300);
+    await page.evaluate(() => document.querySelector('#util [data-panel=settings]').click()); await sleep(300);
+    const tabs = await page.evaluate(() => document.querySelectorAll('#panelSettings [data-stab]').length);
+    await page.evaluate(() => document.querySelector('[data-stab=sound]').click()); await sleep(200);
+    const s = await page.evaluate(() => { const i = document.querySelector('#panelSettings input[data-range=musicVol]'), b = i.getBoundingClientRect(); return { x: b.left + b.width * (+i.value / 100), y: b.top + b.height / 2, w: b.width, v: window.__dbg.save.musicVol }; });
+    await drag(s.x, s.y, -s.w * 0.4, 0);
+    const v1 = await page.evaluate(() => window.__dbg.save.musicVol);
+    await page.evaluate(() => document.querySelector('[data-step=musicVol][data-d="-1"]').click());
+    const v2 = await page.evaluate(() => window.__dbg.save.musicVol);
+    await page.evaluate(() => document.querySelector('[data-stab=controls]').click()); await sleep(200);
+    const size = await page.evaluate(() => { const i = document.querySelector('input[data-range=tSize]'); return [+i.min, +i.max]; });
+    check(tabs === 4 && v1 < s.v - 0.1 && v2 < v1 && size[0] === 80 && size[1] === 130, `menu: Settings has 4 tabs, a slider follows a finger (${s.v} -> ${v1} -> ${v2}), button size runs ${size.join('-')}%`);
+    await page.evaluate(() => document.querySelector('#panelSettings [data-act=back]').click()); await sleep(300);
+    await play(page); await page.evaluate(() => window.__dbg.calm());
+    const k = await page.evaluate(() => { const b = document.getElementById('tStick').getBoundingClientRect(); return { cx: b.left + b.width / 2, cy: b.top + b.height / 2, r: b.width / 2, W: innerWidth, H: innerHeight }; });
+    const tx = Math.round(Math.min(k.W * 0.38, k.cx + k.r * 2)), ty = Math.round(Math.max(k.H * 0.4, k.cy - k.r * 1.2));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx, y: ty }] }); await sleep(100);
+    const m0 = await page.evaluate(() => ({ mag: window.__dbg.touch().move.mag, moved: document.getElementById('tStick').style.transform }));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: Math.round(tx + k.r * 0.8), y: ty }] }); await sleep(100);
+    const m1 = await page.evaluate(() => window.__dbg.touch().move.x);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sleep(100);
+    const m2 = await page.evaluate(() => ({ mag: window.__dbg.touch().move.mag, moved: document.getElementById('tStick').style.transform }));
+    check(Math.hypot(tx - k.cx, ty - k.cy) > k.r * 1.5 && m0.mag === 0 && /translate/.test(m0.moved) && m1 > 0.5 && m2.mag === 0 && !m2.moved, `menu: a thumb away from the stick brings the stick to it (no lurch: ${m0.mag}), then a slide moves (${m1.toFixed(2)})`);
+    const t = await page.evaluate(() => {
+      const D = window.__dbg; D.save.slowmo = true; D.slow(0.25, 3); D.stepScaled(2); const slow = D.dts.slice();
+      D.stepScaled(200); D.headStop(); D.stepScaled(1); const stop = D.dts.slice(); return { slow, stop };
+    });
+    const ok = (a) => a[1] >= a[0] * 2.5 && a[1] >= (0.75 / 30);
+    check(ok(t.slow) && ok(t.stop), `menu: slow motion and a hit-stop slow the world, the player keeps their pace (${t.slow.map((x) => (x * 30).toFixed(2)).join('/')}, ${t.stop.map((x) => (x * 30).toFixed(2)).join('/')})`);
+    check(!errs.length, `menu: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
   // the player's own controls: the phone button layout editor and safe grenade, then key rebinding on a computer
   async controls() {
     const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 3 } });
     await page.evaluate(() => document.querySelector('[data-panel="settings"]').click()); await sleep(400);
+    await page.evaluate(() => document.querySelector('[data-stab="controls"]').click()); await sleep(200);
     await page.evaluate(() => document.querySelector('[data-act="editLayout"]').click()); await sleep(300);
     const mid = (n) => page.evaluate((n) => { const r = document.querySelector(`.tBtn[data-t=${n}]`).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, n);
     const c = await mid('nade');
@@ -399,6 +522,7 @@ const scenarios = {
     await page.close();
     const D = await open({ save: { best: 3 } }), p = D.page;
     await p.evaluate(() => document.querySelector('[data-panel="settings"]').click()); await sleep(400);
+    await p.evaluate(() => document.querySelector('[data-stab="controls"]').click()); await sleep(200);
     await p.evaluate(() => document.querySelector('[data-key="grenade"]').click()); await sleep(100);
     await p.keyboard.press('KeyT'); await sleep(200);
     await p.evaluate(() => document.querySelector('[data-key="jump"]').click()); await p.keyboard.press('Escape'); await sleep(200);

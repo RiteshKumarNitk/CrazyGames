@@ -37,81 +37,172 @@ export function missionRows(save) {
 // a click handler that finds the button and hands its data to fn
 const onButton = (root, fn) => root.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && root.contains(b) && !b.disabled) fn(b, b.dataset); });
 
+// ------------------------------------------------------------------ modes and unlocks (plain data: sim-test checks them)
+// the three modes as cards: open, or locked with what opens it and how close the player is
+export function modeCards(S, D = initDaily(S), today = dailyMods()) {
+  const best = S.best || 0, open = best >= NIGHTS_UNLOCK, reward = DAILY_REWARD + 25 * Math.min(10, D.streak || 0);
+  return [
+    { id: 'classic', name: 'Classic', icon: 'skull', open: true, status: best ? `Best wave ${best}` : 'Start here',
+      desc: `Waves of the dead and a boss every 10th wave.${best ? ` Best wave ${best}.` : ''}` },
+    { id: 'nights', name: 'Endless Nights', short: 'Nights', icon: 'moon', open, status: open ? (S.bestNights ? `Best wave ${S.bestNights}` : 'Coins pay double') : `Wave ${NIGHTS_UNLOCK} in Classic`,
+      progress: open ? null : Math.min(1, best / NIGHTS_UNLOCK), lock: `Endless Nights opens at wave ${NIGHTS_UNLOCK} in Classic. Your best is ${best}.`,
+      desc: `Every wave is a night and coins pay double.${S.bestNights ? ` Best wave ${S.bestNights}.` : ''}` },
+    { id: 'daily', name: 'Daily', icon: 'daily', open: true, status: D.claimed ? 'Done today' : `${reward} coins today`,
+      desc: `${today.map((m) => m.name).join(' + ')}. ${D.claimed ? 'Today\u2019s reward is claimed.' : `Reach wave ${DAILY_GOAL} for ${reward} coins.`}` },
+  ];
+}
+// everything there is to earn: what it takes, how far along (have of need), and whether it is done
+export function unlockList(S) {
+  const best = S.best || 0, n = missionsCompleted(S), out = [];
+  const add = (group, name, how, have, need, done = have >= need) => out.push({ group, name, how, have: Math.max(0, Math.min(have, need)), need, done: !!done });
+  add('Modes', 'Endless Nights', `Reach wave ${NIGHTS_UNLOCK} in Classic`, best, NIGHTS_UNLOCK);
+  add('Modes', 'Weekly challenge', `Reach wave ${WEEKLY_UNLOCK} in Classic`, best, WEEKLY_UNLOCK);
+  for (const g of GUN_UNLOCKS) add('Guns', g.name, `${g.price} coins in the Armory`, S.coins || 0, g.price, (S.guns || []).includes(g.id));
+  for (const k of GUN_SKINS) if (k.wave) add('Gun skins', k.name, `Reach wave ${k.wave} in Classic`, best, k.wave);
+  for (const o of OUTFITS) if (o.missions) add('Outfits', o.name, `Finish ${o.missions} missions`, n, o.missions);
+  return out;
+}
+// the next thing within reach: the nearest wave unlock, then an outfit from missions, then the cheapest gun
+export function nextUnlock(S) {
+  const L = unlockList(S).filter((u) => !u.done), near = (g) => L.filter((u) => g.includes(u.group)).sort((a, b) => a.need - b.need)[0];
+  return near(['Modes', 'Gun skins']) || near(['Outfits']) || near(['Guns']) || null;
+}
+
 // ------------------------------------------------------------------ home
-// ctx: { save, sfx, onPlay(mode), onPanel(id), onSetting(key) }
+// the mode cards, Play (and Continue), the run setup in one line, the next unlock, and six tiles; daily rewards,
+// settings and help sit as icons beside the profile
+// ctx: { save, sfx, toast(text), onPlay(mode), onPanel(id), onContinue() }
 export class HomeMenu {
   constructor(ctx) {
     this.ctx = ctx; this.mode = MODE_NAMES[ctx.save.lastMode] ? ctx.save.lastMode : 'classic';
     $('playIco').innerHTML = ICON.play; $('contIco').innerHTML = ICON.resume; $('pRankIco').innerHTML = ICON.rank; $('pBestIco').innerHTML = ICON.wave;
-    $('modeNights').insertAdjacentHTML('afterbegin', `<span id="nightsIco">${ICON.moon}</span>`);
-    onButton($('modeSel'), (b, d) => { this.mode = d.mode; ctx.sfx.repair(); this.render(); });
+    $('setupIco').outerHTML = ICON.tune; $('setupGo').insertAdjacentHTML('beforeend', ICON.next);
+    for (const b of $('util').children) b.insertAdjacentHTML('afterbegin', ICON[b.dataset.panel]);
+    onButton($('modeSel'), (b, d) => this.pick(d.mode, b));
+    // the mode cards are a radio group: the arrow keys move between them
+    $('modeSel').addEventListener('keydown', (e) => {
+      const k = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!k) return;
+      e.preventDefault(); const open = modeCards(ctx.save).filter((c) => c.open).map((c) => c.id), i = open.indexOf(this.mode);
+      this.pick(open[(i + k + open.length) % open.length]); const on = $('modeSel').querySelector('.on'); if (on) on.focus();
+    });
     $('btnPlay').addEventListener('click', () => ctx.onPlay(this.mode));
     $('btnContinue').addEventListener('click', () => ctx.onContinue());
+    $('btnSetup').addEventListener('click', () => ctx.onPanel('run'));
+    $('nextUp').addEventListener('click', () => ctx.onPanel('unlocks'));
     onButton($('tiles'), (b, d) => ctx.onPanel(d.panel));
-    // class and difficulty for the next run (the same save keys as Settings)
-    onButton($('runSel'), (b, d) => {
-      if (d.mut) { ctx.save.mutOn = d.mut === 'on'; ctx.sfx.repair(); ctx.onSetting && ctx.onSetting('mutOn'); this.render(); return; }
-      const key = d.cls ? 'cls' : d.dif ? 'difficulty' : null; if (!key) return;
-      ctx.save[key] = d.cls || d.dif; ctx.sfx.repair(); ctx.onSetting && ctx.onSetting(key); this.render();
-    });
+    onButton($('util'), (b, d) => ctx.onPanel(d.panel));
   }
-  renderRun() {
-    const S = this.ctx.save, daily = this.mode === 'daily';
-    const row = (label, list, key, cur, off) => `<span>${label}</span>` + list.map(([id, name, tip]) => `<button data-${key}="${id}" class="${id === cur ? 'on' : ''}" ${off ? 'disabled' : ''} title="${esc(tip || '')}" aria-pressed="${id === cur}">${esc(name)}</button>`).join('');
-    const cls = $('clsSel'), dif = $('difSel');
-    cls.style.setProperty('--n', Object.keys(CLASSES).length); dif.style.setProperty('--n', Object.keys(DIFFICULTY).length);
-    cls.innerHTML = row('Class', Object.entries(CLASSES).map(([k, c]) => [k, c.name, c.desc]), 'cls', CLASSES[S.cls] ? S.cls : 'none', false);
-    dif.innerHTML = row('Difficulty', Object.entries(DIFFICULTY).map(([k, v]) => [k, v.name]), 'dif', daily ? 'normal' : DIFFICULTY[S.difficulty] ? S.difficulty : 'normal', daily);
-    // the weekly mutator: off or on, once the best wave reaches WEEKLY_UNLOCK; never in the daily challenge
-    const M = weeklyMutator(), Wk = initWeekly(S), open = S.best >= WEEKLY_UNLOCK, mutOn = open && !daily && S.mutOn;
-    const mut = $('mutSel'); mut.style.setProperty('--n', 2);
-    mut.innerHTML = row('Weekly', [['off', 'Off'], ['on', open ? M.name : `Wave ${WEEKLY_UNLOCK}`, open ? M.desc : `Reach wave ${WEEKLY_UNLOCK} to unlock`]], 'mut', mutOn ? 'on' : 'off', !open || daily);
-    const c = CLASSES[S.cls];
-    const mutNote = mutOn ? `${M.name}: ${M.desc}. Coins +${Math.round((M.coins - 1) * 100)}%.${Wk.claimed ? ' This week\u2019s goal is done.' : ` Reach wave ${WEEKLY_GOAL} for ${WEEKLY_REWARD} coins this week.`}` : '';
-    $('rsNote').textContent = [c && S.cls !== 'none' ? `${c.name}: ${c.desc}` : '', mutNote, daily ? 'The daily challenge is the same for everyone, so it always runs at Normal.' : ''].filter(Boolean).join(' ');
+  // a locked mode says what opens it (and shakes) instead of being picked
+  pick(mode, b = null) {
+    const c = modeCards(this.ctx.save).find((m) => m.id === mode); if (!c) return;
+    if (!c.open) {
+      this.ctx.sfx.deny(); if (this.ctx.toast) this.ctx.toast(c.lock, 3);
+      if (b) { b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); }
+      return;
+    }
+    if (this.mode !== mode) { this.mode = mode; this.ctx.sfx.repair(); this.render(); }
+  }
+  // difficulty, class and the weekly challenge as chips (a dim chip is off)
+  setupChips() {
+    const S = this.ctx.save, daily = this.mode === 'daily', dif = daily ? 'normal' : DIFFICULTY[S.difficulty] ? S.difficulty : 'normal';
+    const c = S.cls !== 'none' && CLASSES[S.cls], wOpen = (S.best || 0) >= WEEKLY_UNLOCK, wOn = wOpen && !daily && S.mutOn;
+    const chip = (on, t) => `<span class="${on ? '' : 'off'}">${esc(t)}</span>`;
+    return chip(true, DIFFICULTY[dif].name) + chip(!!c, c ? c.name : 'No class') + chip(wOn, wOn ? weeklyMutator().name : daily ? 'No weekly' : wOpen ? 'Weekly off' : `Weekly at wave ${WEEKLY_UNLOCK}`);
   }
   render() {
-    const S = this.ctx.save, D = initDaily(S), nightsOpen = S.best >= NIGHTS_UNLOCK;
-    if (this.mode === 'nights' && !nightsOpen) this.mode = 'classic';
+    const S = this.ctx.save, D = initDaily(S), cards = modeCards(S, D);
+    if (!cards.some((c) => c.id === this.mode && c.open)) this.mode = 'classic';
     // profile: level, coins, best wave
     const L = levelOf(profileXp(S));
     $('pLevel').textContent = `Level ${L.level}`; $('pRank').innerHTML = `${L.rank}<span class="xpTo">, ${L.need - L.xp} xp to go</span>`;
     $('pXp').style.width = `${(100 * L.xp) / L.need}%`;
     $('pBest').textContent = S.best ? S.best : '-';
-    // modes and the play button
-    const nb = $('modeNights'); nb.disabled = !nightsOpen; nb.title = nightsOpen ? '' : `Reach wave ${NIGHTS_UNLOCK} in Classic to unlock`;
-    $('nightsIco').innerHTML = nightsOpen ? ICON.moon : ICON.lock;
-    for (const b of $('modeSel').children) b.classList.toggle('on', b.dataset.mode === this.mode);
-    const today = dailyMods(), reward = DAILY_REWARD + 25 * Math.min(10, D.streak);
-    const sub = {
-      classic: S.best ? `Waves of the dead and a boss every 10th wave. Best wave ${S.best}.` : 'Waves of the dead and a boss every 10th wave.',
-      nights: `Every wave is a night and coins pay double.${S.bestNights ? ` Best wave ${S.bestNights}.` : ''}`,
-      daily: `${today.map((m) => m.name).join(' + ')}. ${D.claimed ? 'Today\u2019s reward is claimed.' : `Reach wave ${DAILY_GOAL} for ${reward} coins.`}`,
-    }[this.mode];
-    $('playSub').textContent = sub;
-    this.renderRun();
+    // the mode cards
+    const focused = document.activeElement && $('modeSel').contains(document.activeElement);
+    $('modeSel').innerHTML = cards.map((c) => `<button class="mCard m-${c.id}${c.id === this.mode ? ' on' : ''}${c.open ? '' : ' locked'}" data-mode="${c.id}" role="radio" aria-checked="${c.id === this.mode}" tabindex="${c.id === this.mode ? 0 : -1}" title="${esc(c.open ? c.desc : c.lock)}"><span class="mIco">${c.open ? ICON[c.icon] : ICON.lock}</span><b>${c.short ? `<span class="mFull">${esc(c.name)}</span><span class="mShort">${esc(c.short)}</span>` : esc(c.name)}</b><small>${esc(c.status)}</small>${c.progress != null ? `<i class="mBar"><i style="width:${Math.round(c.progress * 100)}%"></i></i>` : ''}</button>`).join('');
+    if (focused) { const on = $('modeSel').querySelector('.on'); if (on) on.focus(); }
+    const cur = cards.find((c) => c.id === this.mode);
+    $('playSub').textContent = cur.desc;
     const play = $('btnPlay'); play.classList.toggle('night', this.mode === 'nights'); play.classList.toggle('daily', this.mode === 'daily');
+    play.setAttribute('aria-label', `Play ${MODE_NAMES[this.mode]}`);
     // continue: the run the player quit, from the break where they left it (Play starts a new one)
     const C = savedRun(S);
     $('btnContinue').classList.toggle('hidden', !C);
-    if (C) $('contSub').textContent = `${MODE_NAMES[C.mode]}, wave ${C.wave + 1} next`;
-    if (C) $('playSub').textContent = `New run. ${sub}`;
+    if (C) { $('contSub').textContent = `${MODE_NAMES[C.mode]}, wave ${C.wave + 1} next`; $('playSub').textContent = `New run. ${cur.desc}`; }
+    // the run setup line and the next unlock
+    $('setupChips').innerHTML = this.setupChips();
+    const N = nextUnlock(S), gun = N && N.group === 'Guns';
+    $('nextUp').innerHTML = N ? `${gun ? ICON.armory : ICON.unlock}<span>Next unlock: <b>${esc(N.name)}</b>. ${esc(N.how)}</span><em>${N.have}/${N.need}</em><i class="nuBar"><i style="width:${Math.round((100 * N.have) / N.need)}%"></i></i>` : '';
+    $('nextUp').setAttribute('aria-label', N ? `Unlocks. Next: ${N.name}, ${N.how}, ${N.have} of ${N.need}` : 'Unlocks');
+    $('uDailyDot').classList.toggle('hidden', !!D.claimed);
     // the tiles
-    const ownedGuns = S.guns.length, upLv = UPGRADES.reduce((a, u) => a + (S.upg[u.id] || 0), 0), upMax = UPGRADES.reduce((a, u) => a + u.max, 0);
-    const built = CAMP.filter((u) => S.camp[u.id] > 0).length;
+    const ownedGuns = (S.guns || []).length, upLv = UPGRADES.reduce((a, u) => a + (S.upg[u.id] || 0), 0), upMax = UPGRADES.reduce((a, u) => a + u.max, 0);
+    const built = CAMP.filter((u) => S.camp[u.id] > 0).length, buy = GUN_UNLOCKS.some((g) => !(S.guns || []).includes(g.id) && S.coins >= g.price);
     const nearest = S.missions.slice().sort((a, b) => b.n / b.goal - a.n / a.goal)[0];
     const tiles = [
       { id: 'loadout', icon: ICON.loadout, name: 'Loadout', sub: S.primary ? `Pistol + ${GUNS[S.primary].name}` : 'Pistol only' },
-      { id: 'armory', icon: ICON.armory, name: 'Armory', sub: `${ownedGuns + 1} of ${WEAPON_ORDER.length} guns` },
+      { id: 'armory', icon: ICON.armory, name: 'Armory', sub: `${ownedGuns + 1} of ${WEAPON_ORDER.length} guns`, badge: buy ? 'Buy' : '' },
       { id: 'upgrades', icon: ICON.upgrades, name: 'Upgrades', sub: `${upLv} of ${upMax} levels` },
       { id: 'avatar', icon: ICON.survivor, name: 'Survivor', sub: 'Look and outfits' },
       { id: 'camp', icon: ICON.camp, name: 'Camp', sub: built ? `${built} of ${CAMP.length} built` : 'Build your base' },
       { id: 'missions', icon: ICON.missions, name: 'Missions', sub: nearest ? `${missionText(nearest)} (${Math.min(nearest.n, nearest.goal)}/${nearest.goal})` : '' },
-      { id: 'daily', icon: ICON.daily, name: 'Daily rewards', sub: D.claimed ? 'Claimed today' : `${reward} coins today`, badge: D.claimed ? '' : 'Ready' },
-      { id: 'settings', icon: ICON.settings, name: 'Settings', sub: 'Sound and controls' },
-      { id: 'how', icon: ICON.how, name: 'How to play', sub: 'Controls and tips' },
     ];
-    $('tiles').innerHTML = tiles.map((t) => `<button class="tile" data-panel="${t.id}">${t.icon}<b>${t.name}</b><small>${esc(t.sub)}</small>${t.badge ? `<span class="badge">${t.badge}</span>` : ''}</button>`).join('');
+    $('tiles').innerHTML = tiles.map((t) => `<button class="tile" data-panel="${t.id}" aria-label="${esc(`${t.name}: ${t.sub}`)}">${t.icon}<b>${t.name}</b><small>${esc(t.sub)}</small>${t.badge ? `<span class="badge">${t.badge}</span>` : ''}</button>`).join('');
+  }
+}
+
+// ------------------------------------------------------------------ run setup: difficulty, class, the weekly challenge
+// ctx: { save, sfx, mode(), onClose(), onPlay(mode), onSetting(key) }
+export class RunPanel {
+  constructor(root, ctx) {
+    this.root = root; this.ctx = ctx;
+    onButton(root, (b, d) => {
+      const S = ctx.save;
+      if (d.act === 'back') { ctx.onClose(); return; }
+      if (d.act === 'play') { ctx.onPlay(ctx.mode()); return; }
+      const key = d.dif ? 'difficulty' : d.cls ? 'cls' : d.mut ? 'mutOn' : null; if (!key) return;
+      S[key] = key === 'mutOn' ? d.mut === 'on' : d.dif || d.cls;
+      ctx.sfx.repair(); if (ctx.onSetting) ctx.onSetting(key); this.render();
+    });
+  }
+  open() { this.render(); }
+  render() {
+    const S = this.ctx.save, mode = this.ctx.mode(), daily = mode === 'daily';
+    const pct = (k) => `${Math.round(k * 100)}%`, more = (k) => (k === 1 ? 'Normal' : `${k > 1 ? '+' : '\u2212'}${Math.round(Math.abs(k - 1) * 100)}%`);
+    const dif = daily ? 'normal' : DIFFICULTY[S.difficulty] ? S.difficulty : 'normal', cls = CLASSES[S.cls] ? S.cls : 'none';
+    let h = `${head('Run setup', S)}<p class="pIntro">Kept for every new run until you change it. Health and damage are the zombies'.</p><div class="list">`;
+    h += `<p class="secT">Difficulty</p><div class="optGrid three">${Object.entries(DIFFICULTY).map(([k, v]) => `<button class="opt${k === dif ? ' on' : ''}" data-dif="${k}" aria-pressed="${k === dif}" ${daily ? 'disabled' : ''}><b>${v.name}</b><span class="st">Health<em>${pct(v.hp)}</em></span><span class="st">Damage<em>${pct(v.dmg)}</em></span><span class="st">Coins<em>${more(v.coins)}</em></span></button>`).join('')}</div>`;
+    if (daily) h += '<p class="optNote">The daily challenge is the same for everyone, so it always runs at Normal.</p>';
+    h += `<p class="secT">Class</p><div class="optGrid two">${Object.entries(CLASSES).map(([k, c]) => `<button class="opt${k === cls ? ' on' : ''}" data-cls="${k}" aria-pressed="${k === cls}"><b>${k === 'none' ? 'No class' : esc(c.name)}</b><span>${esc(k === 'none' ? 'The plain survivor: no bonus and no catch.' : c.desc)}</span></button>`).join('')}</div>`;
+    const M = weeklyMutator(), Wk = initWeekly(S), best = S.best || 0, open = best >= WEEKLY_UNLOCK, on = open && !daily && S.mutOn;
+    h += '<p class="secT">Weekly challenge</p>';
+    if (!open) h += `<div class="lockBox">${ICON.lock}<b>Opens at wave ${WEEKLY_UNLOCK} in Classic</b><span>Your best is ${best}. Every week brings a new twist that pays extra coins.</span><div class="misBar"><i style="width:${Math.round((100 * best) / WEEKLY_UNLOCK)}%"></i></div></div>`;
+    else {
+      h += `<div class="optGrid two"><button class="opt${on ? '' : ' on'}" data-mut="off" aria-pressed="${!on}" ${daily ? 'disabled' : ''}><b>Off</b><span>The island as it always is.</span></button>`;
+      h += `<button class="opt${on ? ' on' : ''}" data-mut="on" aria-pressed="${on}" ${daily ? 'disabled' : ''}><b>${esc(M.name)}</b><span>${esc(M.desc)}. Coins +${Math.round((M.coins - 1) * 100)}%. ${Wk.claimed ? 'This week\u2019s goal is done.' : `Reach wave ${WEEKLY_GOAL} for ${WEEKLY_REWARD} coins this week.`}</span></button></div>`;
+      if (daily) h += '<p class="optNote">The daily challenge runs without the weekly twist.</p>';
+    }
+    h += `</div><div class="pFoot"><button class="btn primary" data-act="play">${ICON.play.replace('<svg', '<svg style="width:1em;height:1em"')} Play ${esc(MODE_NAMES[mode])}</button></div>`;
+    this.root.innerHTML = h;
+  }
+}
+
+// ------------------------------------------------------------------ unlocks: everything there is to earn
+// ctx: { save, sfx, onClose() }
+export class UnlocksPanel {
+  constructor(root, ctx) { this.root = root; this.ctx = ctx; onButton(root, (b, d) => { if (d.act === 'back') ctx.onClose(); }); }
+  open() { this.render(); }
+  render() {
+    const S = this.ctx.save, L = unlockList(S), done = L.filter((u) => u.done).length;
+    let h = `${head('Unlocks', S)}<p class="pIntro">${done} of ${L.length} earned. Waves count your best run in Classic; guns are bought with coins in the Armory; outfits come with finished missions.</p><div class="list">`;
+    for (const g of [...new Set(L.map((u) => u.group))]) {
+      h += `<p class="secT">${g}</p>`;
+      for (const u of L.filter((x) => x.group === g)) {
+        const n = u.done ? (g === 'Guns' ? 'Owned' : 'Unlocked') : g === 'Guns' ? (u.have >= u.need ? '<span class="uBuy">Buy now</span>' : coin(u.need)) : `${u.have}/${u.need}`;
+        h += `<div class="unl${u.done ? ' done' : ''}">${u.done ? ICON.check : ICON.lock}<b>${esc(u.name)}</b><small>${esc(u.how)}</small><span class="uN">${n}</span>${u.done ? '' : `<div class="misBar"><i style="width:${Math.round((100 * u.have) / u.need)}%"></i></div>`}</div>`;
+      }
+    }
+    this.root.innerHTML = h + '</div>';
   }
 }
 
@@ -214,7 +305,7 @@ export class ArmoryPanel {
       return `<div class="stat"><span>${s.name}</span><div class="sbar"><i style="width:${(s.k * 100).toFixed(1)}%;animation-delay:${i * 0.05}s"></i>${n > 0.001 ? `<i class="next" style="width:${(n * 100).toFixed(1)}%"></i>` : ''}</div><output>${s.text}</output></div>`;
     }).join('') + '</div>';
     // this gun's own mods: bought once, always fitted
-    h += `<p class="secT">${G.name} mods <span style="font-family:var(--body);font-weight:400;font-size:.85em">${have ? 'bought once, always fitted to this gun.' : 'unlock the gun to fit them.'}</span></p><div class="ups">`;
+    h += `<p class="secT">${G.name} mods <span style="font-family:var(--body);font-weight:400;font-size:.85em">${have ? 'bought once, always fitted to this gun.' : 'unlock the gun to fit them.'}</span></p><div class="ups${GUN_MODS.filter((x) => x.gun === id).length > 3 ? ' four' : ''}">`;
     for (const m of GUN_MODS.filter((x) => x.gun === id)) {
       const got = S.gunMods.includes(m.id);
       h += `<div class="up"><b>${esc(m.name)}</b><span>${esc(m.desc)}</span><button class="btn small ${got ? '' : 'primary'}" data-mod="${m.id}" ${got || !have || S.coins < m.price ? 'disabled' : ''}>${got ? 'Fitted' : coin(m.price)}</button></div>`;
@@ -376,21 +467,29 @@ export class DailyPanel {
 }
 
 // ------------------------------------------------------------------ settings (main page and pause screen)
+// four tabs (Game, Controls, Sound, Display) instead of one long list; sliders have - / + steps for a thumb
 // ctx: { save, sfx, onChange(key), onClose(), compact }
+export const SETTING_TABS = [['game', 'Game'], ['controls', 'Controls'], ['sound', 'Sound'], ['display', 'Display']];
 export class SettingsPanel {
   constructor(root, ctx) {
-    this.root = root; this.ctx = ctx;
+    this.root = root; this.ctx = ctx; this.tab = 'game';
     onButton(root, (b, d) => {
       if (d.act === 'back') { ctx.onClose(); return; }
+      if (d.stab) { this.tab = d.stab; this.render(); return; }
+      if (d.step) { const r = b.parentNode.querySelector('input'); r.value = Math.min(+r.max, Math.max(+r.min, +r.value + Math.sign(+d.d) * +r.step * 2)); r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); return; }
       if (d.act === 'editLayout') { ctx.onEditLayout && ctx.onEditLayout(); return; }
       if (d.act === 'resetKeys') { ctx.save.keys = defaultKeys(); this.msg = 'Keys are back to the defaults.'; ctx.sfx.repair(); ctx.onChange('keys'); this.render(); return; }
       if (d.key) { this.listenKey(d.key); return; }
       if (d.set) { const v = d.v === 'true' ? true : d.v === 'false' ? false : d.v; ctx.save[d.set] = v; for (const x of b.parentNode.children) x.classList.toggle('on', x === b); ctx.sfx.repair(); ctx.onChange(d.set); }
     });
-    root.addEventListener('input', (e) => { const r = e.target; if (!r.dataset.range) return; const v = +r.value / 100; ctx.save[r.dataset.range] = v; r.parentNode.querySelector('output').textContent = r.dataset.unit === '%' ? `${r.value}%` : `${v.toFixed(2)}x`; ctx.onChange(r.dataset.range, true); });
+    root.addEventListener('input', (e) => {
+      const r = e.target; if (!r.dataset.range) return; const v = +r.value / 100; ctx.save[r.dataset.range] = v;
+      r.style.setProperty('--p', `${(100 * (r.value - r.min)) / (r.max - r.min)}%`);
+      r.closest('.set').querySelector('output').textContent = r.dataset.unit === '%' ? `${r.value}%` : `${v.toFixed(2)}x`; ctx.onChange(r.dataset.range, true);
+    });
     root.addEventListener('change', (e) => { if (e.target.dataset.range) ctx.onChange(e.target.dataset.range); });
   }
-  open() { this.msg = ''; this.render(); }
+  open() { this.msg = ''; if (this.listen) this.tab = 'controls'; this.render(); }
   // Settings > Keys: the next key pressed goes to action (Escape cancels); a key already in use swaps over
   listenKey(action) {
     const S = this.ctx.save, A = KEY_ACTIONS.find((a) => a.id === action);
@@ -410,45 +509,56 @@ export class SettingsPanel {
     window.addEventListener('keydown', this.onKey, true);
   }
   render() {
-    const S = this.ctx.save, seg = (key, opts) => `<div class="seg">${opts.map(([v, name]) => `<button data-set="${key}" data-v="${v}" class="${String(S[key]) === String(v) ? 'on' : ''}">${name}</button>`).join('')}</div>`;
-    let h = this.ctx.compact ? '' : `${head('Settings', S)}<div class="list">`;
-    h += `<div class="set"><b>Camera</b>${seg('view', [['first', 'First person'], ['third', 'Over the shoulder']])}</div>`;
-    // gameplay: difficulty and class are chosen before a run; the defaults are the game as it always was
-    if (!this.ctx.compact) {
-      h += `<div class="set"><b>Difficulty</b>${seg('difficulty', Object.entries(DIFFICULTY).map(([k, d]) => [k, d.name]))}<span>Easy: zombies have less health and hit softer, and pay 20% less. Hard: tougher, faster and harder-hitting, and pay 35% more. The daily challenge is always Normal.</span></div>`;
-      h += `<div class="set"><b>Class</b>${seg('cls', Object.entries(CLASSES).map(([k, c]) => [k, c.name]))}<span>${CLASSES[S.cls] ? CLASSES[S.cls].desc : ''}</span></div>`;
-      const skins = GUN_SKINS.filter((k) => skinUnlocked(S, k.id)), locked = GUN_SKINS.filter((k) => !skinUnlocked(S, k.id));
-      h += `<div class="set"><b>Gun skin</b>${seg('gunSkin', skins.map((k) => [k.id, k.name]))}<span>${locked.length ? `Earn more by reaching a wave: ${locked.map((k) => `${k.name} at wave ${k.wave}`).join(', ')}.` : 'Every skin earned.'}</span></div>`;
-      h += `<div class="set"><b>Cover</b>${seg('cover', [[false, 'Off'], [true, 'On']])}<span>On: trunks, vehicles and barricades stop your bullets (and hide zombies behind them).</span></div>`;
+    const S = this.ctx.save, touch = document.body.classList.contains('touch'), compact = this.ctx.compact, tab = this.tab;
+    const seg = (key, opts) => `<div class="seg">${opts.map(([v, name]) => `<button data-set="${key}" data-v="${v}" class="${String(S[key]) === String(v) ? 'on' : ''}" aria-pressed="${String(S[key]) === String(v)}">${name}</button>`).join('')}</div>`;
+    const set = (name, body, note = '') => `<div class="set"><b>${name}</b>${body}${note ? `<span>${note}</span>` : ''}</div>`;
+    // a slider: value shown on the right, - and + either side of it, the filled part of the track in orange
+    const rng = (key, name, min, max, unit = '%') => {
+      const val = Math.round(S[key] * 100), p = (100 * (val - min)) / (max - min);
+      return `<div class="set"><b>${name}</b><output>${unit === '%' ? `${val}%` : `${S[key].toFixed(2)}x`}</output><div class="rng"><button data-step="${key}" data-d="-1" aria-label="Lower ${name}">${ICON.minus}</button><input type="range" min="${min}" max="${max}" step="5" value="${val}" data-range="${key}" ${unit === '%' ? 'data-unit="%"' : ''} aria-label="${name}" style="--p:${p}%"><button data-step="${key}" data-d="1" aria-label="Raise ${name}">${ICON.plus}</button></div></div>`;
+    };
+    let h = compact ? '' : head('Settings', S);
+    h += `<div class="tabs" role="tablist">${SETTING_TABS.map(([id, n]) => `<button data-stab="${id}" class="${tab === id ? 'on' : ''}" role="tab" aria-selected="${tab === id}">${n}</button>`).join('')}</div><div class="list">`;
+    if (tab === 'game') {
+      h += set('Camera', seg('view', [['first', 'First person'], ['third', 'Over the shoulder']]));
+      if (!compact) {
+        const skins = GUN_SKINS.filter((k) => skinUnlocked(S, k.id)), locked = GUN_SKINS.filter((k) => !skinUnlocked(S, k.id));
+        h += set('Gun skin', seg('gunSkin', skins.map((k) => [k.id, k.name])), locked.length ? `Earn more by reaching a wave in Classic: ${locked.map((k) => `${k.name} at wave ${k.wave}`).join(', ')}.` : 'Every skin earned.');
+        h += set('Cover', seg('cover', [[false, 'Off'], [true, 'On']]), 'On: trunks, vehicles and barricades stop your bullets (and hide zombies behind them).');
+      }
+      h += set('Flashlight battery', seg('battery', [[false, 'Off'], [true, 'On']]), 'On: the flashlight runs down at night (F switches it) and charges in a house or between waves.');
+      h += set('Slow motion', seg('slowmo', [[true, 'On'], [false, 'Off']]), 'The world slows for a moment on the last kill of a wave and on a boss (you keep most of your speed), and stops for a split second on a headshot kill with a single-shot gun.');
+      h += set('Danger arrows', seg('threatArrows', [[true, 'On'], [false, 'Off']]), 'Arrows round the crosshair point at zombies close behind or beside you.');
+      h += set('Subtitles', seg('subs', [[false, 'Off'], [true, 'On']]), 'Says what you hear and where from: groans, roars, acid, a ground slam. Works with the sound off.');
+      h += set('Tips', seg('tipsOn', [[true, 'On'], [false, 'Off']]), 'Short hints during play (knife, roll, grenade), each shown once.');
+      if (!compact) h += '<p class="optNote">Difficulty, class and the weekly challenge are in Run setup on the main page.</p>';
+    } else if (tab === 'controls') {
+      if (!touch) h += rng('sens', 'Mouse sensitivity', 20, 250, 'x');
+      if (touch) { // phone controls
+        h += rng('touchSens', 'Look sensitivity', 30, 250, 'x') + rng('tSize', 'Button size', 80, 130) + rng('tOpacity', 'Button opacity', 30, 100);
+        h += set('Button layout', '<button class="btn small" data-act="editLayout">Customize</button>', 'Drag each button where your thumb wants it, make it bigger or smaller, or hide the ones you never use.');
+        h += set('Controls', seg('tLeft', [[false, 'Stick left'], [true, 'Stick right']]));
+        h += set('Joystick', seg('tFloat', [[false, 'Fixed'], [true, 'Under your thumb']]), 'Fixed: the stick stays put, but a thumb that lands away from it brings it along. Under your thumb: it appears wherever you touch.');
+        h += set('Aim help', seg('aimAssist', [[true, 'On'], [false, 'Off']]), 'While you fire, aim or look, the view leans gently toward the zombie nearest the crosshair.');
+        h += set('Auto-fire', seg('autoFire', [[false, 'Off'], [true, 'On']]), 'Fires on its own while a zombie is under the crosshair.');
+        h += set('Vibration', seg('haptics', [[true, 'On'], [false, 'Off']]), 'A short buzz when you are hit, for headshot kills, melee hits and blasts nearby.');
+      }
+      if (!compact && !touch) { // a computer: the keys can be changed
+        h += '<p class="secT">Keys <span style="font-family:var(--body);font-weight:400;font-size:.85em">click one, then press the new key. The arrow keys, right Shift, left Ctrl and 1 / 2 always work too.</span></p><div class="keys">';
+        for (const a of KEY_ACTIONS) h += `<div class="key"><span>${esc(a.name)}</span><button class="btn small${this.listen === a.id ? ' primary' : ''}" data-key="${a.id}" aria-label="${esc(a.name)}: ${esc(keyName(S.keys[a.id]))}">${this.listen === a.id ? 'Press a key' : esc(keyName(S.keys[a.id]))}</button></div>`;
+        h += `</div><div class="keyFoot"><p class="keyMsg" aria-live="polite">${esc(this.msg || '')}</p><button class="btn small" data-act="resetKeys">Reset keys</button></div>`;
+      }
+    } else if (tab === 'sound') {
+      h += set('Sound', seg('sound', [[true, 'On'], [false, 'Muted']]));
+      h += rng('vol', 'Master volume', 0, 100) + rng('musicVol', 'Music', 0, 100) + rng('sfxVol', 'Sound effects', 0, 100) + rng('ambVol', 'Ambience', 0, 100);
+    } else {
+      h += set('Camera shake', seg('shake', [[true, 'On'], [false, 'Off']]));
+      h += set('Blood', seg('blood', [[true, 'On'], [false, 'Off']]));
+      h += set('Weather', seg('weather', [[true, 'On'], [false, 'Off']]));
+      h += set('Frame rate', seg('perf', [[false, 'Hidden'], [true, 'Shown']]), 'Shows frames per second, draw calls, zombies and resolution while you play, to check how a device copes.');
+      if (!compact) h += set('Graphics', seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]), 'Low runs best on older devices. High adds denser rain, softer shadows and more lamplight. Applies on the next load.');
     }
-    h += `<div class="set"><b>Flashlight battery</b>${seg('battery', [[false, 'Off'], [true, 'On']])}<span>On: the flashlight runs down at night (F switches it) and charges in a house or between waves.</span></div>`;    const pct = (key, name) => `<div class="set"><b>${name}</b><output>${Math.round(S[key] * 100)}%</output><input type="range" min="0" max="100" step="5" value="${Math.round(S[key] * 100)}" data-range="${key}" data-unit="%" aria-label="${name}"></div>`;
-    h += `<div class="set"><b>Sound</b>${seg('sound', [[true, 'On'], [false, 'Muted']])}</div>`;
-    h += pct('vol', 'Master volume') + pct('musicVol', 'Music') + pct('sfxVol', 'Sound effects') + pct('ambVol', 'Ambience');
-    h += `<div class="set"><b>Mouse sensitivity</b><output>${S.sens.toFixed(2)}x</output><input type="range" min="20" max="250" step="5" value="${Math.round(S.sens * 100)}" data-range="sens" aria-label="Mouse sensitivity"></div>`;
-    if (document.body.classList.contains('touch')) { // phone controls
-      h += `<div class="set"><b>Look sensitivity (touch)</b><output>${S.touchSens.toFixed(2)}x</output><input type="range" min="30" max="250" step="5" value="${Math.round(S.touchSens * 100)}" data-range="touchSens" aria-label="Touch look sensitivity"></div>`;
-      h += pct('tSize', 'Button size') + pct('tOpacity', 'Button opacity');
-      h += `<div class="set"><b>Controls</b>${seg('tLeft', [[false, 'Stick left'], [true, 'Stick right']])}</div>`;
-      h += `<div class="set"><b>Joystick</b>${seg('tFloat', [[false, 'Fixed'], [true, 'Under your thumb']])}</div>`;
-      h += `<div class="set"><b>Aim help</b>${seg('aimAssist', [[true, 'On'], [false, 'Off']])}<span>While you fire, aim or look, the view leans gently toward the zombie nearest the crosshair.</span></div>`;
-      h += `<div class="set"><b>Auto-fire</b>${seg('autoFire', [[false, 'Off'], [true, 'On']])}<span>Fires on its own while a zombie is under the crosshair.</span></div>`;
-      h += '<div class="set"><b>Button layout</b><button class="btn small" data-act="editLayout">Customize</button><span>Drag each button where your thumb wants it, make it bigger or smaller, or hide the ones you never use.</span></div>';
-      h += `<div class="set"><b>Vibration</b>${seg('haptics', [[true, 'On'], [false, 'Off']])}<span>A short buzz when you are hit, for headshot kills, melee hits and blasts nearby.</span></div>`;
-    }
-    h += `<div class="set"><b>Camera shake</b>${seg('shake', [[true, 'On'], [false, 'Off']])}</div>`;
-    h += `<div class="set"><b>Slow motion</b>${seg('slowmo', [[true, 'On'], [false, 'Off']])}<span>The world slows for a moment on the last kill of a wave and on a boss, and stops for a split second on a headshot kill.</span></div>`;
-    h += `<div class="set"><b>Blood</b>${seg('blood', [[true, 'On'], [false, 'Off']])}</div>`;
-    h += `<div class="set"><b>Danger arrows</b>${seg('threatArrows', [[true, 'On'], [false, 'Off']])}<span>Arrows round the crosshair point at zombies close behind or beside you.</span></div>`;
-    h += `<div class="set"><b>Subtitles</b>${seg('subs', [[false, 'Off'], [true, 'On']])}<span>Says what you hear and where from: groans, roars, acid, a ground slam. Works with the sound off.</span></div>`;
-    h += `<div class="set"><b>Tips</b>${seg('tipsOn', [[true, 'On'], [false, 'Off']])}<span>Short hints during play (knife, roll, grenade), each shown once.</span></div>`;
-    if (!this.ctx.compact && !document.body.classList.contains('touch')) { // a computer: the keys can be changed
-      h += '<p class="secT">Keys <span style="font-family:var(--body);font-weight:400;font-size:.85em">click one, then press the new key. The arrow keys, right Shift, left Ctrl and 1 / 2 always work too.</span></p><div class="keys">';
-      for (const a of KEY_ACTIONS) h += `<div class="key"><span>${esc(a.name)}</span><button class="btn small${this.listen === a.id ? ' primary' : ''}" data-key="${a.id}" aria-label="${esc(a.name)}: ${esc(keyName(S.keys[a.id]))}">${this.listen === a.id ? 'Press a key' : esc(keyName(S.keys[a.id]))}</button></div>`;
-      h += `</div><div class="keyFoot"><p class="keyMsg" aria-live="polite">${esc(this.msg || '')}</p><button class="btn small" data-act="resetKeys">Reset keys</button></div>`;
-    }
-    h += `<div class="set"><b>Frame rate</b>${seg('perf', [[false, 'Hidden'], [true, 'Shown']])}<span>Shows frames per second, draw calls, zombies and resolution while you play, to check how a device copes.</span></div>`;
-    h += `<div class="set"><b>Weather</b>${seg('weather', [[true, 'On'], [false, 'Off']])}</div>`;
-    if (!this.ctx.compact) h += `<div class="set"><b>Graphics</b>${seg('gfx', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}<span>Low runs best on older devices. High adds denser rain, softer shadows and more lamplight. Applies on the next load.</span></div></div>`;
+    h += '</div>';
     this.root.innerHTML = h;
   }
 }

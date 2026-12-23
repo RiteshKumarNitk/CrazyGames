@@ -1,5 +1,5 @@
 // Pickups and grenades.
-// Pickups: ammo boxes, medkits and grenades that zombies drop, and supply crates that parachute in
+// Pickups: ammo boxes, medkits and grenades that zombies drop, crossbow bolts to take back, and supply crates that parachute in
 // after a wave (a gun and grenades inside). Walk over one to take it.
 // Grenades: thrown in an arc, bounce off the ground and walls, burst after a short fuse.
 import * as THREE from 'three';
@@ -21,6 +21,10 @@ function model(kind) {
   } else if (kind === 'grenade') {
     add(g, new THREE.IcosahedronGeometry(0.14, 1), M(0x3e5a2a), 0, 0.15, 0);
     add(g, new THREE.CylinderGeometry(0.04, 0.05, 0.08, 6), M(0x8a8a80), 0, 0.31, 0);
+  } else if (kind === 'bolt') { // a crossbow bolt lying where it ended: walk over it to take it back
+    const s = add(g, new THREE.CylinderGeometry(0.014, 0.014, 0.52, 5), M(0x7a5a32), 0, 0.08, 0); s.rotation.z = Math.PI / 2;
+    const tip = add(g, new THREE.ConeGeometry(0.03, 0.08, 5), M(0xb0b6ba), 0.3, 0.08, 0); tip.rotation.z = -Math.PI / 2;
+    for (const a of [0, 2.1, 4.2]) { const f = add(g, new THREE.BoxGeometry(0.09, 0.045, 0.005), M(0xe8dcc0), -0.22, 0.08 + Math.sin(a) * 0.022, Math.cos(a) * 0.022); f.rotation.x = a; }
   } else if (kind === 'crate') {
     add(g, new THREE.BoxGeometry(1, 0.7, 0.7), M(0x8a5a30), 0, 0.35, 0);
     for (const y of [0.1, 0.6]) add(g, new THREE.BoxGeometry(1.02, 0.08, 0.72), M(0x5a3a20), 0, y, 0);

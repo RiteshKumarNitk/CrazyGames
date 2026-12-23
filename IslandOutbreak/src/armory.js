@@ -31,11 +31,13 @@ export function gunStats(id, M = {}) {
   const reload = B.reload * (M.reloadMul || 1) * (P.reloadMul || 1), mag = B.mag + Math.round((M.magAdd || 0) * B.magScale) + (P.magAdd || 0);
   const clamp = (x) => Math.max(0.04, Math.min(1, x));
   const flame = !!B.flame; // the flamethrower: damage each second, plus the burning
+  const noise = (B.noise || 0) * (P.noiseMul || 1);
   return [
     { id: 'dmg', name: 'Damage', k: clamp(flame ? (dmg * rps) / 220 : dmg / 160), text: flame ? `${Math.round(dmg * rps)}/s + burn` : B.pellets > 1 ? `${Math.round(per)} x${B.pellets}` : `${Math.round(dmg)}` },
     { id: 'rate', name: 'Fire rate', k: clamp(rps / 14), text: `${rps.toFixed(1)}/s` },
     { id: 'acc', name: 'Accuracy', k: clamp(acc), text: `${Math.round(acc * 100)}%` },
     { id: 'reload', name: 'Reload speed', k: clamp((3 - reload) / 2.5), text: `${reload.toFixed(1)} s` },
     { id: 'mag', name: 'Magazine', k: clamp(mag / 40), text: B.reserve === Infinity ? `${mag}` : `${mag} + ${B.reserve}` },
+    { id: 'stealth', name: 'Stealth', k: clamp(1 - noise / 40), text: noise ? `heard ${Math.round(noise)} m` : 'Silent' }, // how far a shot wakes the dead (a suppressor halves it)
   ];
 }

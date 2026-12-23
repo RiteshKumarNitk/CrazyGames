@@ -100,35 +100,68 @@ kbd{font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:
 .profile svg{width:1.7em;height:1.7em;color:var(--olive-hi)}
 .rank .xp{width:8em;height:4px;background:#ffffff1a;margin-top:.45em}
 .rank .xp i{display:block;height:100%;width:0;background:var(--olive-hi);transition:width .6s var(--ease)}
-.dock{grid-column:1;grid-row:2;display:flex;flex-direction:column;min-height:0;max-height:100%;align-self:stretch}
+.dock{grid-column:1;grid-row:2;display:flex;flex-direction:column;min-height:0;max-height:100%;align-self:stretch;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:none}
+.dock::-webkit-scrollbar{display:none}
+/* the page is touch-action:none for the game; every list that scrolls takes a finger drag itself */
+.list,.opts,.how,.arDetail,.arWrap,.box,#title{touch-action:pan-y;overscroll-behavior:contain}
+.arList{touch-action:pan-x pan-y}
+.tbRight{display:flex;align-items:stretch;gap:4px}
+/* daily rewards, settings and help: small icon buttons next to the profile, out of the way of Play */
+.util{display:flex;gap:4px}
+.uBtn{--c:8px;position:relative;min-width:3.2em;border:0;cursor:pointer;display:grid;place-items:center;color:var(--bone);background:#15181ad9;backdrop-filter:blur(8px);clip-path:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c));transition:background .15s,color .15s}
+.uBtn svg{width:1.45em;height:1.45em}
+.uBtn:hover{background:#262b2ef0;color:var(--orange-hi)}
+.uBtn:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
+.uBtn .dot{position:absolute;top:.5em;right:.5em;width:.6em;height:.6em;border-radius:50%;background:var(--orange);box-shadow:0 0 0 2px #15181a}
 
-.home{display:flex;flex-direction:column;gap:1.3vh;animation:slideIn .4s var(--ease)}
-.modeSel{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#ffffff12}
-.modeSel button{border:0;cursor:pointer;background:#15181ae0;color:var(--dim);font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:1em;letter-spacing:.03em;padding:.75em .4em;display:flex;align-items:center;justify-content:center;gap:.4em;transition:color .15s,background .15s;position:relative}
-.modeSel button svg{width:1.1em;height:1.1em}
-.modeSel button:hover{color:var(--bone);background:#22272ae6}
-.modeSel button.on{color:var(--bone);background:#262b2e}
-.modeSel button.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--orange)}
-.modeSel button:disabled{opacity:.45;cursor:default}
-.modeSel button:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
-/* class and difficulty for the next run, under the modes: no extra screen before Play */
-.runSel{display:grid;gap:1px;margin-top:calc(-1.3vh + 1px)}
-.rsRow{display:grid;grid-template-columns:6.2em repeat(var(--n,3),1fr);gap:1px;background:#ffffff12}
-.rsRow>span{display:flex;align-items:center;padding:0 .7em;background:#101314e6;color:var(--dim);font-size:.8em;font-weight:600}
-.rsRow button{border:0;cursor:pointer;background:#15181ae0;color:var(--dim);font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:.86em;letter-spacing:.03em;padding:.5em .3em;position:relative;transition:color .15s,background .15s}
-.rsRow button:hover{color:var(--bone);background:#22272ae6}
-.rsRow button.on{color:var(--bone);background:#262b2e}
-.rsRow button.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--olive-hi)}
-.rsRow button:disabled{opacity:.45;cursor:default}
-.rsRow button:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
+.home{display:flex;flex-direction:column;gap:1.1vh;animation:slideIn .4s var(--ease)}
+/* the game modes: three cards; a locked one says what opens it and how close the player is */
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.mCard{--mc:var(--orange);--c:9px;position:relative;border:0;cursor:pointer;text-align:left;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:.55em;row-gap:.1em;padding:.7em .75em .75em;
+  background:var(--metal),#15181ae0;color:var(--dim);box-shadow:inset 0 0 0 1px #ffffff12;clip-path:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c));transition:background .15s,color .15s}
+.mCard .mIco{grid-row:1/3;width:1.6em;height:1.6em;color:var(--mc);opacity:.75}
+.mCard .mIco svg{width:100%;height:100%}
+.mCard b{font-family:var(--display);font-stretch:condensed;font-size:1.06em;letter-spacing:.02em;color:var(--bone);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mCard small{font-size:.76em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mCard:hover{background:var(--metal),#22272ae6;color:var(--bone)}
+.mCard.on{background:var(--metal),#292e32;color:var(--bone);box-shadow:inset 0 0 0 1px #ffffff26,inset 0 3px 0 var(--mc)}
+.mCard.on .mIco{opacity:1}
+.mCard.locked{color:var(--faint)}.mCard.locked b{color:var(--dim)}.mCard.locked .mIco{color:var(--faint)}
+.mCard:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
+.mBar{grid-column:1/3;height:3px;background:#ffffff14;margin-top:.45em}
+.mBar i{display:block;height:100%;background:var(--mc);opacity:.75}
+.m-nights{--mc:#8e9cf0}.m-daily{--mc:var(--gold)}
+.mShort{display:none}
+.nope{animation:nope .35s}
+@keyframes nope{20%,60%{transform:translateX(-4px)}40%,80%{transform:translateX(4px)}}
+/* the run's difficulty, class and weekly challenge in one line; the choices themselves are on their own page */
+.setup{--c:9px;border:0;cursor:pointer;display:flex;align-items:center;gap:.7em;padding:.55em .9em;text-align:left;background:var(--metal),#15181ae0;color:var(--dim);box-shadow:inset 0 0 0 1px #ffffff12;clip-path:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c));transition:background .15s}
+.setup>svg{width:1.25em;height:1.25em;color:var(--olive-hi);flex:none}
+.suChips{display:flex;gap:.35em;flex-wrap:wrap;flex:1;min-width:0}
+.suChips span{font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:.86em;letter-spacing:.03em;color:var(--bone);background:#ffffff12;padding:.2em .55em;white-space:nowrap}
+.suChips span.off{color:var(--faint);background:none;box-shadow:inset 0 0 0 1px #ffffff14}
+.suGo{display:flex;align-items:center;gap:.15em;font-size:.82em;font-weight:600;color:var(--orange-hi);flex:none}
+.suGo svg{width:1em;height:1em}
+.setup:hover{background:var(--metal),#22272ae6}
+.setup:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
+/* the next thing to unlock, and how close it is */
+.nextUp{border:0;cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.3em .6em;padding:.45em .9em .5em;background:#0f1213cc;color:var(--dim);font-size:.8em;text-align:left;box-shadow:inset 3px 0 0 var(--olive)}
+.nextUp>svg{width:1.25em;height:1.25em;color:var(--olive-hi);grid-row:1/3}
+.nextUp span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nextUp b{color:var(--bone);font-weight:600}
+.nextUp em{font-style:normal;font-family:var(--display);font-stretch:condensed;font-weight:700;color:var(--olive-hi)}
+.nuBar{grid-column:2/4;height:3px;background:#ffffff14}
+.nuBar i{display:block;height:100%;background:var(--olive-hi)}
+.nextUp:hover{background:#181c1ee6;color:var(--bone)}
+.nextUp:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
+.nextUp:empty{display:none}
 .keys{display:grid;grid-template-columns:repeat(2,1fr);gap:2px 18px;margin-bottom:.4em}
 .key{display:flex;justify-content:space-between;align-items:center;gap:.6em;padding:.15em 0;border-bottom:1px solid #ffffff0d}
 .key span{color:var(--dim);font-size:.86em}
 .key .btn{min-width:7.5em}
 .keyFoot{display:flex;align-items:center;justify-content:space-between;gap:1em;margin-bottom:1em}
 .keyMsg{margin:0;color:var(--dim);font-size:.85em;min-height:1.2em}
-.rsNote{margin:0;padding:.45em .8em;background:#101314d0;color:var(--dim);font-size:.8em;line-height:1.35}
-.rsNote:empty{display:none}
+
 
 .play{--c:18px;position:relative;border:0;cursor:pointer;text-align:left;display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:0 1.1em;padding:1.5vh 1.6em 1.6vh;color:#1d1206;overflow:hidden;
   background:linear-gradient(100deg,#ffa443,#f07b06 70%,#d96a00);clip-path:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c));transition:transform .1s var(--ease),filter .15s}
@@ -152,7 +185,7 @@ kbd{font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:
 .cont:hover{background:var(--metal),#2a2f33f0}
 .cont:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
 
-.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8vh}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .tile{--c:9px;border:0;cursor:pointer;position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:.15em;text-align:left;padding:1.1vh .9em 1.2vh;min-height:9.6vh;
   background:var(--metal),#1b1f22e6;box-shadow:inset 0 0 0 1px #ffffff12;color:var(--bone);clip-path:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c));transition:background .15s,transform .1s var(--ease)}
 .tile svg{width:1.6em;height:1.6em;color:var(--olive-hi);margin-bottom:auto;transition:color .15s,transform .2s var(--ease)}
@@ -165,8 +198,7 @@ kbd{font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:
 .tile:active{transform:scale(.98)}
 .tile:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
 .tile .badge{position:absolute;top:.8vh;right:.7em;font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:.8em;color:#1d1206;background:var(--orange);padding:.05em .45em}
-.touchNote{display:none;margin:0;padding:.7em 1em;background:#ff8c1a22;box-shadow:inset 3px 0 0 var(--orange);color:var(--orange-hi);font-weight:600;font-size:.9em}
-body.touch .touchNote{display:block}
+
 .dragHint{position:fixed;right:max(3vw,env(safe-area-inset-right));bottom:3vh;color:var(--dim);font-size:.82em;display:flex;align-items:center;gap:.5em}
 .dragHint::before{content:"";width:2.4em;height:1px;background:var(--edge2)}
 .emotes{position:fixed;right:max(3vw,env(safe-area-inset-right));bottom:calc(3vh + 2.2em);display:flex;gap:.4em}
@@ -251,7 +283,42 @@ body.touch .touchNote{display:block}
 .set b{font-weight:600}
 .set span{grid-column:1/3;color:var(--dim);font-size:.85em}
 .set output{font-family:var(--display);font-stretch:condensed;font-weight:700;color:var(--orange-hi);min-width:3em;text-align:right}
-.set input[type=range]{grid-column:1/3;width:100%;accent-color:var(--orange);height:22px}
+/* sliders: a big thumb to hold on a phone, the filled part of the track in orange (--p), and - / + steps beside them */
+.rng{grid-column:1/3;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.7em}
+.rng button{width:2.3em;height:2.3em;border:0;cursor:pointer;display:grid;place-items:center;background:#ffffff10;color:var(--bone);box-shadow:inset 0 0 0 1px #ffffff1a}
+.rng button svg{width:1em;height:1em}
+.rng button:hover{background:#ffffff1c;color:var(--orange-hi)}
+.rng button:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
+.set input[type=range]{--p:50%;width:100%;height:34px;margin:0;-webkit-appearance:none;appearance:none;background:none;cursor:pointer;touch-action:pan-y}
+.set input[type=range]::-webkit-slider-runnable-track{height:6px;background:linear-gradient(90deg,var(--orange) var(--p),#ffffff26 var(--p))}
+.set input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:26px;height:26px;margin-top:-10px;border-radius:50%;background:var(--bone);border:4px solid var(--orange);box-shadow:0 2px 6px #000b}
+.set input[type=range]::-moz-range-track{height:6px;background:#ffffff26}
+.set input[type=range]::-moz-range-progress{height:6px;background:var(--orange)}
+.set input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--bone);border:4px solid var(--orange)}
+.set input[type=range]:focus-visible{outline:2px solid var(--orange-hi);outline-offset:2px}
+/* run setup: one card per choice, with what it changes written on it */
+.optGrid{display:grid;gap:4px;flex:none}
+.optGrid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.optGrid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.opt{--c:8px;border:0;cursor:pointer;text-align:left;display:flex;flex-direction:column;gap:.3em;padding:.7em .85em .75em;background:var(--metal),#1b1f22e6;color:var(--dim);box-shadow:inset 0 0 0 1px #ffffff12;clip-path:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c));font-size:.86em;line-height:1.35;transition:background .15s}
+.opt b{font-family:var(--display);font-stretch:condensed;font-size:1.25em;letter-spacing:.02em;color:var(--bone)}
+.opt .st{display:flex;justify-content:space-between;gap:.5em}.opt .st em{font-style:normal;color:var(--bone);font-weight:600;font-variant-numeric:tabular-nums}
+.opt:hover{background:var(--metal),#262b2ef0}
+.opt.on{background:var(--metal),#2a2f33;box-shadow:inset 0 0 0 1px var(--olive),inset 0 3px 0 var(--olive-hi)}
+.opt:disabled{opacity:.45;cursor:default}
+.opt:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--orange-hi)}
+.lockBox{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.4em .9em;align-items:center;padding:.8em 1em;background:#101314d0;color:var(--dim);font-size:.88em;flex:none}
+.lockBox>svg{width:1.6em;height:1.6em;color:var(--faint);grid-row:1/4}
+.lockBox b{color:var(--bone)}
+/* unlocks: everything there is to earn, what it takes, and how far along the player is */
+.unl{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.25em .8em;padding:.6em .85em;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff0d;flex:none}
+.unl>svg{width:1.3em;height:1.3em;grid-row:1/4;color:var(--faint)}
+.unl.done>svg{color:var(--olive-hi)}
+.unl b{font-weight:600;font-size:.95em}
+.unl small{grid-column:2;color:var(--dim);font-size:.8em}
+.unl .uN{grid-row:1/3;grid-column:3;font-family:var(--display);font-stretch:condensed;font-weight:700;color:var(--dim);font-variant-numeric:tabular-nums}
+.unl.done .uN{color:var(--olive-hi)}.uBuy{color:var(--orange-hi)}
+.unl .misBar{grid-column:2/4}
 .seg{display:inline-flex;gap:1px;background:#ffffff14}
 .seg button{border:0;cursor:pointer;padding:.4em .9em;background:#1b1f22;color:var(--dim);font-family:var(--display);font-stretch:condensed;font-weight:700;letter-spacing:.03em}
 .seg button.on{background:var(--orange);color:#1d1206}
@@ -260,6 +327,7 @@ body.touch .touchNote{display:block}
 /* how to play */
 .how{overflow-y:auto;line-height:1.55;font-size:.95em;color:#d6d2c4}
 .how p{margin:0 0 1.2vh;max-width:62ch}
+.touchOnly{display:none}body.touch .touchOnly{display:block}
 .how b{color:var(--bone)}
 .keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5em,1fr));gap:4px;margin-bottom:1.8vh}
 .keys span{display:flex;justify-content:space-between;gap:.6em;padding:.45em .7em;background:#ffffff0a;font-size:.88em;color:var(--dim)}
@@ -310,6 +378,7 @@ body.touch .touchNote{display:block}
 .sbar::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,#0000 0 calc(10% - 2px),#15181a calc(10% - 2px) 10%)}
 @keyframes grow{from{transform:scaleX(0)}}
 .ups{display:grid;grid-template-columns:repeat(3,1fr);gap:.8vh}
+.ups.four{grid-template-columns:repeat(4,1fr)}
 .up{--c:8px;padding:1.1vh .9em;background:#ffffff08;box-shadow:inset 0 0 0 1px #ffffff10;display:flex;flex-direction:column;gap:.4em;clip-path:polygon(var(--c) 0,100% 0,100% calc(100% - var(--c)),calc(100% - var(--c)) 100%,0 100%,0 var(--c))}
 .up b{font-family:var(--display);font-stretch:condensed;font-size:1.05em}
 .up span{color:var(--dim);font-size:.82em}
@@ -562,28 +631,38 @@ body.touch #fps{bottom:auto;top:calc(max(env(safe-area-inset-top),6px) + 56px)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 
 /* ---------------------------------------------------------------- smaller and taller screens */
-@media (max-aspect-ratio:23/20),(max-width:760px){
+@media (max-aspect-ratio:23/20),(max-width:560px){
   #title{grid-template-columns:1fr;grid-template-rows:auto 1fr;overflow-y:auto}
   #title .scrim{background:linear-gradient(#0b0d0ed0,#0b0d0e55 30%,#0b0d0ecc 55%,#0b0d0ef5)}
   .topbar{grid-column:1;flex-direction:column;gap:1.6vh;margin-bottom:2vh}
   .logo .l2{font-size:clamp(44px,8.4vh,90px)}
   .profile{align-self:stretch}.profile>div{flex:1;padding:.6em .8em;gap:.5em}
   .profile .rank{flex:1.5}.profile svg{display:none}.xpTo{display:none}
-  .modeSel button{font-size:.92em}.modeSel button svg{display:none}
-  .rsRow{grid-template-columns:5.2em repeat(var(--n,3),1fr)}.rsNote{display:none}
+  .uBtn{min-width:2.8em}
+  .optGrid.three{grid-template-columns:1fr}
   .rank .xp{width:100%}
-  .dock{grid-column:1;justify-content:flex-end}
+  .dock{grid-column:1}.home{margin-top:auto}.emotes{display:none}
   .dragHint{display:none}
   .arWrap{grid-template-columns:1fr;overflow-y:auto}
   .arList{flex-direction:row;overflow-x:auto;overflow-y:visible;flex:none;padding-bottom:.4em}
   .wcard{min-width:210px}
-  .ups{grid-template-columns:1fr}
+  .ups,.ups.four{grid-template-columns:1fr}
   .dGrid{grid-template-columns:repeat(2,1fr)}
 }
 @media (max-height:520px){
   html,body{font-size:12px}
-  .tile{min-height:0;padding:.6em .8em}.tile svg{margin-bottom:.2em}
-  .play .pl{font-size:36px}
+  #title{padding-top:max(2vh,env(safe-area-inset-top));padding-bottom:2vh}
+  .topbar{margin-bottom:1.4vh}
+  .logo .l1{font-size:11px;letter-spacing:.55em}.logo .l2{font-size:36px}.logo .tape{height:5px;margin-top:2px}
+  .profile>div{padding:.45em .8em}.profile b{font-size:1.25em}.profile svg{width:1.4em;height:1.4em}
+  .home{gap:5px}
+  .mCard{padding:.5em .6em .55em}.mCard .mIco{width:1.3em;height:1.3em}.mFull{display:none}.mShort{display:inline}
+  .play{padding:.7em 1.2em .75em}.play .pl{font-size:32px}.play small{font-size:.82em}.play kbd{display:none}
+  .cont{padding:.5em 1em}
+  .setup{padding:.4em .8em}.nextUp{padding:.35em .8em .4em}
+  .tiles{grid-template-columns:repeat(6,minmax(0,1fr))}
+  .tile{min-height:0;align-items:center;text-align:center;padding:.5em .15em .45em;gap:.1em}.tile svg{margin:0 0 .2em}.tile b{font-size:.9em;margin-top:0}.tile small{display:none}
+  .tile .badge{top:2px;right:2px;font-size:.68em;padding:0 .3em}
   #topL,#miniWrap{top:1.4vh}
   #miniWrap{width:96px}#mapHint{display:none}
 }
@@ -736,25 +815,30 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
   <div class="scrim"></div>
   <header class="topbar">
     <h1 class="logo" aria-label="Island Outbreak"><span class="l1">ISLAND</span><span class="l2">OUTBREAK</span><i class="tape"></i></h1>
+    <div class="tbRight">
     <div class="profile">
       <div class="rank"><span id="pRankIco"></span><div><b id="pLevel">Level 1</b><small id="pRank">Recruit</small><div class="xp"><i id="pXp"></i></div></div></div>
       <div><span class="coin"></span><div><b class="coinVal">0</b><small>Coins</small></div></div>
       <div><span id="pBestIco"></span><div><b id="pBest">-</b><small>Best wave</small></div></div>
     </div>
+    <div class="util" id="util" role="toolbar" aria-label="More">
+      <button class="uBtn" data-panel="daily" aria-label="Daily rewards" title="Daily rewards"><i class="dot hidden" id="uDailyDot"></i></button>
+      <button class="uBtn" data-panel="settings" aria-label="Settings" title="Settings"></button>
+      <button class="uBtn" data-panel="how" aria-label="How to play" title="How to play"></button>
+    </div>
+    </div>
   </header>
   <div class="dock">
     <section id="panelHome" class="home">
-      <div class="modeSel" id="modeSel">
-        <button data-mode="classic" class="on">Classic</button>
-        <button data-mode="nights" id="modeNights">Endless Nights</button>
-        <button data-mode="daily">Daily</button>
-      </div>
-      <div class="runSel" id="runSel"><div class="rsRow" id="clsSel"></div><div class="rsRow" id="difSel"></div><div class="rsRow" id="mutSel"></div><p class="rsNote" id="rsNote"></p></div>
+      <div class="modes" id="modeSel" role="radiogroup" aria-label="Game mode"></div>
       <button class="play" id="btnPlay"><span id="playIco"></span><span class="pl">PLAY</span><small id="playSub"></small><kbd>Enter</kbd></button>
       <button class="cont hidden" id="btnContinue"><span id="contIco"></span><span><b>Continue survival</b><small id="contSub"></small></span></button>
-      <div class="tiles" id="tiles"></div>
-      <p class="touchNote">On a phone: the stick on the left moves, drag anywhere else to look, and the buttons on the right fire, aim, reload and jump. Settings has button size, opacity, left-handed and look sensitivity.</p>
+      <button class="setup" id="btnSetup" aria-label="Run setup"><span id="setupIco"></span><span class="suChips" id="setupChips"></span><span class="suGo" id="setupGo">Change</span></button>
+      <button class="nextUp" id="nextUp"></button>
+      <nav class="tiles" id="tiles" aria-label="Menu"></nav>
     </section>
+    <section id="panelRun" class="panel hidden"></section>
+    <section id="panelUnlocks" class="panel hidden"></section>
     <section id="panelAvatar" class="panel hidden"></section>
     <section id="panelLoadout" class="panel hidden"></section>
     <section id="panelUpgrades" class="panel hidden"></section>
@@ -766,13 +850,14 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
       <div class="pHead"><button class="back" id="howBack" aria-label="Back"></button><h2>How to play</h2></div>
       <div class="how">
         <div class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim</span><span><b>Click</b>Shoot</span><span><b>Right-click</b>Zoom</span><span><b>R</b>Reload</span><span><b>Shift</b>Sprint</span><span><b>Space</b>Jump</span><span><b>M</b>Map</span><span><b>E</b>Door</span><span><b>L</b>Lock</span><span><b>1 / 2 / Q</b>Switch gun</span><span><b>G</b>Grenade</span><span><b>V</b>Knife</span><span><b>C</b>Dodge roll</span><span><b>B</b>Barricade</span><span><b>X</b>Flare</span><span><b>F</b>Flashlight</span><span><b>Esc</b>Pause</span></div>
+        <p class="touchOnly"><b>On a phone</b>: the stick moves you, and comes to your thumb if you touch away from it. Drag anywhere else to look; the buttons on the right fire, aim, reload and jump. Settings &gt; Controls has look sensitivity, button size and your own button layout.</p>
         <p>Zombies come in <b>waves</b>. Clear a wave for bonus coins. Every kill pays too, and headshots pay more.</p>
         <p>Cabins around the island are <b>safehouses</b>. Walk in, press <b>E</b> to shut the door and <b>L</b> to lock it. Zombies push unlocked doors open and bash locked ones until they break. Hold <b>E</b> at a broken door to repair it.</p>
         <p><b>Armor</b> is the extra health from Tough Skin upgrades and Vitality cards. It sits on top of your health and goes first when you are hit.</p>
         <p>After every wave a <b>supply drop</b> parachutes in. Follow the beam for a free gun and grenades. Zombies drop ammo, medkits and grenades.</p>
         <p>Between waves, <b>B</b> puts up a <b>barricade</b> (25 coins, up to 3). Zombies walk round it or tear it down. <b>V</b> slashes with the knife and knocks them back; <b>C</b> rolls out of harm's way. Night waves bring a <b>flare</b>: throw it with <b>X</b> to draw the dead away for 12 s. Some waves hide a <b>bonus</b>: open a supply cache or guard a radio for extra coins.</p>
         <p>Every 10th wave a <b>boss</b> rises. Aim for its head, and jump or run when it raises its arms.</p>
-        <p><b>Missions</b> pay coins and come back harder. <b>Camp</b> upgrades build a turret, a med station and more at your first cabin. <b>Endless Nights</b> unlocks at wave 6, and the <b>Daily</b> challenge changes every day.</p>
+        <p><b>Missions</b> pay coins and come back harder. <b>Camp</b> upgrades build a turret, a med station and more at your first cabin. <b>Endless Nights</b> unlocks at wave 6 in Classic, and the <b>Daily</b> challenge changes every day. The line under Play shows the next unlock; tap it for everything still to earn.</p>
       </div>
     </section>
   </div>

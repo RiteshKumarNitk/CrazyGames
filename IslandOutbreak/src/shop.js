@@ -80,14 +80,17 @@ export const GUN_MODS = [
   { id: 'f_nozzle', gun: 'flamer', name: 'Wide Nozzle', desc: 'The cone of fire is 30% wider', price: 420, spreadMul: 1.3 },
   { id: 'f_napalm', gun: 'flamer', name: 'Napalm Mix', desc: '+25% fire damage, and the burning too', price: 520, dmgMul: 1.25 },
   { id: 'r_clips', gun: 'rifle', name: 'Stripper Clips', desc: 'Reloads 20% faster and +1 round', price: 400, reloadMul: 0.8, magAdd: 1 },
+  // suppressors: the shot is heard half as far, so fewer sleepers wake (and a break stays quiet longer)
+  { id: 'p_supp', gun: 'pistol', name: 'Suppressor', desc: 'Heard half as far: fewer sleepers wake', price: 260, noiseMul: 0.5 },
+  { id: 'm_supp', gun: 'smg', name: 'Suppressor', desc: 'Heard half as far: fewer sleepers wake', price: 360, noiseMul: 0.5 },
 ];
-// what the bought mods add, per gun: { pistol: { dmgMul, magAdd, rateMul, reloadMul, spreadMul }, ... }
+// what the bought mods add, per gun: { pistol: { dmgMul, magAdd, rateMul, reloadMul, spreadMul, noiseMul }, ... }
 export function gunMods(save) {
   const per = {};
   for (const m of GUN_MODS) {
     if (!(save.gunMods || []).includes(m.id)) continue;
-    const P = per[m.gun] || (per[m.gun] = { dmgMul: 1, magAdd: 0, rateMul: 1, reloadMul: 1, spreadMul: 1 });
-    P.dmgMul *= m.dmgMul || 1; P.magAdd += m.magAdd || 0; P.rateMul *= m.rateMul || 1; P.reloadMul *= m.reloadMul || 1; P.spreadMul *= m.spreadMul || 1;
+    const P = per[m.gun] || (per[m.gun] = { dmgMul: 1, magAdd: 0, rateMul: 1, reloadMul: 1, spreadMul: 1, noiseMul: 1 });
+    P.dmgMul *= m.dmgMul || 1; P.magAdd += m.magAdd || 0; P.rateMul *= m.rateMul || 1; P.reloadMul *= m.reloadMul || 1; P.spreadMul *= m.spreadMul || 1; P.noiseMul *= m.noiseMul || 1;
   }
   return per;
 }

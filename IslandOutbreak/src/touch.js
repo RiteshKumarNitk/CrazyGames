@@ -25,6 +25,10 @@ export const LAYOUT_DEFAULTS = { size: 1, opacity: 0.85, left: false, floating: 
 export const SAFE = new Set(['nade', 'flare', 'build', 'wave']);
 export const SLOP = 22; // pixels a finger may move on a safe button and still count as a tap
 export const NO_HIDE = new Set(['fire', 'pause', 'use', 'stick', 'wave']); // the layout editor never hides these
+// the stick: a thumb that lands further than recenter x its radius from it gets the stick right under it (no lurch
+// to full speed in some direction), and a thumb that slides past follow x the radius pulls the stick along, so
+// turning back is quick
+export const STICK = { recenter: 1.5, follow: 1.25 };
 // save.tPos: { [button or 'stick']: { x, y (centre, 0..1 of the screen, for the right-handed layout), s (size), hide } }
 export function cleanPos(P) {
   const out = {}; if (!P || typeof P !== 'object') return out;
@@ -83,10 +87,11 @@ export class TouchControls {
     const W = window.innerWidth, SP = this.pos.stick, sx = SP && SP.x !== undefined ? (this.layout.left ? 1 - SP.x : SP.x) : this.layout.left ? 0.8 : 0.2;
     const inStickSide = sx >= 0.5 ? t.clientX > W * 0.6 : t.clientX < W * 0.4; // the side of the screen the stick is on
     if (!this.stick && inStickSide && t.clientY > window.innerHeight * 0.35) {
-      const r = this.base.getBoundingClientRect();
-      let cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      if (this.layout.floating) { this.base.style.transform = `translate(${t.clientX - cx}px,${t.clientY - cy}px)`; cx = t.clientX; cy = t.clientY; }
-      this.stick = { id: t.identifier, cx, cy, r: r.width / 2 };
+      this.base.style.transform = '';
+      const r = this.base.getBoundingClientRect(), ox = r.left + r.width / 2, oy = r.top + r.height / 2, R = r.width / 2;
+      const under = this.layout.floating || Math.hypot(t.clientX - ox, t.clientY - oy) > R * STICK.recenter;
+      this.stick = { id: t.identifier, cx: under ? t.clientX : ox, cy: under ? t.clientY : oy, ox, oy, r: R };
+      this.placeBase();
       this.fingers.set(t.identifier, { kind: 'stick' });
       this.base.classList.add('on'); this.stickMove(t);
     } else { this.fingers.set(t.identifier, { kind: 'look' }); this.looks.set(t.identifier, { x: t.clientX, y: t.clientY }); this.onTap('look', true, t.clientX, t.clientY); }
@@ -103,11 +108,15 @@ export class TouchControls {
   up(t) {
     const F = this.fingers.get(t.identifier); this.fingers.delete(t.identifier); this.looks.delete(t.identifier);
     if (!F) return;
-    if (F.kind === 'stick') { this.stick = null; this.move = { x: 0, y: 0, mag: 0 }; this.knob.style.transform = ''; this.base.classList.remove('on'); if (this.layout.floating) this.base.style.transform = ''; }
+    if (F.kind === 'stick') { this.stick = null; this.move = { x: 0, y: 0, mag: 0 }; this.knob.style.transform = ''; this.base.classList.remove('on'); this.base.style.transform = ''; }
     if (F.kind === 'btn') { F.b.classList.remove('down'); if (F.safe) this.onTap(F.name, true); else if (this.hold.has(F.name)) { this.held[F.name] = false; this.onTap(F.name, false); } }
   }
+  // the stick's base drawn where its centre is now (moved under the thumb or pulled along)
+  placeBase() { const S = this.stick; this.base.style.transform = S && (S.cx !== S.ox || S.cy !== S.oy) ? `translate(${S.cx - S.ox}px,${S.cy - S.oy}px)` : ''; }
   stickMove(e) {
-    const S = this.stick, dx = e.clientX - S.cx, dy = e.clientY - S.cy, d = Math.hypot(dx, dy), k = d > S.r ? S.r / d : 1;
+    const S = this.stick; let dx = e.clientX - S.cx, dy = e.clientY - S.cy, d = Math.hypot(dx, dy);
+    if (d > S.r * STICK.follow) { const p = (d - S.r * STICK.follow) / d; S.cx += dx * p; S.cy += dy * p; dx = e.clientX - S.cx; dy = e.clientY - S.cy; d = Math.hypot(dx, dy); this.placeBase(); }
+    const k = d > S.r ? S.r / d : 1;
     this.knob.style.transform = `translate(${dx * k}px,${dy * k}px)`;
     this.move = stickVector(dx, dy, S.r);
   }
@@ -128,7 +137,7 @@ export class TouchControls {
   }
   setLight(on) { this.btn.light.classList.toggle('on', !!on); }
   setAim(on) { this.btn.aim.classList.toggle('on', on); }
-  release() { this.stick = null; this.looks.clear(); this.fingers.clear(); this.move = { x: 0, y: 0, mag: 0 }; this.held = {}; this.knob.style.transform = ''; this.base.classList.remove('on'); for (const b of Object.values(this.btn)) b.classList.remove('down'); }
+  release() { this.stick = null; this.looks.clear(); this.fingers.clear(); this.move = { x: 0, y: 0, mag: 0 }; this.held = {}; this.knob.style.transform = ''; this.base.style.transform = ''; this.base.classList.remove('on'); for (const b of Object.values(this.btn)) b.classList.remove('down'); }
   // { size (0.8..1.3), opacity (0.3..1), left (swap sides), floating (stick appears under the thumb) }
   setLayout(L) {
     this.layout = { ...LAYOUT_DEFAULTS, ...L };

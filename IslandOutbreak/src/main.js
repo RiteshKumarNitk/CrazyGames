@@ -25,7 +25,7 @@ import { GunFoley, stepCrossed } from './audio/foley.js';
 import { Houses } from './houses.js';
 import { cleanAvatar } from './survivorModel.js';
 import { initShop, mods, owns, killCoins, waveBonus, gunMods, MELEES } from './shop.js';
-import { HomeMenu, AvatarEditor, ArmoryPanel, LoadoutPanel, UpgradesPanel, CampPanel, MissionsPanel, DailyPanel, SettingsPanel, missionRows, MODE_NAMES } from './menu.js';
+import { HomeMenu, AvatarEditor, ArmoryPanel, LoadoutPanel, UpgradesPanel, CampPanel, MissionsPanel, DailyPanel, SettingsPanel, RunPanel, UnlocksPanel, missionRows, MODE_NAMES } from './menu.js';
 import { Hud } from './hud.js';
 import { ICON, TOUCH_ICONS } from './icons.js';
 import { TouchControls, lookScale, LAYOUT_DEFAULTS, cleanPos, buttonLabel, NO_HIDE } from './touch.js';
@@ -44,6 +44,7 @@ import { Haptics } from './haptics.js';
 import { Tips, initTips } from './tips.js';
 import { initKeys, keyLookup, keyName } from './controls.js';
 import { Captions, ThreatArrows, threats, viewAngle, initAlerts } from './alerts.js';
+import { Barrels, BARREL } from './barrels.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -82,6 +83,7 @@ let shake = 0, groanCool = 0, hitmarkT = 0, aiming = false, fireHeld = false, fi
 const foley = new GunFoley();
 let lastWalkT = 0, wasGround = true, nearZ = 0, hurtRoll = 0;
 let touch = null; // the phone controls (null on a computer)
+let barrels = null; // fuel drums by the site buildings (src/barrels.js)
 const TOUCH = () => Platform.device !== 'desktop' || params.has('touch');
 const keys = {};
 const BASE_FOV = 62, MAX_NADES = 5;
@@ -145,6 +147,7 @@ async function boot() {
   // the abandoned island: props, lamps and fires, weather, wind, sun shafts (scenery only, see src/env/)
   env = new Environment({ scene, track, ground, houses, gfx, sun, dayNight, water: waterInfo.mats, stationS: STATION_S, vegMeshes });
   vegMeshes.push(...env.vegMeshes);
+  barrels = new Barrels(scene); barrels.place(houses, ground); // solid, so before the zombie paths
   ground.nav = new NavField(ground, houses); // zombie paths round everything solid (src/nav.js)
   arena = buildArena(ground, houses, home);
   zwarm = zombieWarmer(KINDS);
@@ -187,7 +190,7 @@ async function boot() {
   const onPlay = (mode) => startRun(mode);
   const onPanel = (id) => openPanel(id);
   const onWear = (slot, value) => { save.avatar[slot] = value; player.setAvatar(save.avatar); };
-  home$ = new HomeMenu({ save, sfx, onPlay, onPanel, onContinue: () => continueRun(), onSetting: (k) => settingChanged(k) });
+  home$ = new HomeMenu({ save, sfx, toast, onPlay, onPanel, onContinue: () => continueRun() });
   tips = new Tips(save); tips.key = K; refreshKeys();
   caps = new Captions($('caps')); arrows = new ThreatArrows($('threat'));
   panels = {
@@ -199,6 +202,8 @@ async function boot() {
     missions: new MissionsPanel($('panelMissions'), { save, sfx, onClose }),
     daily: new DailyPanel($('panelDaily'), { save, sfx, onClose, onPlay }),
     settings: new SettingsPanel($('panelSettings'), { save, sfx, onClose, onChange: settingChanged, onEditLayout: () => editLayout() }),
+    run: new RunPanel($('panelRun'), { save, sfx, mode: () => home$.mode, onClose, onPlay, onSetting: (k) => settingChanged(k) }),
+    unlocks: new UnlocksPanel($('panelUnlocks'), { save, sfx, onClose }),
   };
   panels.pause = new SettingsPanel($('pauseSettings'), { save, sfx, compact: true, onClose: () => {}, onChange: settingChanged, onEditLayout: () => editLayout() });
   $('tEdit').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.te) editLayoutCmd(b.dataset.te); });
@@ -225,7 +230,8 @@ async function boot() {
   }
   console.log(`[houses] ${houses.list.length} built: ${houses.list.map((h) => `#${h.id + 1} (${h.cx.toFixed(0)}, ${h.cz.toFixed(0)}) floor ${h.floorY.toFixed(1)}`).join(', ')}`);
   if (DEBUG) window.__dbg = {
-    get arsenal() { return arsenal; }, vm, player, aim: (v) => { aiming = v; }, fire: () => { fireQueued = true; }, hold: (v) => { fireHeld = v; },
+    get barrels() { return barrels; }, get pickups() { return pickups; }, get map() { return map; },
+    get arsenal() { return arsenal; }, slow: (k, d) => slowMo([k, d]), headStop: () => hitStop(), get dts() { return update.last; }, stepScaled: (n = 1) => { for (let i = 0; i < n; i++) { const dt = 1 / 30, ts = timeScale(dt), pts = ts < 1 ? playerScale(ts) : 1; update(dt * ts, dt * pts); fx.update(dt * ts); } }, vm, player, aim: (v) => { aiming = v; }, fire: () => { fireQueued = true; }, hold: (v) => { fireHeld = v; },
     // for checking zombies by eye: no waves, no dying, zombies placed in front of the player, time stepped by hand
     calm: () => { run.breakT = 1e9; player.maxHp = player.hp = 1e9; },
     spawn: (kind, d = 8, side = 0) => { const f = Math.sin(player.yaw), g = Math.cos(player.yaw), z = new Zombie(kind, scene); z.place(player.pos.x + f * d - g * side, player.pos.z + g * d + f * side, ground); z.rise = 0; zombies.push(z); return z; },
@@ -313,7 +319,6 @@ function settingChanged(key, live = false) {
   if (key === 'subs' && !save.subs) caps.clear();
   if (key === 'haptics') haptics.on = save.haptics;
   if (key === 'gunSkin') setGunSkin(save.gunSkin);
-  if (key === 'cls' && panels.settings) panels.settings.render(); // the class description follows the choice
   if (key === 'weather') { env.weather.setEnabled(save.weather); if (save.weather && state !== 'title' && run.W) env.weatherForWave(run.wave, run.W); else if (state === 'title') env.setWeather('mist'); }
   if (!live) Platform.save(save);
 }
@@ -334,7 +339,7 @@ function showTitle() {
   openPanel('home');
   show('title');
 }
-const PANELS = ['home', 'avatar', 'armory', 'loadout', 'upgrades', 'camp', 'missions', 'daily', 'settings', 'how'];
+const PANELS = ['home', 'avatar', 'armory', 'loadout', 'upgrades', 'camp', 'missions', 'daily', 'settings', 'how', 'run', 'unlocks'];
 function openPanel(id) {
   if (id === 'shop') id = 'armory'; // older links
   if (!PANELS.includes(id)) id = 'home';
@@ -368,7 +373,7 @@ function startRun(mode = 'classic', C = null) {
   sfx.init();
   clearMenuZombies();
   for (const z of zombies) z.dispose(); zombies = []; corpses.clear();
-  fx.clear(); acid.clear(); pickups.clear(); nades.clear(); barricades.clear(); flares.clear(); objective.clear();
+  fx.clear(); acid.clear(); pickups.clear(); nades.clear(); barricades.clear(); flares.clear(); objective.clear(); barrels.reset();
   meleeCool = 0; torchOn = true; autoShot = false; player.rollCoolMul = classOf(run.cls).rollCool || 1;
   run.melee = meleeStats(MELEES.find((m) => m.id === save.melee)); vm.setMelee(save.melee); // the knife, machete or bat
   stats = newRunStats(); if (C && C.stats) Object.assign(stats, C.stats, { picks: { ...(C.stats.picks || {}) } }); // the cards picked so far
@@ -699,10 +704,15 @@ let bannerT = 0, bossCardT = 0;
 // game feel: slow motion for a moment (the last kill of a wave, a boss down, a boss rising), coins flying to the counter
 let slowT = 0, slowDur = 0, slowK = 1, coinsFlying = 0;
 const SLOW = { lastKill: [0.3, 1.3], bossDown: [0.25, 1.8], bossRise: [0.5, 1.2] };
-let stopT = 0, stopCool = 0; const HITSTOP = { t: 0.045, cool: 0.3, k: 0.04 }; // a split second of near-stop on a headshot kill
-function hitStop() { if (!save.slowmo || DEMO || stopCool > 0) return; stopT = HITSTOP.t; stopCool = HITSTOP.cool; }
+// a split second of near-stop on a headshot kill, with a gun that fires one shot at a time (an SMG's stream of
+// kills would stutter); only the world stops: the player's feet, view and gun keep going (PLAYER_SLOW)
+let stopT = 0, stopCool = 0, stopNow = false; const HITSTOP = { t: 0.045, cool: 0.8, k: 0.04 };
+function hitStop() { if (!save.slowmo || DEMO || stopCool > 0 || arsenal.w.G.auto) return; stopT = HITSTOP.t; stopCool = HITSTOP.cool; }
+// in slow motion the player keeps most of their speed: it is the world that slows, never the controls
+const PLAYER_SLOW = 0.8;
+const playerScale = (ts) => (stopNow ? 1 : Math.max(ts, PLAYER_SLOW));
 function slowMo([k, dur]) { if (!save.slowmo || (slowT > 0 && k > slowK)) return false; slowT = slowDur = dur; slowK = hud && hud.reduced ? Math.max(k, 0.5) : k; return true; }
-function timeScale(dt) { stopCool -= dt; if (stopT > 0) { stopT -= dt; return HITSTOP.k; } if (slowT <= 0) return 1; slowT -= dt; const u = 1 - Math.max(0, slowT) / slowDur; return u < 0.55 ? slowK : slowK + (1 - slowK) * ((u - 0.55) / 0.45) ** 2; }
+function timeScale(dt) { stopCool -= dt; stopNow = stopT > 0; if (stopNow) { stopT -= dt; return HITSTOP.k; } if (slowT <= 0) return 1; slowT -= dt; const u = 1 - Math.max(0, slowT) / slowDur; return u < 0.55 ? slowK : slowK + (1 - slowK) * ((u - 0.55) / 0.45) ** 2; }
 function coinFly(p, coins) {
   if (!coins || hud.reduced || state !== 'play') return;
   _sp.copy(p).project(camera); if (_sp.z > 1) return;
@@ -861,18 +871,21 @@ function renderPicks() {
 const cardById = (id) => CARDS.find((c) => c.id === id);
 
 // ------------------------------------------------------------------ combat
-const _mz = new THREE.Vector3(), _c = new THREE.Vector3(), _sp = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+const _mz = new THREE.Vector3(), _c = new THREE.Vector3(), _sp = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _bd = new THREE.Vector3();
 function shoot() {
   const fp = player.view === 'first';
   if (fp) vm.muzzleWorld(camera, _mz); else player.muzzleWorld(_mz);
   const W = arsenal.w, dry = W.cool <= 0 && !W.reloading && W.ammo <= 0;
   fx.gun = W.id; sfx.setGun(W.id); // which tracer, flash and dry click (looks and sound only)
-  const raw = W.fire({ cam: camera, ground, zombies, muzzle: _mz, fx, sfx, houses, solids: save.cover ? ground.solids : null, t0: fp ? 0.25 : 3.2 });
+  const raw = W.fire({ cam: camera, ground, zombies, muzzle: _mz, fx, sfx, houses, solids: save.cover ? ground.solids : null, barrels, t0: fp ? 0.25 : 3.2 });
   fx.gun = null;
   if (!raw) { if (dry) hud.dry(); return; }
   run.shots++;
+  for (const b of W.barrelsHit || []) barrels.ignite(b, BARREL.fuse); // a fuel drum shot goes up
+  if (W.G.flame) { camera.getWorldDirection(_bd); for (const b of barrels.inCone(_mz, _bd, Math.cos(W.G.spread + 0.2), W.G.range)) if (!houses.segBlocked(player.pos, b)) barrels.ignite(b, BARREL.flameFuse, true); } // one in the flames catches, then goes
+  if (W.G.silent && W.lastEnd) dropBolt(W.lastEnd);
   if (W.G.noise) { // a shot wakes the dead within its noise; in a break it also draws the stragglers sooner
-    wakeNear(player.pos, W.G.noise);
+    wakeNear(player.pos, W.G.noise); if (map) map.noise(player.pos.x, player.pos.z, W.G.noise);
     if (run.phase === 'break' && !DEMO) { const add = W.G.noise * NOISE.breakK; run.idleT += add; run.noiseS = (run.noiseS || 0) + add; }
   }
   if (!W.G.flame || W.ammo === Math.floor(W.G.mag * 0.25)) sfx.afterShot(W); // the flamethrower pings once, as the fuel runs low
@@ -908,26 +921,39 @@ function shoot() {
 // a lick of fire: a little damage now, and the zombie keeps burning (burnStep); no number for every tick
 function flameHit(h, W, adr) {
   const z = h.z, F = W.G.flame;
-  z.burnT = F.burn; z.burnDps = Math.max(z.burnDps || 0, F.dps * (W.G.dmg / GUNS[W.id].dmg));
+  z.burnT = F.burn; z.burnDps = Math.max(z.burnDps || 0, F.dps * (W.G.dmg / GUNS[W.id].dmg)); z.burnBy = W.id;
   if (z.damage(h.dmg * adr, null, false, 1)) { const c = killReward(z, false, W.id); sfx.kill(false, h.point, z.type); hitmark('kill'); hud.kill(false, c, !!z.T.boss); }
   else if (time - (run.flameMark || 0) > 0.15) { run.flameMark = time; hitmark('body'); if (z.T.boss) hud.bossHit(); }
 }
-// zombies on fire burn for a few seconds after the flame leaves them; a death by burning is the flamethrower's kill
+// zombies on fire burn for a few seconds after the flame leaves them; a death by burning is the kill of whatever lit
+// it (the flamethrower or a fuel drum). Fire spreads: now and then a burning zombie lights the nearest one touching it
+// (every 1/rate seconds while it still has min seconds to burn; each step down burns weaker, and dies out below minDps)
+const FIRE_SPREAD = { r: 1.4, rate: 1.2, burn: 2.2, k: 0.8, min: 0.8, minDps: 3 };
+function setBurning(z, t, dps, by) { if (!(z.burnT > 0)) z.spreadT = 0; z.burnT = Math.max(z.burnT || 0, t); z.burnDps = Math.max(z.burnDps || 0, dps); z.burnBy = by; }
 function burnStep(dt) {
   for (const z of zombies) {
     if (!(z.burnT > 0) || !z.alive) continue;
     z.burnT -= dt;
-    if (z.damage(z.burnDps * dt, null, false, 1)) { const c = killReward(z, false, 'flamer'); hud.kill(false, c, !!z.T.boss); }
+    z.spreadT = (z.spreadT || 0) + dt;
+    if (z.burnT > FIRE_SPREAD.min && z.spreadT >= 1 / FIRE_SPREAD.rate && z.burnDps * FIRE_SPREAD.k >= FIRE_SPREAD.minDps) {
+      z.spreadT = 0; let near = null, nd = FIRE_SPREAD.r;
+      for (const o of zombies) { if (o === z || !o.alive || o.burnT > 0) continue; const d = Math.hypot(o.pos.x - z.pos.x, o.pos.z - z.pos.z); if (d < nd) { nd = d; near = o; } }
+      if (near) { setBurning(near, FIRE_SPREAD.burn, z.burnDps * FIRE_SPREAD.k, z.burnBy || 'flamer'); run.spread = (run.spread || 0) + 1; }
+    }
+    if (z.damage(z.burnDps * dt, null, false, 1)) { const c = killReward(z, false, z.burnBy || 'flamer'); hud.kill(false, c, !!z.T.boss); }
     else if (Math.random() < dt * 14) fx.burst(z.center(_c), 1, Math.random() < 0.5 ? 0xff8a20 : 0xffc040, { speed: 0.8, up: 2.5, life: 0.45, size: 0.14, grow: 2, grav: -3 });
     if (z.burnT <= 0) z.burnDps = 0;
   }
 }
+// a sleeper killed in its sleep with the knife or the crossbow pays extra; a knife (or bat) in a sleeper hits stab times as hard
+const SILENT = { coins: 15, causes: ['melee', 'crossbow'], stab: 3 };
 function killReward(z, head, cause = '') {
   run.kills++;
   run.streak = time - run.lastKillT < 2.2 ? run.streak + 1 : 1; run.lastKillT = time; run.bestStreak = Math.max(run.bestStreak, run.streak);
   if (cause === 'melee') run.knife++;
   const c = Math.round(killCoins(z.T, head) * stats.coinMul * run.rules.coinMul * (run.W && run.W.night ? 1.5 : 1) * (z.T.boss && run.W ? Math.max(1, run.W.n / 10) : 1));
   missionsDone(trackMission(save, 'kill', { type: z.type, head, cause }));
+  if (z.diedAsleep && SILENT.causes.includes(cause)) { const b = Math.round(SILENT.coins * run.rules.coinMul); save.coins += b; run.coins += b; run.silent = (run.silent || 0) + 1; toast(`Silent kill +${b} coins`, 1.2); } // a sleeper put down without a sound
   if (z.T.boss) { missionsDone(trackMission(save, 'boss')); run.bosses++; }
   if (z.T.leader) { // the Alpha is down: its pack runs (and pays as if killed)
     let n = 0; for (const o of zombies) if (o.leader === z && o.alive && !(o.flee > 0)) { o.flee = z.T.flee; o.rallyT = 0; n++; }
@@ -969,6 +995,7 @@ function takePickup(P) {
   if (state !== 'play') return false;
   if (P.kind === 'med') { if (player.hp >= player.maxHp) return false; const n = classOf(run.cls).med || 35; player.hp = Math.min(player.maxHp, player.hp + n); sfx.heal(); toast(`+${n} health`, 1); return true; }
   if (P.kind === 'ammo') { const w = arsenal.primary; if (!w || !w.addAmmo(Math.ceil(w.G.reserve * 0.4))) return false; sfx.pickup(); toast(`${w.G.name} ammo`, 1); return true; }
+  if (P.kind === 'bolt') { const w = arsenal.primary; if (!w || w.id !== 'crossbow' || !w.addAmmo(1)) return false; sfx.pickup(); toast('+1 bolt', 0.8); return true; }
   if (P.kind === 'grenade') { if (run.grenades >= MAX_NADES) return false; run.grenades++; sfx.pickup(); toast(touch ? '+1 grenade' : `+1 grenade (${K('grenade')} to throw)`, 1.2); return true; }
   if (P.kind === 'crate') {
     const got = arsenal.give(P.gun); player.setGun(arsenal.w.id);
@@ -1029,9 +1056,29 @@ function blast(p, E, src = null) {
     if (d >= E.radius || houses.segBlocked(z.pos, o.pos)) continue;
     const dir = new THREE.Vector3(dx / (d || 1), 0, dz / (d || 1));
     o.knock.addScaledVector(dir, 6 * (1 - d / E.radius) * o.T.knock);
-    if (o.damage(E.zdmg * (1 - 0.5 * d / E.radius), null)) killReward(o, false, src ? 'bloater' : 'grenade');
+    if (o.damage(E.zdmg * (1 - 0.5 * d / E.radius), null)) killReward(o, false, E.cause || (src ? 'bloater' : 'grenade'));
   }
   for (const H of houses.list) { const c = H.doorCenter(); if (!H.open && !H.broken && Math.hypot(c.x - z.pos.x, c.z - z.pos.z) < E.radius) zombieDoor(H, H.hitDoor(E.door), 'hit'); }
+  for (const b of barrels.near(z.pos, Math.min(E.radius, BARREL.chain))) barrels.ignite(b, BARREL.chainFuse); // fuel drums near a blast go up too
+}
+// a fuel drum goes up: a bigger blast than a grenade, the dead near it set burning, a fireball
+function barrelBlast(b) {
+  const E = BARREL.blast, p = new THREE.Vector3(b.x, b.y + 0.5, b.z);
+  blast(p, E);
+  fx.burst(p, 26, 0xff6a10, { speed: 6, up: 5, life: 0.8, size: 0.45, grow: 2.2, grav: -2 }); fx.flashAt(p, 22, 0xff8a30, 0.3);
+  for (const o of zombies) if (o.alive && Math.hypot(o.pos.x - b.x, o.pos.z - b.z) < E.fire && !houses.segBlocked(p, o.pos)) setBurning(o, E.burn, E.burnDps, 'barrel');
+  run.barrels = (run.barrels || 0) + 1;
+}
+// a drum lit by the flamethrower burns on its top until it goes
+function barrelBurn(b, dt) { if (b.flame && Math.random() < dt * 18) fx.burst(_c.set(b.x, b.y + BARREL.h + 0.05, b.z), 1, Math.random() < 0.5 ? 0xff8a20 : 0xffc040, { speed: 0.6, up: 3, life: 0.5, size: 0.2, grow: 2.4, grav: -3 }); }
+// a crossbow bolt lies where it ended (pulled out of a wall toward the shooter), to be taken back; the oldest go first
+const BOLTS = { life: 40, max: 8 };
+function dropBolt(end) {
+  let x = end.x, z = end.z; const dx = player.pos.x - x, dz = player.pos.z - z, d = Math.hypot(dx, dz) || 1;
+  for (let k = 0; k < 6 && ground.solids && ground.solids.blocked(x, z, 0.2); k++) { x += (dx / d) * 0.35; z += (dz / d) * 0.35; }
+  if (!ground.walkable(x, z)) return;
+  const lying = pickups.list.filter((P) => P.kind === 'bolt'); if (lying.length >= BOLTS.max) pickups.remove(pickups.list.indexOf(lying[0]));
+  pickups.spawn('bolt', x, z, ground, { life: BOLTS.life });
 }
 // events from the zombies' AI
 const zev = {
@@ -1247,7 +1294,7 @@ function doMelee() {
   const adr = adrenalineOn() ? 1.35 : 1; let hit = 0;
   for (const { z, dir } of meleeTargets(player.pos, player.yaw, zombies, houses, MW)) {
     hit++;
-    const dmg = MW.dmg * (run.rules.dmgMul || 1) * adr, p = z.center(new THREE.Vector3()), killed = z.damage(dmg, dir);
+    const dmg = MW.dmg * (run.rules.dmgMul || 1) * adr * (z.sleep > 0 && !z.T.boss ? SILENT.stab : 1), p = z.center(new THREE.Vector3()), killed = z.damage(dmg, dir);
     z.knock.addScaledVector(dir, MW.knock * z.T.knock);
     if (!killed && !z.T.boss) { z.stagT = MW.stagger; z.stagS = Math.random() < 0.5 ? -1 : 1; }
     fx.hit(p, dir, { kill: killed, kind: z.type }); damageNumber(p, Math.round(dmg), false, killed);
@@ -1401,7 +1448,7 @@ function loop(now) {
   time += dt;
   adaptRes(Math.min(0.5, raw)); // the real frame time (dt is capped for the game)
   if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive' && state !== 'extract') vm.render(renderer); return; } // debug: hold this moment
-  if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1, ts = state === 'play' && !DEMO ? timeScale(dt) : 1; for (let i = 0; i < n; i++) update(dt * ts); }
+  if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1, ts = state === 'play' && !DEMO ? timeScale(dt) : 1, pts = ts < 1 ? playerScale(ts) : 1; for (let i = 0; i < n; i++) update(dt * ts, dt * pts); }
   else if (state === 'title') titleCam(dt);
   if (zwarm && !zwarm.compiled && (state !== 'play' || (run.phase === 'break' && (loop.wf = (loop.wf || 0) + 1) % 3 === 0))) { if (zwarm.step() === 0) { zwarm.compiled = true; zwarm.compile(renderer, scene, camera); } } // zombie looks built ahead, one per frame (also between waves, every 3rd frame, if Play came first)
   if (DEMO && state === 'cards') pickCard(Math.floor(Math.random() * offer.length));
@@ -1471,7 +1518,8 @@ function touchTap(name, down) {
   else if (name === 'light') toggleTorch();
   else if (name === 'wave') startNextWave();
 }
-const touchLayout = () => ({ size: save.tSize, opacity: save.tOpacity, left: save.tLeft, floating: save.tFloat, pos: save.tPos });
+// size 0.8..1.3 and opacity 0.3..1, the same limits as the Settings sliders and the save clean-up
+const touchLayout = () => ({ size: Math.min(1.3, Math.max(0.8, save.tSize || 1)), opacity: Math.min(1, Math.max(0.3, save.tOpacity || 0.85)), left: save.tLeft, floating: save.tFloat, pos: save.tPos });
 // Settings > Button layout: the phone controls over a dark screen; drag, resize or hide, then Done saves
 function editLayout() {
   if (!touch || touch.editing) return;
@@ -1517,7 +1565,9 @@ function titleCam(dt) {
   const fx = (P.x - cx) / dist, fz = (P.z - cz) / dist, rx = -fz, rz = fx, off = wide ? dist * (edit ? 0.42 : 0.36) : 0;
   camera.lookAt(P.x - rx * off, P.y + (edit ? 1.15 : 1.05), P.z - rz * off);
 }
-function update(dt) {
+// dt: the world's time step (slow motion and hit-stop shrink it); pdt: the player's own (their moves, view and gun)
+function update(dt, pdt = dt) {
+  update.last = [dt, pdt];
   [scene.fog.near, scene.fog.far] = dayNight.fog();
   const inp = { mx: (held('right') ? 1 : 0) - (held('left') ? 1 : 0), mz: (held('up') ? 1 : 0) - (held('down') ? 1 : 0), sprint: held('sprint'), jump: held('jump') };
   if (touch && touch.enabled && state === 'play') touchInput(inp);
@@ -1532,8 +1582,8 @@ function update(dt) {
     player.speedMul = run.speedBase * (adrenalineOn() ? 1.35 : 1);
     if (stats.regen && player.hp > 0) player.hp = Math.min(player.maxHp, player.hp + stats.regen * dt);
     { const C = classOf(run.cls); if (C.regen && player.hp > 0 && time - run.lastHit > C.regenDelay) player.hp = Math.min(player.maxHp, player.hp + C.regen * dt); } // medic
-    player.update(dt, inp);
-    arsenal.w.update(dt);
+    player.update(pdt, inp);
+    arsenal.w.update(pdt);
     foley.update(arsenal.w, (n, v) => sfx.foley(n, v)); // magazine, slide, shells, charging handle, timed to the animation
     playerSteps();
     if (player.inj > 0.6 && player.hp > 0) { update.breathT = (update.breathT || 0) - dt; if (update.breathT <= 0) { update.breathT = 1.5 + Math.random() * 0.3; sfx.noise(0.45, 650, 0.9, 0.05 * player.inj, 'bandpass'); sfx.noise(0.35, 420, 0.8, 0.035 * player.inj, 'bandpass', 0.6); } } // hard breathing
@@ -1541,7 +1591,7 @@ function update(dt) {
     fireQueued = false;
     updateWaves(dt);
     updateDoorPrompt(dt);
-  } else { player.update(dt, { mx: 0, mz: 0 }); $('prompt').classList.remove('show'); }
+  } else { player.update(pdt, { mx: 0, mz: 0 }); $('prompt').classList.remove('show'); }
   // zombies
   nearZ = 0;
   if (ground.nav && zombies.length) { // the flow field heads for the player, or the door of the house the player is in
@@ -1581,6 +1631,7 @@ function update(dt) {
   if (state === 'play' && save.camp.med && player.hp > 0 && player.hp < player.maxHp && houses.houseOf(player.pos.x, player.pos.z) === houses.list[0]) player.hp = Math.min(player.maxHp, player.hp + MED_HPS[save.camp.med] * dt);
   nades.update(dt, ground, houses, (v) => sfx.bounce(v), (p) => blast(p, NADE));
   burnStep(dt);
+  barrels.update(dt, barrelBlast, barrelBurn);
   for (let i = zombies.length - 1; i >= 0; i--) {
     const z = zombies[i];
     if (z.dead) { if (z.vanish) z.dispose(); else corpses.add(z); zombies.splice(i, 1); } // the body finishes falling and sinks away in corpses
@@ -1590,7 +1641,7 @@ function update(dt) {
   dropShip.update(dt);
   // camera
   const fov = aiming ? arsenal.w.G.zoom : BASE_FOV;
-  if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
+  if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * Math.min(1, pdt * 14); camera.updateProjectionMatrix(); }
   player.placeCamera(camera);
   if (fixedCam) { camera.position.copy(fixedCam.pos); camera.lookAt(fixedCam.at); }
   if (shake > 0) { const k = save.shake ? (player.view === 'first' ? 0.08 : 0.25) : 0; camera.position.x += (Math.random() - 0.5) * shake * k; camera.position.y += (Math.random() - 0.5) * shake * k; shake = Math.max(0, shake - dt * 2.5); }
@@ -1598,9 +1649,9 @@ function update(dt) {
   // the gun: first-person hands and gun, or the moving parts of the avatar's gun
   if (player.view === 'first') {
     vm.setGun(arsenal.w.id);
-    vm.update(dt, { w: arsenal.w, aiming: aiming && state === 'play', speed: player.speed, sprint: inp.sprint && inp.mz > 0.2, onGround: player.onGround, landed: player.landed, walkT: player.walkT, look, light: { hemi, sun } });
+    vm.update(pdt, { w: arsenal.w, aiming: aiming && state === 'play', speed: player.speed, sprint: inp.sprint && inp.mz > 0.2, onGround: player.onGround, landed: player.landed, walkT: player.walkT, look, light: { hemi, sun } });
     setScope(vm.scoped, vm.ads > 0.6);
-  } else player.animateGun(dt, arsenal.w);
+  } else player.animateGun(pdt, arsenal.w);
   look.dx = look.dy = 0;
   setGunLight(1 - 0.65 * dayNight.k);
   // the sun and its shadow box follow the player in env.update()

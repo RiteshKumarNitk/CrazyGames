@@ -44,7 +44,7 @@ for CrazyGames, and wrapped with Capacitor 8 for Android and iOS. The git reposi
 npm install
 npm start                  # build, then serve dist/ on http://localhost:8000
 npm run build              # writes dist/index.html and dist/game.js (~1 MB)
-npm test                   # tools/sim-test.mjs: ~290 Node checks of the real game modules; must say "all checks passed"
+npm test                   # tools/sim-test.mjs: ~350 Node checks of the real game modules; must say "all checks passed"
 npm run e2e                # build, then tools/e2e.mjs: headless Chrome scenarios (needs Google Chrome or CHROME_PATH)
 node tools/e2e.mjs controls newFeatures   # run only some scenarios
 npm run crazygames         # build, then check and write release/island-outbreak-crazygames.zip
@@ -73,8 +73,12 @@ on pushes and pull requests that touch `IslandOutbreak/`. It has not been seen r
 ## Debug tools
 
 `?debug` exposes `window.__dbg`: `calm()` (no spawns), `wave(n)`, `step(frames)`, `spawn(kind, dist, side)`,
-`hit(z, dmg, head)`, `melee()`, `kill()`, `retry()`, `save`, `run`, `zombies`, `player`, `arsenal`, `vm`,
-`state`, `revive.*`, `extract.*`, `sfx()`, `tips()`, `frozen`. A save can be seeded before load through
+`hit(z, dmg, head)`, `melee()`, `fire()`, `hold(on)`, `kill()`, `retry()`, `save`, `run`, `zombies`, `player`,
+`arsenal`, `vm`, `camera`, `barrels`, `pickups`, `map`, `state`, `revive.*`, `extract.*`, `sfx()`, `tips()`,
+`frozen`, `slow(k, d)`, `headStop()`, `dts` (the last frame's world and player time) and `stepScaled(n)` (steps
+with slow motion applied, as the real loop does). `touch` is a function: `__dbg.touch()`. Aim in e2e by
+turning `player.yaw` / `player.pitch` toward a point from `camera.position` (see `__aim` in the `fire`
+scenario); positive pitch looks up. A save can be seeded before load through
 localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## Code conventions and traps
@@ -97,6 +101,13 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
   `src/waves.js` and the tests. A body that is not a person's shape brings its own joint layout (`lay`, as the
   hound's `HOUND`) and its own animate and death code (`T.quad`). A part that can be knocked off (the firefighter's helmet) is its own mesh on a bone
   (`rig.helmet`), kept out of the glow slot, and is restored when the rig goes back to the pool.
+- **Two clocks.** `update(dt, pdt)` in main.js: `dt` is world time (slowed by slow motion and the hit-stop),
+  `pdt` is the player's (never below 80%, never stopped). The player, the gun, the first-person view and the
+  camera use `pdt`; everything else uses `dt`.
+- **Settings tabs.** Settings has tabs (`SETTING_TABS` in `src/menu.js`); an e2e check that clicks a setting must
+  click its tab first (`[data-stab="controls"]`). Difficulty and class live in Run setup (`RunPanel`), not Settings.
+- **Fire and drums.** `setBurning(z, t, dps, by)` lights a zombie; `z.burnBy` names the kill's cause. Drums are
+  solid circles tagged `'barrel'` added before `NavField` is built; `Barrels.place` must run before it.
 - **Headless Chrome is slow.** The e2e software renderer runs a few frames a second, so CSS animations and timers
   lag; drive time with `__dbg.step(n)` (each step is 1/30 s) instead of waiting, and give clean-up checks time.
 - **Sound bank budget.** `npm test` keeps all baked sounds under 12 MB; a new recipe may need fewer variations or
@@ -117,14 +128,29 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-Committed up to `df7ad00`: the sites with buildings, the random landing, the player-paced break and Continue
+Committed up to `b603aff` (the Crossbow, the Flamethrower, gun noise, the hit-stop, Settings > Slow motion and the
+furniture-front fix). Before it: the sites with buildings, the random landing, the player-paced break and Continue
 (`5c0fb0c`); sleepers, boarded doorways, search spots on the maps, stragglers, local analytics and Hounds
 (`dd1d5c4`); the Alpha Hound, the Firefighter, sleeping dog packs, fewer sleepers at hard landings (`cdc44a3`); the
 Screamer, the Alpha's warning howl, falling helmets, slow motion, the boss card and flying coins (`df7ad00`).
 Sleepers and stragglers have `z.extra = true`: never counted for a wave's end.
 
-Not committed at handoff (check `git status`; the owner may have committed since). The owner said "implement them
-all" to these ideas:
+Not committed at handoff (check `git status`; the owner may have committed since). The owner asked for a clearer,
+modern main page (which modes there are and when they open; sliders that work), a fix for moving, and "implement
+them all" for these ideas:
+- **Main page**: mode cards with lock text and bars (`modeCards`), Run setup (`RunPanel`), Unlocks (`UnlocksPanel`,
+  `unlockList`, `nextUnlock`), six tiles, round buttons by the profile, Settings tabs, sliders with - and + and the
+  right ranges (button size 80-130, opacity 30-100). CSS in `public/index.html` (`.modes`, `.mCard`, `.setup`,
+  `.nextUp`, `.optGrid`, `.unl`, `.rng`); the short-screen rules are in `@media (max-height:520px)`.
+- **Moving**: the stick recentres and follows (`STICK` in `src/touch.js`); the player keeps speed in slow motion
+  (`PLAYER_SLOW`, `playerScale`); the hit-stop is for non-automatic guns, at most every 0.8 s.
+- **Suppressor** (`p_supp`, `m_supp` in `GUN_MODS`, `noiseMul`), the Armory's **Stealth** bar, the minimap **noise
+  ring** (`MiniMap.noise`), **fuel drums** (`src/barrels.js`, `barrelBlast` and `barrelBurn` in main.js),
+  **fire spread** (`FIRE_SPREAD`), **crossbow bolts** (`dropBolt`, `BOLTS`, pickup kind `bolt`) and **silent kills**
+  (`SILENT`, `z.diedAsleep`, the 3x knife stab on a sleeper).
+- **Checks**: unit checks for all of it; the `menu` and `fire` e2e scenarios.
+
+In the commit before (`b603aff`):
 - **Crossbow and Flamethrower** (`crossbow`, `flamer` in `GUNS` and `PRIMARIES`; `silent`, `flame`, `flameHits` in
   `src/weapons.js`; designs in `src/gunModels.js` with `noEject`; `FEEL` in `src/viewmodel.js`; `fx.flame`;
   `sfx.flame` is live, not baked; `shot_crossbow` recipe; `flameHit` and `burnStep` in main.js; shop, mods, Armory
@@ -144,7 +170,6 @@ Kept for later, from a reference picture the owner sent: a bigger container yard
 - New guns: Assault Rifle, Grenade Launcher, Revolver, a Minigun drop.
 - Mobile controls: layout presets, a grenade aim arc (hold and drag), a first-run hint about the layout editor.
 - Gamepad support on computers.
-- A suppressor mod (less noise) for the pistol and the SMG.
 - Analytics on which buttons players move or hide.
 
 ## Needs the owner, not an agent

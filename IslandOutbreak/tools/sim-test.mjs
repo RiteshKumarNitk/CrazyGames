@@ -43,7 +43,8 @@ import { CONT_V, savedRun } from '../src/modes.js';
 import { buildArena, ARENA_RULES } from '../src/arena.js';
 import { buildVegetation } from '../src/island/world.js';
 import { makeMaterials } from '../src/island/util.js';
-import { stickVector, lookScale, TouchControls, LAYOUT_DEFAULTS, SAFE, SLOP, cleanPos, NO_HIDE } from '../src/touch.js';
+import { stickVector, lookScale, TouchControls, LAYOUT_DEFAULTS, SAFE, SLOP, cleanPos, NO_HIDE, STICK } from '../src/touch.js';
+import { modeCards, unlockList, nextUnlock, SETTING_TABS } from '../src/menu.js';
 import { KEY_ACTIONS, initKeys, bindKey, keyLookup, keyName, defaultKeys } from '../src/controls.js';
 import { takeZombieRig, releaseZombieRig, poolStats, zombieWarmer } from '../src/zombieModel.js';
 import { makePlants } from '../src/island/trees.js';
@@ -57,6 +58,7 @@ import { baseRules } from '../src/modes.js';
 import { ROLL } from '../src/player.js';
 import { sleepersFor, SLEEPERS_AT, REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS, initRecords, recordRun, clock } from '../src/gameplay.js';
 import { Tips, TIPS, initTips, TIP_GAP } from '../src/tips.js';
+import { Barrels, BARREL } from '../src/barrels.js';
 
 let fails = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${msg}`); if (!ok) fails++; };
@@ -439,6 +441,15 @@ check(cb.length === 4 && cb[0].dmg >= 150 && GUNS.crossbow.noise === 0 && GUNS.c
   for (let i = 0; i < 20; i++) { g.update(1 / 60); const r = g.fire({ cam, ground, zombies: L.zs, muzzle: cam.position.clone(), fx, sfx }); if (r) hits = hits.concat(r); }
   const near = hits.filter((h) => h.z === L.zs[0]).length, far = hits.filter((h) => h.z === L.zs[1]).length; L.done();
   check(GUNS.flamer.auto && near >= 5 && far === 0 && hits.every((h) => h.flame && !h.head) && a0 - g.ammo === near, `the flamethrower burns what is within ${GUNS.flamer.range} m and nothing past it (${near} licks, ${a0 - g.ammo} fuel)`); }
+// a fuel drum in the way stops the shot (the game sets it off); a single round remembers where it ended (a bolt lies there)
+{ const L = lineUp([20]), g = new Weapon('rifle'), X = { id: 'drum' };
+  const r = g.fire({ cam, ground, zombies: L.zs, muzzle: new THREE.Vector3(), fx, sfx, barrels: { rayHit: () => ({ b: X, t: 6 }) } }) || []; L.done();
+  check(!r.length && g.barrelsHit.length === 1 && g.barrelsHit[0] === X && g.lastEnd && Math.abs(g.lastEnd.distanceTo(cam.position) - 6) < 0.05, `a drum between the gun and a zombie takes the shot (${r.length} zombie hits, ended ${g.lastEnd ? g.lastEnd.distanceTo(cam.position).toFixed(1) : '-'} m out)`); }
+{ const L = lineUp([10]), g = new Weapon('crossbow'); g.fire({ cam, ground, zombies: L.zs, muzzle: new THREE.Vector3(), fx, sfx }); const e = g.lastEnd; L.done();
+  const sg = new Weapon('shotgun'), L2 = lineUp([8]); sg.fire({ cam, ground, zombies: L2.zs, muzzle: new THREE.Vector3(), fx, sfx }); L2.done();
+  const pk = new Pickups(scene), P = pk.spawn('bolt', CAMP.x, CAMP.z, ground, { life: 40 });
+  check(e && e.distanceTo(cam.position) >= 9 && sg.lastEnd === null && P.life === 40 && P.m.children.length >= 3, `a crossbow bolt ends past the zombie it went through (${e ? e.distanceTo(cam.position).toFixed(1) : '-'} m), a shotgun's pellets leave no spot, and a bolt can lie on the ground for 40 s`);
+  pk.remove(0); }
 const loud = ['rifle', 'shotgun', 'smg', 'pistol', 'flamer', 'crossbow'].map((id) => GUNS[id].noise);
 check(loud.every((v, i) => i === 0 || v <= loud[i - 1]) && loud[5] === 0, `a rifle shot carries furthest, a crossbow makes no noise (${loud.join(', ')} m)`);
 check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDER.includes(id) && GUN_UNLOCKS.some((g) => g.id === id) && GUN_MODS.filter((m) => m.gun === id).length === 3 && MISSIONS.some((m) => m.id === id) && GUN_IDS.includes(id)) && /\/s/.test(gunStats('flamer')[0].text), 'the Crossbow and the Flamethrower are in the shop, the Armory (with 3 mods each), the supply drops and the missions');
@@ -547,7 +558,9 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
 // armory stats and the player's level (main page only; nothing new is saved)
 { check(WEAPON_ORDER.every((id) => GUNS[id] && WEAPON_INFO[id]) && WEAPON_ORDER.length === Object.keys(GUNS).length, 'every gun has armory info');
   const all = WEAPON_ORDER.map((id) => gunStats(id));
-  check(all.every((st) => st.length === 5 && st.every((x) => x.k > 0 && x.k <= 1)), 'armory stat bars stay between 0 and 1');
+  check(all.every((st) => st.length === 6 && st.every((x) => x.k > 0 && x.k <= 1)), 'armory stat bars stay between 0 and 1');
+  const stl = (id) => gunStats(id).find((x) => x.id === 'stealth');
+  check(stl('crossbow').k === 1 && stl('crossbow').text === 'Silent' && stl('rifle').k < stl('pistol').k && /heard \d+ m/.test(stl('rifle').text), `the Armory shows how far each gun is heard (rifle: ${stl('rifle').text}, crossbow: ${stl('crossbow').text})`);
   const k = (id, stat) => gunStats(id).find((x) => x.id === stat).k;
   check(k('smg', 'rate') > k('pistol', 'rate') && k('rifle', 'acc') > k('shotgun', 'acc') && k('shotgun', 'dmg') > k('smg', 'dmg'), 'armory bars rank the guns sensibly');
   const up = gunStats('pistol', mods({ upg: { dmg: 2, mag: 1, reload: 1 } })), base = gunStats('pistol');
@@ -841,6 +854,13 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   L.touchstart(ev([[4, 750, 30]])); L.touchmove(ev([[4, 700, 60]]));
   check(T.takeLook()[0] === 0 && taps.includes('pause+'), 'pressing a button never turns the camera');
   T.setEnabled(false); check(T.fingers.size === 0 && T.move.mag === 0 && !T.held.fire, 'stopping the run lets go of every finger');
+  // a thumb that lands away from the fixed stick (centre 94, 314, radius 64) gets the stick under it: no lurch
+  T.setEnabled(true); T.setLayout({}); L.touchstart(ev([[6, 200, 200]])); const lurch = T.move.mag, moved = base.style.transform;
+  L.touchmove(ev([[6, 200 + 64 * 2, 200]])); const pulled = T.move.x, follow = T.stick && T.stick.cx > 200;
+  L.touchend(ev([[6, 328, 200]]));
+  check(STICK.recenter > 1 && lurch === 0 && /translate/.test(moved) && pulled > 0.99 && follow && base.style.transform === '' && T.move.mag === 0, `stick: a thumb away from it brings the stick along instead of lurching, and a long slide pulls it (${pulled.toFixed(2)})`);
+  L.touchstart(ev([[7, 100, 320]])); const near = T.stick && T.stick.cx === 94 && T.stick.cy === 314; L.touchend(ev([[7, 100, 320]]));
+  check(near, 'stick: a thumb on the stick uses it where it is');
   T.setLayout({ left: true }); T.setEnabled(true); L.touchstart(ev([[5, 94, 314]])); check(!T.stick && T.looks.has(5), 'left-handed layout moves the stick to the right side');
   check(LAYOUT_DEFAULTS.size === 1 && LAYOUT_DEFAULTS.left === false && LAYOUT_DEFAULTS.floating === false, 'phone layout defaults: normal size, stick on the left, fixed in place');
   delete globalThis.window; delete globalThis.document;
@@ -1118,7 +1138,13 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
 
 // ---------------------------------------------------------------- gun mods and melee weapons
 {
-  check(['pistol', 'shotgun', 'smg', 'rifle'].every((g) => GUN_MODS.filter((m) => m.gun === g).length === 3) && new Set(GUN_MODS.map((m) => m.id)).size === GUN_MODS.length, 'three mods for each gun, every id different');
+  const nMods = (g) => GUN_MODS.filter((m) => m.gun === g).length;
+  check(nMods('pistol') === 4 && nMods('smg') === 4 && nMods('shotgun') === 3 && nMods('rifle') === 3 && new Set(GUN_MODS.map((m) => m.id)).size === GUN_MODS.length, 'three mods for each gun (four with the suppressor for the pistol and the SMG), every id different');
+  { const sq = initShop({ coins: 5000, guns: ['smg'], gunMods: ['p_supp', 'm_supp'] }), per = gunMods(sq);
+    const P = new Weapon('pistol', { per }), M = new Weapon('smg', { per }), R = new Weapon('rifle', { per }), P0 = new Weapon('pistol');
+    check(P.G.noise === GUNS.pistol.noise * 0.5 && M.G.noise === GUNS.smg.noise * 0.5 && R.G.noise === GUNS.rifle.noise && P0.G.noise === GUNS.pistol.noise && P.G.dmg === P0.G.dmg,
+      `a suppressor halves how far a shot is heard (pistol ${GUNS.pistol.noise} -> ${P.G.noise} m, SMG ${GUNS.smg.noise} -> ${M.G.noise} m), and changes nothing else`);
+    const sv0 = initShop({ coins: 5000, guns: [] }); check(buyGunMod(sv0, 'm_supp').reason === 'locked' && buyGunMod(sv0, 'p_supp').ok, 'the SMG suppressor needs the SMG; the pistol one is for sale from the start'); }
   const sv = initShop({ coins: 5000, guns: [], gunMods: ['p_mag', 'p_mag', 'junk'], melees: ['bat', 'knife', 'x'], melee: 'machete' });
   check(sv.gunMods.join() === 'p_mag' && sv.melees.join() === 'bat' && sv.melee === 'knife', 'old or broken saves are cleaned (no doubles, unknown ids, or a melee weapon not owned)');
   check(buyGunMod(sv, 'r_barrel').reason === 'locked' && buyGunMod(sv, 'p_comp').ok && buyGunMod(sv, 'p_comp').reason === 'owned', 'a mod needs its gun; each is bought once');
@@ -1191,8 +1217,29 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   makeMaterials();
   const gB = new Ground(track); gB.solids = new Colliders(gB.B); gB.setHouses(houses); houses.addSolids(gB.solids);
   buildVegetation(track, new THREE.Scene(), { block: (x, z) => houses.blocks(x, z) || !!houses.siteAt(x, z), onTree: (x, z, n, s) => gB.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
+  const BR = new Barrels(new THREE.Scene()), nBR = BR.place(houses, gB); // before the paths, as in the game
   gB.nav = new NavField(gB, houses);
   const S = houses.sites, ids = S.map((s) => s.id).join(',');
+  // ---- fuel drums: by the outside walls, clear of doorways and the landing, solid; a shot finds them, a fuse sets them off
+  { const site = (b) => S.reduce((a, s) => (Math.hypot(s.x - b.x, s.z - b.z) < Math.hypot(a.x - b.x, a.z - b.z) ? s : a), S[0]);
+    const per = {}; for (const b of BR.list) { const id = site(b).id; per[id] = (per[id] || 0) + 1; }
+    const doors = []; for (const B of houses.blds) for (const o of B.ops) if (o.k === 'd') doors.push(o.horiz ? B.toWorld(o.c, o.fixed) : B.toWorld(o.fixed, o.c));
+    const bad = BR.list.filter((b) => houses.buildingAt(b.x, b.z) || !gB.walkable(b.x, b.z) || doors.some(([x, z]) => Math.hypot(x - b.x, z - b.z) < 2.4)
+      || BR.list.some((o) => o !== b && Math.hypot(o.x - b.x, o.z - b.z) < 0.8) || S.some((s) => s.land && Math.hypot(s.land.x - b.x, s.land.z - b.z) < 7));
+    check(nBR >= 10 && (per.fuel || 0) >= Math.max(...Object.values(per)) && !bad.length, `fuel drums stand by the site buildings, most at the Fuel Stop, none in a doorway or on the landing (${JSON.stringify(per)}${bad.length ? `, ${bad.length} badly placed` : ''})`);
+    check(BR.list.every((b) => gB.solids.blocked(b.x, b.z, 0.05)), 'every fuel drum is solid (people and zombies walk round it)');
+    const b = BR.list[0], o = new THREE.Vector3(b.x + 5, b.y + 0.5, b.z), d = new THREE.Vector3(-1, 0, 0);
+    const hit = BR.rayHit(o, d, 0, 50), over = BR.rayHit(new THREE.Vector3(b.x + 5, b.y + BARREL.h + 0.3, b.z), d, 0, 50), short = BR.rayHit(o, d, 0, 3);
+    check(hit && hit.b === b && Math.abs(hit.t - (5 - BARREL.r)) < 0.02 && !(over && over.b === b) && !(short && short.b === b), `a shot hits a drum at its side and not over its top or short of it (t ${hit ? hit.t.toFixed(2) : '-'})`);
+    check(BR.near(b, 0.5).includes(b) && BR.inCone(o, d, Math.cos(0.2), 6).includes(b) && !BR.inCone(o, d.clone().negate(), Math.cos(0.2), 6).includes(b) && !BR.inCone(o, d, Math.cos(0.2), 3).includes(b), 'a drum in front, inside reach, is in the flame cone; behind or too far it is not');
+    let blasts = 0, burns = 0; const onB = () => blasts++, onBurn = () => burns++;
+    BR.ignite(b, BARREL.fuse); BR.ignite(b, 5); // a later, longer fuse does not delay it
+    BR.update(0.05, onB, onBurn); const early = blasts; BR.update(0.1, onB, onBurn); BR.update(0.1, onB, onBurn);
+    const after = BR.rayHit(o, d, 0, 50);
+    check(early === 0 && burns === 1 && blasts === 1 && b.gone && !BR.ignite(b, 0.1) && !BR.near(b, 0.5).includes(b) && !(after && after.b === b) && gB.solids.blocked(b.x, b.z, 0.05),
+      `a shot drum waits its fuse, goes once, and is a solid wreck after that no shot or fire finds (${blasts} blast, ${burns} fuse steps)`);
+    BR.ignite(BR.list[1], BARREL.flameFuse, true); check(BR.burning.length === 1 && BR.list[1].flame, 'a drum lit by the flamethrower burns until it goes');
+    BR.reset(); check(BR.list.every((x) => !x.gone && x.fuse < 0 && !x.flame) && BR.burning.length === 0, 'a new run puts every drum back whole'); }
   check(S.length === SITES.length, `every site found a place on the island (${ids})`);
   let apart = true; for (const a of S) for (const b of S) if (a !== b && Math.hypot(a.x - b.x, a.z - b.z) < 80) apart = false;
   check(apart && S.every((s) => houses.list.every((h) => Math.hypot(h.cx - s.x, h.cz - s.z) > s.r)), 'the sites are far apart and clear of the safehouse cabins');
@@ -1366,6 +1413,20 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   const SM = { metrics: { searched: 4, boarded: 2, breaks: 3, breakS: 90, straggle: 1, bogus: 5 }, landings: { hollow: { name: 'Pine Hollow', runs: 2, deaths: 1, best: 6 }, bad: 'x', neg: { runs: -3 } } };
   initMetrics(SM);
   check(SM.metrics.searched === 4 && SM.metrics.breakS === 90 && SM.metrics.boarded === 2 && !('bogus' in SM.metrics) && SM.landings.hollow.best === 6 && !SM.landings.bad && SM.landings.neg.runs === 0, 'the new counters (searches, boarded doorways, breaks, landings) survive a reload and bad values are cleaned');
+}
+
+// ---------------------------------------------------------------- the main page: modes and unlocks (src/menu.js)
+{
+  const D0 = { claimed: false, streak: 0 }, today = [{ name: 'Fog' }, { name: 'Fast dead' }], night = (c) => c.find((m) => m.id === 'nights');
+  const fresh = modeCards({ best: 0 }, D0, today), mid = modeCards({ best: 4 }, D0, today), open = modeCards({ best: 6, bestNights: 3 }, D0, today);
+  check(fresh.length === 3 && !night(fresh).open && night(fresh).progress === 0 && /wave 6 in Classic/i.test(night(fresh).status) && Math.abs(night(mid).progress - 4 / 6) < 1e-9 && /Your best is 4/.test(night(mid).lock) && night(open).open && night(open).progress == null && /Best wave 3/.test(night(open).status), 'mode cards: Endless Nights says it opens at wave 6 in Classic and how close you are, then opens');
+  const daily = fresh.find((m) => m.id === 'daily');
+  check(daily.open && daily.status === '200 coins today' && /Fog \+ Fast dead/.test(daily.desc) && modeCards({ best: 0 }, { claimed: true, streak: 3 }, today).find((m) => m.id === 'daily').status === 'Done today', 'mode cards: the daily card shows today\'s reward and its twists, then that it is done');
+  const S = { best: 4, coins: 640, guns: ['shotgun'], mLevel: { kills: 2 } }, L = unlockList(S), g = (n) => L.find((u) => u.name === n);
+  check(g('Endless Nights').have === 4 && g('Endless Nights').need === 6 && !g('Endless Nights').done && g('Shotgun').done && !g('SMG').done && g('SMG').have === 600 && !g('Rifle').done && g('Rifle').have === 640 && g('Mohawk') && g('Mohawk').have === 2, `unlocks: each with what it takes and how far along (${L.length} things to earn)`);
+  const n4 = nextUnlock(S), n12 = nextUnlock({ best: 12, coins: 0, guns: [], mLevel: {} }), all = nextUnlock({ best: 99, coins: 0, guns: [], mLevel: { a: 99 } });
+  check(n4.name === 'Weekly challenge' && n12.name === 'Gold' && all && all.group === 'Guns' && all.name === 'Shotgun', `the next unlock is the nearest wave first, then missions, then the cheapest gun (${n4.name}, ${n12.name}, ${all.name})`);
+  check(SETTING_TABS.map((t) => t[0]).join() === 'game,controls,sound,display', 'Settings is split into Game, Controls, Sound and Display');
 }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

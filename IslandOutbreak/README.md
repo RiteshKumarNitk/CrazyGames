@@ -48,7 +48,7 @@ Done:
 - Shop: 6 permanent upgrades (damage, magazine, reload, health, speed, door strength) and 23 outfit pieces.
   Outfits can be tried on in the avatar editor before buying.
 - Main page: the menu on the left, your avatar standing at the first safehouse on the right
-  (drag to turn the camera). Play, My Avatar, Shop, How to play. Pause (Esc or P), game-over
+  (drag to turn the camera); mode cards, Run setup, Unlocks and tiles (see "The main page" below). Pause (Esc or P), game-over
   (coins earned, Shop shortcut) and retry screens. Best wave and total kills are saved.
 - CrazyGames SDK: loading events, gameplay start/stop, mute setting, Data module save.
 
@@ -130,8 +130,12 @@ at wave 20, a danger arrow and a subtitle for a zombie behind you), and the play
 resizing a phone button, a swipe from Grenade that throws nothing, Grenade moved to T on a computer), the dangers (sleepers, a doorway
 boarded up, stragglers, a hound pack) and the packs (a sleeping dog pack waking together, the Firefighter's helmet,
 the Alpha's pack running when it dies) the arms (the Crossbow and the Flamethrower in the Armory, a crossbow shot that lets a sleeper sleep, a zombie that
-burns to death, a rifle shot that brings stragglers sooner, Slow motion off) and the feel (the Alpha's warning howl, the Screamer waking a sleeper, slow
-motion and flying coins on the last kill of a wave, the boss name card), each in a
+burns to death, a rifle shot that brings stragglers sooner, Slow motion off), the feel (the Alpha's warning howl, the Screamer waking a sleeper, slow
+motion and flying coins on the last kill of a wave, the boss name card), fire (a suppressed shot's ring on the map, a shot
+fuel drum going up with its neighbour and setting zombies burning, fire walking from one zombie to the next, a crossbow
+bolt picked up again, a knife killing a sleeper outright with the silent-kill bonus) and the menu on a phone (one screen,
+a locked mode that says what opens it, Run setup, Unlocks that scroll by finger, Settings tabs and a slider dragged by
+finger, the stick coming to a thumb, the player keeping speed in slow motion), each in a
 fresh browser profile.
 `node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
 not frame rates.
@@ -317,7 +321,8 @@ waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in 
   a roar and the world at half speed for a beat; the wave's banner gives way to it. Coins from a kill fly from the
   zombie to the coin counter (1 to 3 coins, at most 9 in the air), which pops as they land. With reduced motion the
   coins do not fly and slow motion goes no lower than half speed. Nothing waits on these: the game never stops.
-  A headshot kill with a gun stops the world for 45 ms (at most once every 0.3 s), so the shot lands hard.
+  A headshot kill with a gun that is not automatic stops the world for 45 ms (at most once every 0.8 s), so the
+  shot lands hard; the player is never stopped or slowed below 80%.
   Settings > Slow motion: Off turns off the slow motion and the stop (the boss card still shows).
 
 ## Phones, collision, zombie paths, arena and performance
@@ -376,9 +381,26 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
 ## Gameplay and character extras (`src/gameplay.js`, `src/haptics.js`)
 Everything that changes the balance is a setting, and the defaults keep the game as it was: Difficulty
 Normal, Class None, Cover off, Flashlight battery off. Old saves load with these defaults.
-- **Class and difficulty on the main page**: two rows under the modes (Class: None, Medic, Engineer, Scout;
-  Difficulty: Easy, Normal, Hard) set the next run without an extra screen; Play and Enter work as before. They
-  are the same saved choices as in Settings. In Daily, Difficulty is locked to Normal.
+- **The main page** (`src/menu.js`): three mode cards (Classic, Endless Nights, Daily) show the best wave or
+  today's progress; a locked card shows what opens it ("Reach wave 6 in Classic") with a bar, and a tap on it
+  says so instead of doing nothing. Under them a Run setup row shows the difficulty, class and weekly twist
+  chosen for the next run and opens the Run setup sheet (difficulty cards with health, damage and coins; class
+  cards; the weekly challenge On or Off, or what opens it). A "Next unlock" line names the nearest thing still
+  to open, with its bar, and opens the Unlocks sheet: every mode, gun, gun skin and outfit with what opens it
+  and how far along you are ("Buy now" when a gun is affordable). Six tiles (Loadout, Armory, Upgrades,
+  Survivor, Camp, Missions; the Armory shows Buy when a gun is affordable) and three round buttons by the
+  profile (Daily rewards with a dot when one is waiting, Settings, How to play). Arrow keys move between the
+  mode cards. On a short phone screen everything fits on one screen; the menu column scrolls by finger when a
+  screen is shorter still. In Daily, Difficulty is locked to Normal.
+- **Settings** has four tabs: Game, Controls, Sound and Display. Every slider has - and + buttons beside it and
+  a filled track that a finger can drag. Button size goes from 80% to 130% and opacity from 30% to 100% (the
+  old sliders ran 0 to 100 against those values, so a drag could make the buttons tiny or invisible; old
+  saves are clamped back into range).
+- **Moving** (phones): a thumb that lands more than 1.5 stick widths from the stick moves the stick under it, and
+  a thumb that slides past 1.25 widths drags the stick along, so the stick never "loses" a thumb that drifted.
+  In slow motion the world slows but the player keeps 80% of full speed or more, and a hit-stop never stops the
+  player: moving and aiming never feel stuck. The hit-stop is for guns that are not automatic only, at most
+  once every 0.8 s.
 - **Tips** (`src/tips.js`): short hints during play, each shown once per save and never two within 12 s or over
   another message: shooting (first run), the knife (a zombie at arm's length), the roll (below 60% health) and
   grenades (5 zombies within 10 m). After a run without a class, the results suggest one (once).
@@ -489,7 +511,27 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   before the stragglers drift in (a rifle shot: 5.4 s), so a noisy break brings them sooner ("Your gunfire carries:
   the dead heard it").
 - **Gun mods** (Armory): three for each gun (e.g. Long Mag, Choke, Drum Mag, Match Barrel), bought once and always
-  fitted to that gun only; the stat bars show them.
+  fitted to that gun only; the stat bars show them. The pistol (260) and the SMG (360) also have a **Suppressor**:
+  the shot is heard half as far (pistol 9 m, SMG 11 m), so fewer sleepers wake and a break stays quiet longer.
+  The Armory's sixth bar, Stealth, shows how far each gun is heard ("heard 36 m", or "Silent").
+- **Noise ring**: every shot that makes a noise draws a ring on the minimap that grows to how far it was heard and
+  fades in 0.7 s, so the player sees what a shot wakes.
+- **Fuel drums** (`src/barrels.js`): 17 red drums against the outside walls of the site buildings (6 at the Fuel
+  Stop, 4 at the harbour, 3 at the farm, 2 at the flats and 2 in the hollow), never in a doorway or within 7 m of a
+  landing. They are solid. A bullet sets one off after 0.12 s; a flame lights it and it burns on its top for
+  1.4 s first; a blast within 3.6 m sets it off after 0.28 s, so drums go up one after another. The blast is
+  bigger than a grenade (5.5 m, 300 damage to zombies, 35 to you if you stand in it, doors and barricades hit),
+  and every zombie within 7 m with no wall in between burns for 3.5 s (14 a second). What is left is a black,
+  squat wreck, still solid; every run starts with them whole. All the drums are two instanced meshes (two draw
+  calls).
+- **Fire spreads**: a burning zombie lights the nearest zombie touching it (1.4 m) every 0.83 s while it still has
+  0.8 s to burn; each step burns 80% as hot, and the fire dies out below 3 a second. A death by fire counts for
+  whatever lit it (the flamethrower or a drum).
+- **Crossbow bolts** lie where they ended (pulled out of a wall toward you) for 40 s, at most 8 at a time, and
+  walking over one with the crossbow gives the bolt back.
+- **Silent kills**: a sleeper killed in its sleep with the knife (or another melee weapon) or the crossbow pays 15
+  coins more (x the run's coin rate) with "Silent kill". A knife in a sleeper hits 3 times as hard (not a boss), so
+  a knife can put a walker down without waking it.
 - **Melee weapons** (Armory): Knife (free), Machete (500: 50% more damage, a wider sweep) and Spiked Bat (700:
   30% more, longer reach, bigger knock-back and stagger). One is carried; each has its own first-person model.
 - **Records** (Missions > Records): best waves per mode, highest extraction, kills, headshots, bosses beaten,
@@ -554,7 +596,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/main.js` game flow, waves, HUD, input. `src/player.js` movement, the avatar's animation layers and IK, and the cameras.
 - `src/zombies.js` zombie types, AI, spawning, spitter acid; per-type gaits, hit flinch and stagger, attack
   wind-up, death falls, and the corpses that sink away after (looks only, the AI is untouched). `src/waves.js` wave table. `src/cards.js` upgrade cards.
-- `src/pickups.js` pickups, supply crates, grenades. `src/characters.js` the old box rig and hand gun (tests only).
+- `src/pickups.js` pickups, supply crates, grenades, crossbow bolts. `src/barrels.js` the fuel drums. `src/characters.js` the old box rig and hand gun (tests only).
 - `src/gunModels.js` the detailed gun models (cached, merged geometry; slide, pump, magazine and charging
   handle as moving parts) and their shared metal and polymer materials.
 - `src/viewmodel.js` the first-person hands and gun (poses, sway, recoil, reload, switching, scope) and the

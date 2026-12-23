@@ -49,6 +49,8 @@ export class MiniMap {
     this.open = false;
   }
   toPx(x, z) { return [(x - this.B.x0) / PX, (z - this.B.z0) / PX]; }
+  // a shot's noise: a ring as far as it carries, spreading out and fading (a gun firing on and on pulses it)
+  noise(x, z, r) { const now = performance.now(), N = this.noiseRing; if (r > 0 && (!N || now - N.t0 > 350 || r > N.r)) this.noiseRing = { x, z, r, t0: now }; }
   // marks: [{ x, z, color }] such as supply crates, always shown (pinned to the rim when far)
   drawMini(player, zombies, night = false, marks = []) {
     const cv = this.mini, c = cv.getContext('2d'), S = cv.width, R = S / 2;
@@ -73,6 +75,12 @@ export class MiniMap {
         c.fillRect((dx / PX) * k - 1.8, (dz / PX) * k - 1.8, 3.6, 3.6);
       }
       c.globalAlpha = 1;
+    }
+    const N = this.noiseRing;
+    if (N) {
+      const age = (performance.now() - N.t0) / 700;
+      if (age >= 1) this.noiseRing = null;
+      else { const mx = ((N.x - player.pos.x) / PX) * k, mz = ((N.z - player.pos.z) / PX) * k; c.strokeStyle = '#ffe9a8'; c.lineWidth = 2; c.globalAlpha = 0.85 * (1 - age); c.beginPath(); c.arc(mx, mz, N.r * (R / range) * Math.min(1, age * 3), 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1; }
     }
     // zombies
     const seen = night ? (night === true ? 40 : night) : range * 1.5; // night: true or a range in metres (the watchtower)
