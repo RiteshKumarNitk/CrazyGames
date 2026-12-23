@@ -57,7 +57,8 @@ import { EMOTES } from '../src/player.js';
 import { baseRules } from '../src/modes.js';
 import { ROLL } from '../src/player.js';
 import { sleepersFor, SLEEPERS_AT, REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS, initRecords, recordRun, clock } from '../src/gameplay.js';
-import { Tips, TIPS, initTips, TIP_GAP } from '../src/tips.js';
+import { Tips, TIPS, initTips, TIP_GAP, Tutorial, TUTORIAL, TUT_DONE } from '../src/tips.js';
+import { FIRE_FX, emberRate } from '../src/gameplay.js';
 import { Barrels, BARREL } from '../src/barrels.js';
 
 let fails = 0;
@@ -538,6 +539,10 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   check(done.length === 1 && done[0].id === 'head' && sv.coins === 120 && sv.missions.length === 3 && sv.missions[2].n === 0 && sv.missions[2] !== done[0] && sv.mLevel.head === 1, 'a finished mission pays, levels up and is replaced (by a fresh one, which may be the same kind one level up)');
   trackMission(sv, 'wave', { value: 3 }); trackMission(sv, 'wave', { value: 2 });
   check(sv.missions.find((m) => m.id === 'wave').n === 3, 'the wave mission keeps the best wave, not a sum');
+  { const q = { coins: 0, missions: [{ id: 'silent', goal: 5, n: 0, reward: 120 }, { id: 'quiet', goal: 2, n: 0, reward: 120 }, { id: 'drum', goal: 8, n: 0, reward: 120 }] }; initCamp(q); initMissions(q);
+    trackMission(q, 'silent'); trackMission(q, 'quiet'); trackMission(q, 'kill', { type: 'walker', cause: 'barrel' }); trackMission(q, 'kill', { type: 'walker', cause: 'grenade' });
+    const n = (id) => q.missions.find((m) => m.id === id).n;
+    check(n('silent') === 1 && n('quiet') === 1 && n('drum') === 1 && MISSIONS.find((m) => m.id === 'boom').test({ cause: 'barrel' }), 'quiet-play missions: a silent kill, a quiet break and a drum kill each count (and a drum kill is an explosion)'); }
   const again = { coins: 0, mLevel: { kill: 1 }, missions: [] }; initCamp(again); initMissions(again);
   let k = 0; while (!again.missions.some((m) => m.id === 'kill') && k++ < 200) { again.missions = []; initMissions(again); }
   check(again.missions.find((m) => m.id === 'kill').goal === MISSIONS[0].goals[1], 'a mission comes back harder'); }
@@ -1042,6 +1047,20 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   sv.tipsOn = false; T.update(99); check(!T.show('grenade', false, say), 'Settings > Tips off: no tips');
   check(Object.keys(TIPS).every((k) => TIPS[k](true) && TIPS[k](false)), 'every tip has words for phones and computers');
 }
+// ---- the first-run tutorial: a new save starts it, a played one is past it; each step is done by doing it
+{ const fresh = {}; initTips(fresh); const vet = { best: 4 }; initTips(vet); const runOnly = { metrics: { runs: 1 } }; initTips(runOnly); const odd = { tut: 99 }; initTips(odd);
+  check(fresh.tut === 0 && vet.tut === TUTORIAL.length && runOnly.tut === TUTORIAL.length && odd.tut === TUTORIAL.length, 'the tutorial starts on a new save only (an old save with a best wave or a run is past it)');
+  const T = new Tutorial(fresh); T.begin({ moved: 0, shots: 0, searched: 2 });
+  const seq = [T.update({ moved: 3, shots: 0, searched: 2 }), T.update({ moved: 6, shots: 0, searched: 2 }), T.update({ moved: 9, shots: 0, searched: 2 }), T.update({ moved: 9, shots: 1, searched: 2 }), T.update({ moved: 9, shots: 1, searched: 2 }), T.update({ moved: 9, shots: 1, searched: 3 })];
+  check(seq.map((s) => (s ? s.id : '-')).join() === '-,move,-,shoot,-,search' && !T.active && fresh.tut === 3, `walking 5 m, a shot and a search finish the three steps in order (${seq.map((s) => (s ? s.id : '-')).join()})`);
+  const s2 = {}; initTips(s2); s2.tipsOn = false; check(!new Tutorial(s2).active, 'Settings > Tips off: no tutorial');
+  const s3 = {}; initTips(s3); const T3 = new Tutorial(s3); T3.skip(); check(!T3.active && s3.tut === TUTORIAL.length, 'Skip ends the tutorial for good');
+  const k = (a) => ({ up: 'Z', left: 'Q', down: 'S', right: 'D', use: 'F', wave: 'Enter' })[a];
+  check(TUTORIAL[0].text(false, k).startsWith('Z Q S D') && TUTORIAL[2].text(false, k).includes('Hold F') && TUTORIAL[0].text(true).includes('stick') && TUTORIAL.every((s) => s.text(true) && s.text(false)) && /tap Start wave/.test(TUT_DONE(true)) && /press N/.test(TUT_DONE(false)),
+    'the tutorial names the player\'s own keys on a computer and the buttons on a phone'); }
+// ---- the fire's spark budget: a few fires spark fully, a crowd shares the budget (half on Low)
+{ const r1 = emberRate(1), r20 = emberRate(20), low = emberRate(20, true);
+  check(r1 === FIRE_FX.each && r20 * 20 <= FIRE_FX.budget + 1e-9 && Math.abs(low - r20 * FIRE_FX.lowK) < 1e-9 && emberRate(0) === FIRE_FX.each, `fire sparks stay within budget (1 fire: ${r1}/s, 20 fires: ${r20.toFixed(1)}/s each, Low: ${low.toFixed(2)})`); }
 
 // ---------------------------------------------------------------- extraction, midgame ads, local counters
 {
@@ -1239,7 +1258,10 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
     check(early === 0 && burns === 1 && blasts === 1 && b.gone && !BR.ignite(b, 0.1) && !BR.near(b, 0.5).includes(b) && !(after && after.b === b) && gB.solids.blocked(b.x, b.z, 0.05),
       `a shot drum waits its fuse, goes once, and is a solid wreck after that no shot or fire finds (${blasts} blast, ${burns} fuse steps)`);
     BR.ignite(BR.list[1], BARREL.flameFuse, true); check(BR.burning.length === 1 && BR.list[1].flame, 'a drum lit by the flamethrower burns until it goes');
-    BR.reset(); check(BR.list.every((x) => !x.gone && x.fuse < 0 && !x.flame) && BR.burning.length === 0, 'a new run puts every drum back whole'); }
+    BR.reset(); check(BR.list.every((x) => !x.gone && x.fuse < 0 && !x.flame) && BR.burning.length === 0, 'a new run puts every drum back whole');
+    const d0 = BR.list[2]; BR.aim(d0, 1); const on = BR.mark.visible && BR.aimed === d0 && BR.mark.position.distanceTo(new THREE.Vector3(d0.x, d0.y, d0.z)) < 0.1;
+    d0.gone = true; BR.aim(d0, 1); const wreck = BR.mark.visible; d0.gone = false; BR.aim(null); BR.aim(d0); BR.reset();
+    check(on && !wreck && !BR.mark.visible && BR.aimed === null, 'the drum under the crosshair gets a red rim (not a wreck; gone with no drum aimed at or a new run)'); }
   check(S.length === SITES.length, `every site found a place on the island (${ids})`);
   let apart = true; for (const a of S) for (const b of S) if (a !== b && Math.hypot(a.x - b.x, a.z - b.z) < 80) apart = false;
   check(apart && S.every((s) => houses.list.every((h) => Math.hypot(h.cx - s.x, h.cz - s.z) > s.r)), 'the sites are far apart and clear of the safehouse cabins');

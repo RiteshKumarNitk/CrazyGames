@@ -61,6 +61,14 @@ export function assistStep(t, dt, cone, strength = 1) {
 
 // ---------------------------------------------------------------- melee: a knife slash in front of you
 export const MELEE = { range: 2.1, cone: 1.05, dmg: 55, knock: 8, cool: 0.7, stagger: 0.55 };
+// fire's sparks share a budget: each burning zombie (or lit drum) throws off `each` sparks a second, until together
+// they would pass `budget` a second (on Low graphics, lowK of it); then each throws off its share. The particle
+// pool is small, and a crowd on fire would otherwise cut short every other effect (a blast, blood, smoke).
+export const FIRE_FX = { each: 14, budget: 70, lowK: 0.5 };
+export function emberRate(burning, low = false) {
+  const all = FIRE_FX.budget * (low ? FIRE_FX.lowK : 1);
+  return burning > 0 ? Math.min(FIRE_FX.each, all / burning) : FIRE_FX.each;
+}
 // the melee weapon's numbers: MELEE with a weapon's multipliers (MELEES in shop.js) applied
 export function meleeStats(W) {
   if (!W) return MELEE;

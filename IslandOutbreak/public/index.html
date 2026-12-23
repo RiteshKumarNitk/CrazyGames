@@ -667,6 +667,19 @@ body.touch #fps{bottom:auto;top:calc(max(env(safe-area-inset-top),6px) + 56px)}
   #miniWrap{width:96px}#mapHint{display:none}
 }
 /* ---------------------------------------------------------------- touch controls (src/touch.js) */
+/* the first-run tutorial: under the wave box, above the phone controls so Skip can be tapped */
+#tut{position:fixed;left:max(2vw,env(safe-area-inset-left));top:calc(max(2vh,env(safe-area-inset-top)) + 6.6em);z-index:12;width:min(22em,38vw);padding:.65em .95em .75em 1.1em;background:#15181ae8;box-shadow:inset 3px 0 0 var(--orange);color:#f2efe8;font-family:var(--body);opacity:0;transform:translateX(-.8em);transition:opacity .25s,transform .35s var(--ease);pointer-events:none}
+#tut.show{opacity:1;transform:none}
+#tut.show #tutSkip{pointer-events:auto} /* only Skip takes a finger: a look drag passes through the card */
+body.touch #tut{top:calc(max(1.4vh,env(safe-area-inset-top)) + 4.4em);font-size:.84em;width:min(21em,36vw)}
+#tut .tutHead{display:flex;align-items:center;justify-content:space-between;gap:1em}
+#tutN{font-size:.78em;font-weight:600;color:var(--orange-hi)}
+#tutT{display:block;margin-top:.15em;font-family:var(--display);font-stretch:condensed;font-size:1.45em;letter-spacing:.01em;line-height:1.05}
+#tutS{margin:.3em 0 0;font-size:.88em;line-height:1.4;color:#dcd8cf}
+#tutSkip{background:none;border:0;padding:.5em .4em;margin:-.5em -.4em;color:#b9b4aa;font:inherit;font-size:.8em;text-decoration:underline;text-underline-offset:2px;cursor:pointer;pointer-events:none}
+#tutSkip:hover,#tutSkip:focus-visible{color:#fff}
+#tutSkip:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+@media (prefers-reduced-motion: reduce){#tut{transition:opacity .2s;transform:none}}
 #touchUI{position:fixed;inset:0;z-index:11;display:none;touch-action:none;--tk:1;--to:.85;
   --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--st:env(safe-area-inset-top,0px);
   --R0:calc(max(var(--sr),12px) + 16px);--L0:calc(max(var(--sl),12px) + 22px);--B0:calc(max(var(--sb),8px) + 16px);--u:calc(1px * var(--tk))}
@@ -807,6 +820,7 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
 </div>
 
 <div id="touchUI"></div>
+<div id="tut" role="status" aria-live="polite"><div class="tutHead"><span id="tutN"></span><button id="tutSkip" type="button">Skip</button></div><b id="tutT"></b><p id="tutS"></p></div>
 <div id="rotate" role="alert"><div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg><b>Turn your phone sideways</b><span>Island Outbreak plays in landscape: the joystick goes under your left thumb, fire and aim under your right.</span></div></div>
 
 <div id="mapWrap" class="hidden"><canvas id="mapFull"></canvas><p>Red dots are zombies. Press M or click to close.</p></div>

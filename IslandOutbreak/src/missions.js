@@ -14,7 +14,11 @@ export const MISSIONS = [
   { id: 'firefighter', ev: 'kill', goals: [6, 15, 40], test: (d) => d.type === 'firefighter', when: (s) => (s.best || 0) >= 11, text: (g) => `Stop ${g} Firefighters` },
   { id: 'bloater', ev: 'kill', goals: [6, 15, 40], test: (d) => d.type === 'bloater', text: (g) => `Pop ${g} Bloaters` },
   { id: 'brute', ev: 'kill', goals: [3, 8, 20], test: (d) => d.type === 'brute', text: (g) => `Bring down ${g} Brutes` },
-  { id: 'boom', ev: 'kill', goals: [10, 30, 80], test: (d) => d.cause === 'grenade' || d.cause === 'bloater', text: (g) => `Defeat ${g} zombies with explosions` },
+  { id: 'boom', ev: 'kill', goals: [10, 30, 80], test: (d) => d.cause === 'grenade' || d.cause === 'bloater' || d.cause === 'barrel', text: (g) => `Defeat ${g} zombies with explosions` },
+  // quiet play: sleepers put down without a sound, breaks spent searching without a shot, fuel drums
+  { id: 'silent', ev: 'silent', goals: [5, 15, 40], text: (g) => `Make ${g} silent kills (a sleeper, with a knife or the Crossbow)` },
+  { id: 'quiet', ev: 'quiet', goals: [2, 5, 12], text: (g) => `Have ${g} quiet breaks: search 2 cupboards, fire no shot` },
+  { id: 'drum', ev: 'kill', goals: [8, 20, 50], test: (d) => d.cause === 'barrel', text: (g) => `Blow up ${g} zombies with fuel drums` },
   { id: 'shotgun', ev: 'kill', goals: [30, 80, 200], test: (d) => d.cause === 'shotgun', text: (g) => `Defeat ${g} zombies with the shotgun` },
   { id: 'crossbow', ev: 'kill', goals: [20, 60, 150], test: (d) => d.cause === 'crossbow', when: (s) => (s.guns || []).includes('crossbow'), text: (g) => `Defeat ${g} zombies with the Crossbow` },
   { id: 'flamer', ev: 'kill', goals: [30, 90, 220], test: (d) => d.cause === 'flamer', when: (s) => (s.guns || []).includes('flamer'), text: (g) => `Burn ${g} zombies with the Flamethrower` },

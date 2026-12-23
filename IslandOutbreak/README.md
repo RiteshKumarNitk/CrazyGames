@@ -57,7 +57,9 @@ Done:
   the same for everyone: e.g. Marathon, Glass Cannon, shotgun only, more grenades). Reaching wave 5 pays
   200 coins once a day, plus 25 for each day of the streak (up to +250). Each mode keeps its own best.
 - Missions (`src/missions.js`): 3 at a time on the main page (kill types, headshots, a gun, waves,
-  nights, bosses, crates, turret kills). Finishing one pays coins and deals a harder one.
+  nights, bosses, crates, turret kills, and quiet play: silent kills, quiet breaks (search 2 cupboards in a
+  break without firing a shot) and zombies blown up with fuel drums). Finishing one pays coins and deals a
+  harder one. A drum kill also counts as an explosion.
 - Camp (`src/camp.js`): the first cabin is your base, upgraded with coins for good, and each piece stands
   on the island: Sentry Turret (shoots nearby zombies), Watchtower (wider night minimap),
   Med Station (heals inside the cabin), Workbench (more starting grenades), Radio (closer supply drops,
@@ -135,14 +137,16 @@ motion and flying coins on the last kill of a wave, the boss name card), fire (a
 fuel drum going up with its neighbour and setting zombies burning, fire walking from one zombie to the next, a crossbow
 bolt picked up again, a knife killing a sleeper outright with the silent-kill bonus) and the menu on a phone (one screen,
 a locked mode that says what opens it, Run setup, Unlocks that scroll by finger, Settings tabs and a slider dragged by
-finger, the stick coming to a thumb, the player keeping speed in slow motion), each in a
+finger, the stick coming to a thumb, the player keeping speed in slow motion) and the tutorial (its three steps on a new
+save, Skip tapped over the phone controls, none on a played save, a quiet break counted), each in a
 fresh browser profile.
 `node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
 not frame rates.
 
 GitHub Actions (`.github/workflows/island-outbreak.yml`, in the repository root): on every push or pull request
 that touches `IslandOutbreak/` it runs `npm ci`, `npm test`, the build, the browser checks (Linux Chrome) and the
-CrazyGames zip check, and keeps the zip as a download for 14 days. Not run here (it needs GitHub).
+CrazyGames zip check, and keeps the zip as a download for 14 days. When a browser check fails, the run's summary
+page lists the FAIL lines. The actions are the Node 24 versions (checkout v5, setup-node v5, upload-artifact v6).
 
 CrazyGames build: `npm run crazygames` builds and writes `release/island-outbreak-crazygames.zip` (index.html at the
 root, git-ignored) only after checking it against docs.crazygames.com/requirements/technical/: at most 1500 files,
@@ -403,8 +407,14 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   once every 0.8 s.
 - **Tips** (`src/tips.js`): short hints during play, each shown once per save and never two within 12 s or over
   another message: shooting (first run), the knife (a zombie at arm's length), the roll (below 60% health) and
-  grenades (5 zombies within 10 m). After a run without a class, the results suggest one (once).
-  Settings > Tips turns them off.
+  grenades (5 zombies within 10 m), and a fuel drum (the first time one is aimed at with the dead near it).
+  After a run without a class, the results suggest one (once). Settings > Tips turns them off.
+- **First-run tutorial** (`Tutorial` in `src/tips.js`): on a new save the first landing shows a card under the
+  wave box with three steps, each done by doing it: walk 5 m (the player's own keys, or "drag the left stick"),
+  fire a shot, search a cupboard (the yellow marks on the map). Then "Ready when you are: press N" (or "tap Start
+  wave"). The card has Skip; only Skip takes a finger on a phone, so a look drag passes through the card. A save
+  that has played (a run, a kill or a best wave) never sees it, Settings > Tips off skips it, and the other tips
+  wait until it is over. `save.tut` counts the steps done.
 - **Second chance** (`REVIVE` in `src/gameplay.js`): once per run, from wave 3, not in the daily challenge.
   On death a card offers: watch a rewarded ad (only shown when the CrazyGames SDK can play one), pay coins
   (60 + 15 x wave), or give up. All three buttons are the same size and style. The game waits behind the card,
@@ -523,10 +533,13 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   bigger than a grenade (5.5 m, 300 damage to zombies, 35 to you if you stand in it, doors and barricades hit),
   and every zombie within 7 m with no wall in between burns for 3.5 s (14 a second). What is left is a black,
   squat wreck, still solid; every run starts with them whole. All the drums are two instanced meshes (two draw
-  calls).
+  calls). The drum under the crosshair (within 45 m, no wall in between) gets a pulsing red rim, so the player
+  sees it can be shot.
 - **Fire spreads**: a burning zombie lights the nearest zombie touching it (1.4 m) every 0.83 s while it still has
   0.8 s to burn; each step burns 80% as hot, and the fire dies out below 3 a second. A death by fire counts for
-  whatever lit it (the flamethrower or a drum).
+  whatever lit it (the flamethrower or a drum). Sparks share a budget (`FIRE_FX` in `src/gameplay.js`): each fire
+  throws off 14 a second until all of them together would pass 70 a second (35 on Low graphics), then each
+  throws off its share, so a crowd on fire never takes the particle pool from blasts and blood.
 - **Crossbow bolts** lie where they ended (pulled out of a wall toward you) for 40 s, at most 8 at a time, and
   walking over one with the crossbow gives the bolt back.
 - **Silent kills**: a sleeper killed in its sleep with the knife (or another melee weapon) or the crossbow pays 15

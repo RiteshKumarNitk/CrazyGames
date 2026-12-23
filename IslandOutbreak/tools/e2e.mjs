@@ -376,6 +376,51 @@ const scenarios = {
     check(!errs.length, `arms: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
+  // the first run on a new save: a tutorial card with three steps done by doing them (walk, shoot, search), then
+  // the wave key; on a phone Skip can be tapped over the controls; a played save never sees it; a break spent
+  // searching without a shot counts for the quiet-break mission
+  async tutorial() {
+    const tutCard = (page) => page.evaluate(() => { const e = document.getElementById('tut'); return { show: e.classList.contains('show'), text: e.innerText.replace(/\s+/g, ' '), tut: window.__dbg.save.tut }; });
+    { const { page, errs } = await open({ q: '&land=hollow' });
+      await play(page); await page.evaluate(() => window.__dbg.step(2));
+      const c1 = await tutCard(page);
+      check(c1.show && /Tutorial 1\/3/.test(c1.text) && /Move/.test(c1.text) && /W A S D/.test(c1.text), `tutorial: a new save's first run shows step 1 (${c1.text})`);
+      await page.keyboard.down('KeyW'); await page.evaluate(() => { for (let i = 0; i < 75; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyW');
+      const c2 = await tutCard(page); const walked = await page.evaluate(() => window.__dbg.run.walked);
+      check(c2.show && /2\/3/.test(c2.text) && /Shoot/.test(c2.text), `tutorial: walking 5 m moves it on to shooting (${walked.toFixed(1)} m: ${c2.text.slice(0, 30)})`);
+      await page.evaluate(() => { window.__dbg.fire(); window.__dbg.step(3); });
+      const c3 = await tutCard(page);
+      check(c3.show && /3\/3/.test(c3.text) && /Hold E/.test(c3.text), `tutorial: a shot moves it on to searching (${c3.text.slice(0, 40)})`);
+      await page.evaluate(() => { const D = window.__dbg, L = [...D.houses.lootSpots()].find((q) => q.b.site && q.b.site.id === 'hollow' && q.stock); D.player.spawn(L.x, L.z, 0); D.step(2); });
+      await page.keyboard.down('KeyE'); await page.evaluate(() => { for (let i = 0; i < 40; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyE'); await page.evaluate(() => window.__dbg.step(2));
+      const c4 = await tutCard(page), toast = await page.evaluate(() => document.getElementById('toast').textContent), kept = await page.evaluate(() => JSON.parse(localStorage.getItem('islandOutbreak.save') || '{}').tut);
+      check(!c4.show && c4.tut === 3 && kept === 3 && /press N/.test(toast), `tutorial: a search finishes it, it is saved, and the wave key comes next (${toast})`);
+      check(!errs.length, `tutorial: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+      await page.close(); }
+    { const { page, errs } = await open({ w: 844, h: 390, touch: true, q: '&land=hollow' });
+      await play(page); await page.evaluate(() => window.__dbg.step(2)); await sleep(300);
+      const c = await tutCard(page), r = await page.evaluate(() => { const b = document.getElementById('tutSkip').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+      const top = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, r);
+      await page.touchscreen.tap(r.x, r.y); await sleep(300); await page.evaluate(() => window.__dbg.step(2));
+      const after = await tutCard(page), toast = await page.evaluate(() => document.getElementById('toast').textContent);
+      check(c.show && /Drag the left stick/.test(c.text) && top === 'tutSkip' && !after.show && after.tut === 3 && /skipped/.test(toast), `tutorial: on a phone it names the stick, and Skip can be tapped over the controls (${top})`);
+      check(!errs.length, `tutorial (phone): no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+      await page.close(); }
+    { const { page, errs } = await open({ save: { best: 2, coins: 0, missions: [{ id: 'quiet', goal: 2, n: 0, reward: 120 }, { id: 'silent', goal: 5, n: 0, reward: 120 }, { id: 'drum', goal: 8, n: 0, reward: 120 }] }, q: '&land=hollow' });
+      await play(page); await page.evaluate(() => window.__dbg.step(2));
+      const c = await tutCard(page);
+      check(!c.show && c.tut === 3, 'tutorial: a save that has played never sees it');
+      for (let k = 0; k < 2; k++) {
+        await page.evaluate((k) => { const D = window.__dbg, L = [...D.houses.lootSpots()].filter((q) => q.b.site && q.b.site.id === 'hollow' && q.stock)[0]; D.player.spawn(L.x, L.z, 0); D.step(2); }, k);
+        await page.keyboard.down('KeyE'); await page.evaluate(() => { for (let i = 0; i < 40; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyE'); await page.evaluate(() => window.__dbg.step(2));
+      }
+      const before = await page.evaluate(() => ({ s: window.__dbg.run.breakSearch, shots: window.__dbg.run.breakShots }));
+      await page.keyboard.press('KeyN'); await sleep(150); await page.evaluate(() => window.__dbg.step(2));
+      const q = await page.evaluate(() => ({ phase: window.__dbg.run.phase, n: window.__dbg.save.missions.find((m) => m.id === 'quiet').n }));
+      check(before.s === 2 && before.shots === 0 && q.phase === 'fight' && q.n === 1, `tutorial: two searches and no shot in a break count for the quiet-break mission (${JSON.stringify({ ...before, ...q })})`);
+      check(!errs.length, `tutorial (played save): no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+      await page.close(); }
+  },
   // fire and quiet: a suppressed shot rings small on the map; a shot fuel drum goes up, kills what is beside it and
   // sets the ones near it burning; fire walks from one zombie to the next; a crossbow bolt lies where it ended and
   // is taken back; a knife in a sleeper kills it outright and pays the silent-kill bonus
@@ -402,12 +447,13 @@ const scenarios = {
         const z1 = D.spawn('walker', 30, 0); z1.place(nx, nz, G); z1.rise = 0;
         const sx = dr.x + Math.cos(a) * 6.5, sz = dr.z - Math.sin(a) * 6.5, z2 = D.spawn('walker', 30, 0); z2.place(sx, sz, G); z2.rise = 0; z2.burnT = 0;
         const far = H.segBlocked({ x: dr.x, z: dr.z }, z2.pos);
-        window.__aim(dr.x, dr.y + 0.5, dr.z); const b0 = D.run.barrels || 0;
+        window.__aim(dr.x, dr.y + 0.5, dr.z); const b0 = D.run.barrels || 0; D.step(1); const rim = D.barrels.aimed === dr && D.barrels.mark.visible;
         D.fire(); D.step(12);
-        return { gone: dr.gone, near: !z1.alive, burning: z2.alive && z2.burnT > 0, far, blasts: (D.run.barrels || 0) - b0, hp: Math.round(D.player.hp) };
+        return { rim, unrim: !D.barrels.mark.visible || D.barrels.aimed !== dr, gone: dr.gone, near: !z1.alive, burning: z2.alive && z2.burnT > 0, far, blasts: (D.run.barrels || 0) - b0, hp: Math.round(D.player.hp) };
       }
       return { none: true };
     });
+    check(b.rim && b.unrim, 'fire: the drum under the crosshair has a red rim, and the wreck has none');
     check(b.gone && b.near && b.blasts >= 1, `fire: a shot fuel drum goes up and kills the zombie beside it (${JSON.stringify(b)})`);
     check(b.burning || b.far, 'fire: a zombie a little further from the drum is set burning');
     const s = await page.evaluate(() => {

@@ -128,16 +128,27 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-Committed up to `b603aff` (the Crossbow, the Flamethrower, gun noise, the hit-stop, Settings > Slow motion and the
-furniture-front fix). Before it: the sites with buildings, the random landing, the player-paced break and Continue
+Committed and pushed up to `44c0ff1`: the clearer main page (mode cards, Run setup, Unlocks, Settings tabs, sliders
+that work), smoother moving, the suppressors, the noise ring, fuel drums, fire spread, crossbow bolts and silent
+kills. Before it: the Crossbow, the Flamethrower, gun noise, the hit-stop and Settings > Slow motion (`b603aff`); the sites with buildings, the random landing, the player-paced break and Continue
 (`5c0fb0c`); sleepers, boarded doorways, search spots on the maps, stragglers, local analytics and Hounds
 (`dd1d5c4`); the Alpha Hound, the Firefighter, sleeping dog packs, fewer sleepers at hard landings (`cdc44a3`); the
 Screamer, the Alpha's warning howl, falling helmets, slow motion, the boss card and flying coins (`df7ad00`).
 Sleepers and stragglers have `z.extra = true`: never counted for a wave's end.
 
-Not committed at handoff (check `git status`; the owner may have committed since). The owner asked for a clearer,
-modern main page (which modes there are and when they open; sliders that work), a fix for moving, and "implement
-them all" for these ideas:
+Not committed at handoff (check `git status`; the owner may have committed since). The owner said "implement them
+all and push the code" to these ideas:
+- **First-run tutorial** (`Tutorial`, `TUTORIAL`, `TUT_DONE` in `src/tips.js`; `save.tut`; `tutFrame` and `run.walked` in
+  main.js; `#tut` in `public/index.html`, outside `#hud` at z-index 12 so Skip is above `#touchUI`). `tutFrame` also
+  runs from the loop when the state is not `play`, because `update()` does not run then.
+- **Drum rim** (`Barrels.aim`, `aimDrum` in main.js) and the `drum` tip.
+- **Quiet-play missions**: `silent`, `quiet` (`run.breakShots`, `run.breakSearch`, `QUIET`), `drum`.
+- **Fire spark budget** (`FIRE_FX`, `emberRate` in `src/gameplay.js`; `emberK` in main.js).
+- **CI**: Node 24 action versions; failed browser checks listed on the run summary. The `dangers` e2e failures on
+  CI before `44c0ff1` were most likely the flaky check fixed there (logs need a GitHub login to read).
+- **Checks**: unit checks for all of it; the `tutorial` e2e scenario; a rim check in `fire`.
+
+In `44c0ff1`:
 - **Main page**: mode cards with lock text and bars (`modeCards`), Run setup (`RunPanel`), Unlocks (`UnlocksPanel`,
   `unlockList`, `nextUnlock`), six tiles, round buttons by the profile, Settings tabs, sliders with - and + and the
   right ranges (button size 80-130, opacity 30-100). CSS in `public/index.html` (`.modes`, `.mCard`, `.setup`,
@@ -150,7 +161,7 @@ them all" for these ideas:
   (`SILENT`, `z.diedAsleep`, the 3x knife stab on a sleeper).
 - **Checks**: unit checks for all of it; the `menu` and `fire` e2e scenarios.
 
-In the commit before (`b603aff`):
+In `b603aff`:
 - **Crossbow and Flamethrower** (`crossbow`, `flamer` in `GUNS` and `PRIMARIES`; `silent`, `flame`, `flameHits` in
   `src/weapons.js`; designs in `src/gunModels.js` with `noEject`; `FEEL` in `src/viewmodel.js`; `fx.flame`;
   `sfx.flame` is live, not baked; `shot_crossbow` recipe; `flameHit` and `burnStep` in main.js; shop, mods, Armory
@@ -169,6 +180,7 @@ Kept for later, from a reference picture the owner sent: a bigger container yard
 
 - New guns: Assault Rifle, Grenade Launcher, Revolver, a Minigun drop.
 - Mobile controls: layout presets, a grenade aim arc (hold and drag), a first-run hint about the layout editor.
+- A stealth mission like "5 silent kills in one wave" (sleepers are few, so the cumulative `silent` mission came first).
 - Gamepad support on computers.
 - Analytics on which buttons players move or hide.
 

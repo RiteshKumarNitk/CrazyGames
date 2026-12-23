@@ -2,7 +2,8 @@
 // a blast or the flamethrower sets one off: a short fuse (the flamethrower's is longer: the drum catches first and
 // burns), then a blast that throws the dead back, sets the ones near it burning and sets off the drums beside it.
 // What is left is a scorched wreck, still solid. Every run starts with them whole again.
-// All the drums are two instanced meshes (bodies and rims): two draw calls whatever the count.
+// All the drums are two instanced meshes (bodies and rims): two draw calls whatever the count. The drum under
+// the crosshair gets a pulsing red rim (one more mesh, drawn only while a drum is aimed at).
 import * as THREE from 'three';
 import { rng } from './island/util.js';
 
@@ -16,7 +17,7 @@ const RED = new THREE.Color(0xb3261e), WRECK = new THREE.Color(0x2b2522);
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0), _tilt = new THREE.Euler();
 
 export class Barrels {
-  constructor(scene) { this.scene = scene; this.list = []; this.body = null; this.rims = null; }
+  constructor(scene) { this.scene = scene; this.list = []; this.body = null; this.rims = null; this.mark = null; this.aimed = null; }
   // seeded spots by the outside walls of the site buildings: off the doorways, clear of everything solid, on dry
   // ground and away from where the helicopter sets down; each one is solid (zombies walk round it)
   place(houses, ground, seed = 1771) {
@@ -46,6 +47,10 @@ export class Barrels {
     this.body = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), n);
     this.rims = new THREE.InstancedMesh(rim, new THREE.MeshLambertMaterial({ color: 0x4a1410, flatShading: true }), n * 2);
     for (const M of [this.body, this.rims]) { M.castShadow = true; M.receiveShadow = true; M.frustumCulled = false; this.scene.add(M); }
+    // the aimed-at rim: the drum's shape a little bigger, inside out, so only its edge shows round the drum
+    const shell = new THREE.CylinderGeometry(BARREL.r * 1.13, BARREL.r * 1.13, BARREL.h * 1.07, 12); shell.translate(0, BARREL.h / 2, 0);
+    this.mark = new THREE.Mesh(shell, new THREE.MeshBasicMaterial({ color: 0xff4a24, side: THREE.BackSide, transparent: true, opacity: 0.7, depthWrite: false, fog: false }));
+    this.mark.visible = false; this.mark.renderOrder = 2; this.scene.add(this.mark);
     this.list = spots.map((p, i) => {
       const y = ground.height(p.x, p.z), id = ground.solids ? ground.solids.addCircle(p.x, p.z, BARREL.r, 'barrel') : -1;
       return { i, x: p.x, z: p.z, y, yaw: R() * Math.PI * 2, fuse: -1, gone: false, flame: false, solid: id };
@@ -54,8 +59,15 @@ export class Barrels {
     this.reset();
     return this.count;
   }
+  // the drum the crosshair is on (or null): a red rim that pulses with time t
+  aim(b, t = 0) {
+    this.aimed = b && !b.gone ? b : null; if (!this.mark) return;
+    this.mark.visible = !!this.aimed; if (!this.aimed) return;
+    this.mark.position.set(b.x, b.y - BARREL.h * 0.035, b.z); this.mark.material.opacity = 0.5 + 0.3 * Math.sin(t * 7);
+  }
   // whole again (a new run)
   reset() {
+    this.aim(null);
     if (!this.body) return;
     for (const b of this.list) { b.fuse = -1; b.gone = false; b.flame = false; this.draw(b); }
     this.body.instanceMatrix.needsUpdate = true; this.rims.instanceMatrix.needsUpdate = true; if (this.body.instanceColor) this.body.instanceColor.needsUpdate = true;
