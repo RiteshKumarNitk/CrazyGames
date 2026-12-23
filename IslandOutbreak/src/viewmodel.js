@@ -53,7 +53,7 @@ export class GunAnimator {
       const u = this.pumpT / 0.42;
       if (u >= 0 && u <= 1) { pump = u < 0.45 ? ease(u / 0.45) : u < 0.55 ? 1 : 1 - ease((u - 0.55) / 0.45); pose.rx -= 0.05 * Math.sin(Math.PI * u); pose.rz -= 0.04 * Math.sin(Math.PI * u); }
       if (u > 0.42) this.eject();
-    } else if (this.shotT > 0.015) this.eject();
+    } else if (this.shotT > 0.015 && !I.noEject) this.eject(); // no casings from a crossbow or a flamethrower
     // reloading
     if (rl && this.id === 'shotgun') {
       const tilt = span(p, 0, 0.1) * (1 - span(p, 0.84, 0.96));
@@ -166,6 +166,8 @@ const FEEL = {
   shotgun: { hip: [0.16, -0.19, -0.42], ads: 0.2, kick: [0.085, 0.24], spring: 120, damp: 12, roll: 0.09, buzz: 0 },
   smg: { hip: [0.15, -0.175, -0.39], ads: 0.2, kick: [0.017, 0.035], spring: 300, damp: 24, roll: 0.012, buzz: 1 },
   rifle: { hip: [0.165, -0.195, -0.4], ads: 0.12, kick: [0.07, 0.18], spring: 140, damp: 13, scope: true, roll: 0.06, buzz: 0 },
+  crossbow: { hip: [0.15, -0.18, -0.43], ads: 0.2, kick: [0.03, 0.07], spring: 160, damp: 15, roll: 0.02, buzz: 0 },
+  flamer: { hip: [0.16, -0.2, -0.41], ads: 0.24, kick: [0.004, 0.006], spring: 260, damp: 22, roll: 0.004, buzz: 1 },
 };
 
 class Spring { constructor() { this.x = 0; this.v = 0; } step(dt, k, c) { this.v += (-k * this.x - c * this.v) * dt; this.x += this.v * dt; return this.x; } }
@@ -274,6 +276,8 @@ export class ViewModel {
     this.kroll.v += F.roll * (0.6 + Math.random() * 0.8) * 26 * a * (Math.random() < 0.8 ? 1 : -1); // mostly to the right, like a right-handed grip
     if (F.buzz) this.buzz = 1;
     this.cur.A.fire(w.ammo);
+    if (w.G.silent) { this.sprintBlock = 0.45; return; } // the crossbow: no flash, no smoke
+    if (w.G.flame) { this.glow.intensity = 1.4; this.sprintBlock = 0.45; return; } // fire lights the gun; the flames are world effects
     this.flashT = 0.045; this.flash.visible = true;
     const s = 0.11 * (this.cur.M.info.flash || 1) * (aiming ? 0.8 : 1) * (0.85 + Math.random() * 0.3);
     this.flash.scale.set(s, s, s); this.flash.material.rotation = Math.random() * Math.PI;

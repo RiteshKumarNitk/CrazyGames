@@ -8,9 +8,9 @@ const CASE = { brass: { n: 40, r: 0.0065, len: 0.03 }, shell: { n: 12, r: 0.0125
 
 const MAXP = 400, MAXS = 40, MAXH = 32;
 // tracers by gun: streak length (m), thickness, how fast the streak flies (m/s), colour; every: one in n rounds shows
-const TRACER = { pistol: { len: 2.5, w: 0.03, speed: 260, col: 0xffe0a0 }, smg: { len: 2.2, w: 0.028, speed: 280, col: 0xffd890, every: 2 }, shotgun: { len: 1.4, w: 0.022, speed: 220, col: 0xffd6a0 }, rifle: { len: 5, w: 0.04, speed: 340, col: 0xfff2c0 }, turret: { len: 2.5, w: 0.03, speed: 260, col: 0xfff1a0 } };
+const TRACER = { crossbow: { len: 0.8, w: 0.026, speed: 110, col: 0xc8a070 }, pistol: { len: 2.5, w: 0.03, speed: 260, col: 0xffe0a0 }, smg: { len: 2.2, w: 0.028, speed: 280, col: 0xffd890, every: 2 }, shotgun: { len: 1.4, w: 0.022, speed: 220, col: 0xffd6a0 }, rifle: { len: 5, w: 0.04, speed: 340, col: 0xfff2c0 }, turret: { len: 2.5, w: 0.03, speed: 260, col: 0xfff1a0 } };
 // the third-person muzzle flash: size (m) by gun
-const FLASH = { pistol: 0.42, smg: 0.36, shotgun: 0.75, rifle: 0.6, turret: 0.4 };
+const FLASH = { crossbow: 0, flamer: 0, pistol: 0.42, smg: 0.36, shotgun: 0.75, rifle: 0.6, turret: 0.4 };
 const _up = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler(), _dq = new THREE.Quaternion();
 
 export class Effects {
@@ -121,6 +121,18 @@ export class Effects {
       P.grow = o.grow ?? 0; P.grav = o.grav ?? 9;
       P.col.set(color); if (o.jitter) P.col.offsetHSL(0, 0, (Math.random() - 0.5) * o.jitter);
     }
+  }
+  // the flamethrower's jet: hot yellow at the nozzle, orange and red further out, rising and swelling as it goes
+  flame(pos, dir, reach = 8) {
+    for (let k = 0; k < 4; k++) {
+      const P = this.parts[this.next]; this.next = (this.next + 1) % MAXP;
+      P.on = true; P.p.copy(pos).addScaledVector(dir, 0.4 + Math.random() * 0.4); // a little out from the nozzle, so it never fills the view
+      const sp = reach * (1.7 + Math.random() * 0.6);
+      P.v.copy(dir).multiplyScalar(sp); P.v.x += (Math.random() - 0.5) * 2.2; P.v.y += (Math.random() - 0.3) * 1.6; P.v.z += (Math.random() - 0.5) * 2.2;
+      P.max = P.life = 0.32 + Math.random() * 0.18; P.size = 0.05 + Math.random() * 0.04; P.grow = 3 + Math.random() * 1.5; P.grav = -4;
+      P.col.setHex(k === 0 ? 0xfff0a0 : k === 1 ? 0xffb030 : k === 2 ? 0xff7a18 : 0xd8401a);
+    }
+    this.flash.position.copy(pos).addScaledVector(dir, 1.5); this.flash.intensity = 3; this.flash.color.set(0xff9a3a); this.flash.distance = 10; this.flashT = 0.07;
   }
   smoke(pos, color = 0x7ad35a) { this.burst(pos, 18, color, { speed: 1.6, up: 2, life: 0.9, size: 0.35, grow: 1.4, grav: -1.5, jitter: 0.2 }); }
   // a glowing streak that flies from the muzzle to where the bullet stopped

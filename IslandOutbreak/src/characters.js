@@ -55,7 +55,7 @@ export function buildRig(c, o = {}) {
 // the guns: the detailed models from gunModels.js, turned so the barrel runs down the hand's -Y (arm) axis
 // with the top of the gun toward +Z, and scaled up a little to suit the chunky survivor
 const HAND_BASIS = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
-const HAND_SCALE = { pistol: 1.55, shotgun: 1.2, smg: 1.35, rifle: 1.25 };
+const HAND_SCALE = { pistol: 1.55, shotgun: 1.2, smg: 1.35, rifle: 1.25, crossbow: 1.15, flamer: 1.15 };
 export function buildGun(id) {
   const M = buildGunModel(id || 'pistol');
   const g = new THREE.Group();

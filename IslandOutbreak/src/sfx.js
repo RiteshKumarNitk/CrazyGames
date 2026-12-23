@@ -12,12 +12,12 @@ import { Music } from './audio/music.js';
 
 const MAX_VOICES = 32;
 // what bakes first: the sounds of the first seconds of play
-const FIRST = ['shot_pistol', 'shot_smg', 'shot_shotgun', 'shot_rifle', 'hit_tick', 'head_tick', 'kill_confirm', 'imp_flesh', 'imp_head', 'imp_dirt', 'imp_wood', 'dry_pistol', 'dry_smg', 'dry_heavy', 'holster', 'draw', 'step_grass', 'z_groan', 'z_step'];
+const FIRST = ['shot_crossbow', 'shot_pistol', 'shot_smg', 'shot_shotgun', 'shot_rifle', 'hit_tick', 'head_tick', 'kill_confirm', 'imp_flesh', 'imp_head', 'imp_dirt', 'imp_wood', 'dry_pistol', 'dry_smg', 'dry_heavy', 'holster', 'draw', 'step_grass', 'z_groan', 'z_step'];
 export const BAKE_ORDER = [...FIRST, ...Object.keys(RECIPES).filter((n) => !FIRST.includes(n))];
 // each zombie type's voice and footstep
 export const ZVOX = { screamer: 'z_scream', alpha: 'z_bark', firefighter: 'z_groan', hound: 'z_bark', howler: 'z_scream', climber: 'z_scream', walker: 'z_groan', runner: 'z_scream', brute: 'z_brute', boss: 'z_brute', spitter: 'z_gurgle', bloater: 'z_gurgle' };
-const DRY = { pistol: 'dry_pistol', smg: 'dry_smg', shotgun: 'dry_heavy', rifle: 'dry_heavy' };
-const DRAW_PITCH = { pistol: 1.12, smg: 1.04, shotgun: 0.9, rifle: 0.95 };
+const DRY = { crossbow: 'dry_heavy', flamer: 'dry_heavy', pistol: 'dry_pistol', smg: 'dry_smg', shotgun: 'dry_heavy', rifle: 'dry_heavy' };
+const DRAW_PITCH = { crossbow: 0.98, flamer: 0.88, pistol: 1.12, smg: 1.04, shotgun: 0.9, rifle: 0.95 };
 // the mixer's default levels (Settings > Audio)
 export const LEVELS = { vol: 1, musicVol: 0.6, sfxVol: 1, ambVol: 0.8 };
 
@@ -133,6 +133,7 @@ export class Sfx {
     if (this.music) { this.music.setMood(st.mood, st.near); this.music.update(dt); }
     if (st.lowHp) { this.beatT -= dt; if (this.beatT <= 0) { this.beatT = 0.95; this.play('heartbeat', { vol: 0.75, jit: 0, pri: 2 }); } } else this.beatT = 0;
     this.night = st.night; this.indoor = st.indoor;
+    this.flameOff(this.ctx.currentTime);
     this.ambience();
   }
   // ------------------------------------------------------------------ the player's gun
@@ -140,6 +141,19 @@ export class Sfx {
     this.play(`shot_${kind}`, { vol: 1, jit: 0.025, key: 'shot', max: kind === 'smg' ? 4 : 3, pri: 3 });
     for (const [d, s, v] of shotCues(kind)) this.play(s, { vol: v, delay: d, pri: 2 });
   }
+  // the flamethrower: a roaring hiss (live, from the noise buffer) that holds while the ticks keep coming, with crackles
+  flame() {
+    const c = this.ctx; if (!c || c.state !== 'running' || !this.noiseBuf) return;
+    if (!this.fl) {
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), lo = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = this.noiseBuf; s.loop = true; s.playbackRate.value = 0.8; f.type = 'lowpass'; f.frequency.value = 1700; lo.type = 'peaking'; lo.frequency.value = 160; lo.gain.value = 9; g.gain.value = 0;
+      s.connect(f); f.connect(lo); lo.connect(g); g.connect(this.bus.sfx); s.start(); this.fl = { g, until: 0, on: false };
+    }
+    const t = c.currentTime; this.fl.until = t + 0.12;
+    if (!this.fl.on) { this.fl.on = true; this.fl.g.gain.setTargetAtTime(0.5, t, 0.03); this.noise(0.12, 600, 1, 0.3, 'lowpass'); } // the whoomp as it lights
+    if (Math.random() < 0.3) this.noise(0.025, 2500 + Math.random() * 2500, 3, 0.1, 'bandpass');
+  }
+  flameOff(t) { if (this.fl && this.fl.on && t > this.fl.until) { this.fl.on = false; this.fl.g.gain.setTargetAtTime(0, t, 0.07); } }
   // after a shot: the pistol's slide locks back on the last round; a ping when the magazine runs low
   afterShot(w) {
     if (w.id === 'pistol' && w.ammo === 0) this.play('slide_lock', { vol: 0.8, delay: 0.04, pri: 2 });

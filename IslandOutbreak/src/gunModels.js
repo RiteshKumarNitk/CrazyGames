@@ -1,5 +1,5 @@
-// Detailed weapon models: a tactical pistol, a pump shotgun, a compact SMG and an assault rifle with a
-// magnified optic. Each gun is built once from unit shapes, merged into one geometry per material and per
+// Detailed weapon models: a tactical pistol, a pump shotgun, a compact SMG, an assault rifle with a
+// magnified optic, a compound crossbow and a flamethrower with a fuel canister. Each gun is built once from unit shapes, merged into one geometry per material and per
 // moving part, and cached; every model after that only makes a few Mesh objects that share the cache.
 // Units are metres. The gun points down -Z, +Y is up, and the origin is where the firing hand grips it.
 import * as THREE from 'three';
@@ -282,6 +282,71 @@ const DESIGNS = {
     k.anchor('muzzle', 'body', 0, Y, -0.628); k.anchor('eject', 'body', 0.02, Y, -0.045); k.anchor('sight', 'body', 0, Y + 0.066, 0.06);
     k.anchor('support', 'body', 0, Y - 0.05, -0.33); k.anchor('magBase', 'mag', 0, -0.18, -0.05); k.anchor('grab', 'bolt', 0.017, Y + 0.016, 0.058);
     return k.done({ magDir: [0, -0.97, 0.24], magTravel: 0.28, bolt: 0.06, flash: 1.2, size: 0.92 });
+  },
+  // a compound crossbow: the loaded bolt is the "magazine" (it slides in from behind on a reload), the cocking lever the bolt
+  crossbow() {
+    const k = new Kit(), Y = 0.062;
+    // tiller, rail with a groove, butt and pad, grip
+    k.box('body', 'poly', 0.04, 0.042, 0.42, 0, 0.036, -0.08);
+    k.box('body', 'metal', 0.022, 0.01, 0.38, 0, Y - 0.004, -0.11);
+    k.box('body', 'dark', 0.006, 0.004, 0.36, 0, Y + 0.002, -0.11);
+    k.beam('body', 'poly', 0.038, 0.05, [0, 0.03, 0.1], [0, 0.012, 0.25]);
+    k.box('body', 'poly', 0.036, 0.1, 0.03, 0, 0.0, 0.25);
+    k.box('body', 'rubber', 0.04, 0.12, 0.02, 0, -0.002, 0.272);
+    lower(k, 'poly', 0.02, 0.3, 0.03);
+    k.box('body', 'poly', 0.034, 0.03, 0.12, 0, 0.004, -0.2); // the fore-stock under the rail
+    // riser and the two limbs swept back to cams; foot stirrup
+    k.box('body', 'metal', 0.075, 0.05, 0.05, 0, Y - 0.008, -0.31);
+    for (const s of [-1, 1]) {
+      k.beam('body', 'metal', 0.03, 0.012, [s * 0.03, Y - 0.006, -0.31], [s * 0.17, Y - 0.006, -0.29]);
+      k.beam('body', 'metal', 0.026, 0.011, [s * 0.17, Y - 0.006, -0.29], [s * 0.27, Y - 0.006, -0.24]);
+      k.pinY('body', 'steel', 0.016, 0.02, s * 0.275, Y - 0.006, -0.235, 12);
+      k.beam('body', 'steel', 0.004, 0.004, [s * 0.27, Y + 0.002, -0.235], [s * 0.012, Y + 0.004, -0.04]); // the drawn string
+      k.beam('body', 'steel', 0.006, 0.006, [s * 0.03, Y - 0.04, -0.34], [s * 0.035, Y - 0.06, -0.39]);
+    }
+    k.box('body', 'steel', 0.07, 0.006, 0.006, 0, Y - 0.062, -0.392);
+    k.box('body', 'poly', 0.03, 0.02, 0.03, 0, Y + 0.006, -0.035); // the latch that holds the string
+    // a red dot on a short mount
+    k.box('body', 'poly', 0.03, 0.006, 0.05, 0, Y + 0.02, -0.07);
+    k.box('body', 'poly', 0.004, 0.03, 0.044, -0.014, Y + 0.036, -0.07); k.box('body', 'poly', 0.004, 0.03, 0.044, 0.014, Y + 0.036, -0.07);
+    k.box('body', 'poly', 0.03, 0.005, 0.044, 0, Y + 0.053, -0.07);
+    k.box('body', 'glass', 0.024, 0.024, 0.002, 0, Y + 0.037, -0.09);
+    k.box('body', 'dot', 0.002, 0.002, 0.001, 0, Y + 0.037, -0.07);
+    // the bolt: a shaft, a broadhead and fletching (moves: it slides in from behind)
+    k.cyl('mag', 'tan', 0.0045, 0.34, 0, Y + 0.01, -0.19, 8);
+    k.box('mag', 'steel', 0.014, 0.004, 0.03, 0, Y + 0.01, -0.37, 0, 0, Math.PI / 4); k.box('mag', 'steel', 0.004, 0.014, 0.03, 0, Y + 0.01, -0.37);
+    for (const r of [0, Math.PI / 2]) k.box('mag', 'shell', 0.022, 0.002, 0.04, 0, Y + 0.01, -0.035, 0, 0, r);
+    // the cocking lever on the left (pulled on a reload)
+    k.box('bolt', 'steel', 0.008, 0.012, 0.03, -0.026, 0.04, 0.0); k.box('bolt', 'poly', 0.016, 0.018, 0.014, -0.036, 0.04, 0.0);
+    k.anchor('muzzle', 'mag', 0, Y + 0.01, -0.385); k.anchor('eject', 'body', 0.02, Y, -0.05); k.anchor('sight', 'body', 0, Y + 0.037, -0.05);
+    k.anchor('support', 'body', 0, -0.012, -0.2); k.anchor('magBase', 'mag', 0, Y + 0.01, -0.03); k.anchor('grab', 'bolt', -0.036, 0.04, 0.0);
+    return k.done({ magDir: [0, 0.35, 1], magTravel: 0.3, bolt: 0.04, flash: 0, size: 0.75, noEject: true });
+  },
+  // a flamethrower: a long tube with a vented heat shield, a nozzle with a pilot light, a fuel canister underneath (the magazine)
+  flamer() {
+    const k = new Kit(), Y = 0.05;
+    k.box('body', 'metal', 0.05, 0.06, 0.16, 0, 0.034, -0.02); // the valve body
+    k.cyl('body', 'metal', 0.02, 0.46, 0, Y, -0.3, 14);
+    k.box('body', 'metal', 0.044, 0.012, 0.3, 0, Y + 0.026, -0.3);
+    for (let i = 0; i < 8; i++) k.box('body', 'dark', 0.045, 0.006, 0.014, 0, Y + 0.027, -0.18 - i * 0.034);
+    for (const x of [-0.023, 0.023]) k.box('body', 'metal', 0.004, 0.04, 0.3, x, Y + 0.008, -0.3);
+    k.cyl('body', 'steel', 0.028, 0.05, 0, Y, -0.55, 14); k.cyl('body', 'dark', 0.018, 0.012, 0, Y, -0.575, 12);
+    k.box('body', 'steel', 0.012, 0.012, 0.03, 0, Y - 0.03, -0.555); k.box('body', 'dot', 0.006, 0.006, 0.004, 0, Y - 0.03, -0.572); // the pilot light
+    k.beam('body', 'rubber', 0.014, 0.014, [0.03, -0.02, -0.12], [0.03, Y - 0.01, -0.2]); // the fuel hose
+    lower(k, 'poly', 0.03, 0.32, 0.034);
+    k.box('body', 'poly', 0.028, 0.08, 0.032, 0, -0.012, -0.24); // the front handle
+    for (let i = 0; i < 3; i++) k.box('body', 'rubber', 0.03, 0.008, 0.034, 0, -0.016 - i * 0.018, -0.24);
+    k.beam('body', 'poly', 0.036, 0.05, [0, 0.04, 0.05], [0, 0.03, 0.22]); k.box('body', 'rubber', 0.04, 0.11, 0.02, 0, 0.012, 0.23);
+    k.box('body', 'metal', 0.026, 0.006, 0.06, 0, Y + 0.036, -0.03); k.box('body', 'steel', 0.006, 0.012, 0.006, 0, Y + 0.044, -0.01); // a plain sight
+    // the canister (drops out on a reload): red, with steel bands and a cap
+    k.cyl('mag', 'shell', 0.04, 0.2, 0, -0.045, -0.12, 16);
+    for (const z of [-0.04, -0.2]) k.cyl('mag', 'steel', 0.0415, 0.012, 0, -0.045, z, 16);
+    k.cyl('mag', 'steel', 0.03, 0.02, 0, -0.045, -0.225, 12);
+    // the valve wheel on the left (turned on a reload)
+    k.pinX('bolt', 'steel', 0.016, 0.01, -0.03, 0.04, -0.02); k.box('bolt', 'poly', 0.012, 0.03, 0.006, -0.036, 0.04, -0.02);
+    k.anchor('muzzle', 'body', 0, Y, -0.585); k.anchor('eject', 'body', 0.02, Y, -0.05); k.anchor('sight', 'body', 0, Y + 0.044, -0.01);
+    k.anchor('support', 'body', 0, -0.016, -0.24); k.anchor('magBase', 'mag', 0, -0.09, -0.12); k.anchor('grab', 'bolt', -0.036, 0.04, -0.02);
+    return k.done({ magDir: [0, -1, 0.1], magTravel: 0.25, bolt: 0.03, flash: 0, size: 0.85, noEject: true });
   },
 };
 

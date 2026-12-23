@@ -21,7 +21,7 @@ const CAM_BACK = 4.0, CAM_UP = 1.75, CAM_SIDE = 0.85, EYE = 1.62;
 const _d = new THREE.Vector3();
 
 // third-person guns at a believable size in the hands
-const GUN_SCALE = { pistol: 1.25, smg: 1.1, shotgun: 0.9, rifle: 0.95 };
+const GUN_SCALE = { pistol: 1.25, smg: 1.1, shotgun: 0.9, rifle: 0.95, crossbow: 0.95, flamer: 0.95 };
 // holds: where the grip sits from the middle of the shoulders (body space: +Z forward, the right side at -X)
 // and how the gun is turned: [x, y, z, rx (muzzle down +), ry (muzzle to the left +), rz]
 // blade: how far the chest turns to bring the support shoulder forward
@@ -37,7 +37,7 @@ const HOLD = {
 };
 const TITLE_READY = { ready: true }, TITLE_RELAX = { ready: false };
 const CHEER = [-0.12, 0.3, 0.12, -1.25, 0.1, 0]; // emote: the gun raised overhead
-const KICK = { pistol: 0.7, smg: 0.35, shotgun: 1.3, rifle: 1.1 }; // how hard each shot shoves the gun back (looks only)
+const KICK = { pistol: 0.7, smg: 0.35, shotgun: 1.3, rifle: 1.1, crossbow: 0.6, flamer: 0.08 }; // how hard each shot shoves the gun back (looks only)
 const PIVOT_Y = SKEL.shoulderY, L1 = SKEL.upper, L2 = SKEL.fore + SKEL.grip;
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);

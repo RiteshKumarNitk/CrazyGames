@@ -9,7 +9,7 @@ Done:
 - The survivor: third-person over-the-shoulder camera, walk, sprint, jump, slower in shallow water,
   stops at deep water and at the island edge.
 - Guns: pistol (always, endless ammo) plus one primary: shotgun (9 pellets, weak at range), SMG (automatic),
-  rifle (scope, goes through 2 zombies). Unlock in the Shop's Guns tab and equip one; supply drops hand
+  rifle (scope, goes through 2 zombies), crossbow (silent, through 3) or flamethrower (a cone of fire). Unlock in the Shop's Guns tab and equip one; supply drops hand
   out any gun for the run. Switch with 1 / 2 / Q / mouse wheel. All guns: hitscan from the crosshair, headshots x2, reload, recoil, muzzle flash, tracers,
   hit marker and damage numbers. Hills block bullets.
 - Walkers look like dead men: gaunt low-poly bodies, skull faces with sunken glowing eyes, hanging jaw,
@@ -129,7 +129,8 @@ the app going to the background), an old save, and the newer pieces (the weekly 
 at wave 20, a danger arrow and a subtitle for a zombie behind you), and the player's own controls (moving and
 resizing a phone button, a swipe from Grenade that throws nothing, Grenade moved to T on a computer), the dangers (sleepers, a doorway
 boarded up, stragglers, a hound pack) and the packs (a sleeping dog pack waking together, the Firefighter's helmet,
-the Alpha's pack running when it dies) and the feel (the Alpha's warning howl, the Screamer waking a sleeper, slow
+the Alpha's pack running when it dies) the arms (the Crossbow and the Flamethrower in the Armory, a crossbow shot that lets a sleeper sleep, a zombie that
+burns to death, a rifle shot that brings stragglers sooner, Slow motion off) and the feel (the Alpha's warning howl, the Screamer waking a sleeper, slow
 motion and flying coins on the last kill of a wave, the boss name card), each in a
 fresh browser profile.
 `node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
@@ -316,6 +317,8 @@ waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in 
   a roar and the world at half speed for a beat; the wave's banner gives way to it. Coins from a kill fly from the
   zombie to the coin counter (1 to 3 coins, at most 9 in the air), which pops as they land. With reduced motion the
   coins do not fly and slow motion goes no lower than half speed. Nothing waits on these: the game never stops.
+  A headshot kill with a gun stops the world for 45 ms (at most once every 0.3 s), so the shot lands hard.
+  Settings > Slow motion: Off turns off the slow motion and the stop (the boss card still shows).
 
 ## Phones, collision, zombie paths, arena and performance
 Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, economy, upgrades, saves).
@@ -470,6 +473,21 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   Feet, Iron Skulls, each with more coins. A third row on the main page (Weekly: Off or the week's mutator) turns
   it on for Classic or Endless Nights once your best wave is 5; never in the daily challenge. Reaching wave 10
   with it on pays 400 coins once a week.
+- **Crossbow** (Armory, Special, 750): silent. A shot makes no noise, so sleepers stay asleep and nothing is drawn
+  in; it wakes only what it hits. 150 damage, headshots x2.2, the bolt goes through 3 zombies to a 4th, a slow visible
+  bolt in flight, no flash or smoke. One bolt loaded (1.35 s to load the next: the old bolt's place is taken by a new
+  one slid in from behind, the string cocked), 24 carried. Mods: Heavy Limbs (+20% damage), Cranequin (25% faster
+  reloads), Side Quiver (2 bolts loaded). A mission once you own it (Defeat 20 zombies with the Crossbow).
+- **Flamethrower** (Armory, Special, 1100): hold to spray fire 8.5 m ahead in a cone (20 degrees each side, plus the
+  width of a body). Every zombie in it with no wall in between takes 5 damage 20 times a second and burns on for 3 s
+  after the flame leaves it (12 a second); a death by burning is the flamethrower's kill. 120 fuel per canister (the
+  canister drops out on a reload), 360 carried; no casings, no flash, a live roaring hiss with crackles (not baked:
+  it costs nothing in the sound bank). Burning zombies throw off embers. Mods: Big Tank (+40 fuel), Wide Nozzle (30%
+  wider cone), Napalm Mix (+25% fire damage and burning). A mission once you own it (Burn 30 zombies).
+- **Noise**: every gun has a noise (`noise` in `GUNS`): a shot wakes the sleepers within it. Rifle 36 m, shotgun
+  30, SMG 22, pistol 18, flamethrower 8, crossbow 0. In a break, each shot also adds its noise x 0.15 s to the wait
+  before the stragglers drift in (a rifle shot: 5.4 s), so a noisy break brings them sooner ("Your gunfire carries:
+  the dead heard it").
 - **Gun mods** (Armory): three for each gun (e.g. Long Mag, Choke, Drum Mag, Match Barrel), bought once and always
   fitted to that gun only; the stat bars show them.
 - **Melee weapons** (Armory): Knife (free), Machete (500: 50% more damage, a wider sweep) and Spiked Bat (700:
@@ -498,8 +516,8 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   doors to lock, which the safehouse cabins still have. Windows stop bodies but not bullets. Walls and big
   furniture are solid for the player and zombies, and the flow field routes zombies through the doorways. Walls
   also stop bullets, grenades, acid, the camera, bites and melee. Roofs (and the flats' upper storey) hide while
-  you are inside. Furniture is placed by a seeded routine along each room's walls, never in front of a doorway
-  and never with a tall piece over a window.
+  you are inside. Furniture is placed by a seeded routine along each room's walls, never in front of a doorway,
+  never with a tall piece over a window, and never in the metre of floor in front of something you search.
 - **Searching**: wardrobes, shelves, cupboards, fridges, lockers, racks and crates (81 on the island) show a small
   gold diamond when you are near and there is something in them. Hold Use (E) for 0.9 s. You get health (fridges
   mostly hold food), ammo for your gun, a grenade, a flare at night, sometimes a gun from a locker, rack or crate,

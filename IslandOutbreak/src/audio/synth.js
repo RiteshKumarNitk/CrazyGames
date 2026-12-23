@@ -156,6 +156,13 @@ const R = {};
 const def = (name, n, dur, peak, fn, extra) => { R[name] = { n, dur, peak, fn, ...extra }; };
 
 // gunfire
+// the crossbow: a string's thrum and a dry snap, a knock in the stock, almost no tail (it is meant to be quiet)
+def('shot_crossbow', 2, 0.45, 0.6, (c, o, t) => {
+  noise(c, o, t, { type: 'highpass', f: 2600, dur: 0.03, vol: 0.5 });
+  tone(c, o, t, { type: 'triangle', f0: 170 * jit(0.04), f1: 95, dur: 0.22, vol: 0.55, vib: 6, vibRate: 38 });
+  tone(c, o, t + 0.004, { f0: 420 * jit(0.05), f1: 300, dur: 0.05, vol: 0.35 });
+  noise(c, o, t + 0.01, { type: 'bandpass', f: 900, q: 1.5, dur: 0.12, vol: 0.18 });
+});
 for (const id of ['pistol', 'shotgun', 'smg', 'rifle', 'turret']) def(`shot_${id}`, id === 'smg' ? 4 : 3, { pistol: 1.3, shotgun: 2.2, smg: 0.85, rifle: 2.6, turret: 0.7 }[id], id === 'turret' ? 0.5 : 0.95, (c, o, t) => gun(c, o, t, GUNFIRE[id]));
 // handling: magazines, slides, pumps, charging handles, shells (timed to the reload animation by foley.js)
 def('cloth', 3, 0.35, 0.22, (c, o, t) => { noise(c, o, t, { type: 'bandpass', f: 2600 * jit(0.2), q: 0.5, dur: 0.22, vol: 0.6, atk: 0.06 }); noise(c, o, t + 0.08, { type: 'highpass', f: 4000, q: 0.5, dur: 0.15, vol: 0.3, atk: 0.04 }); });
@@ -230,7 +237,7 @@ def('heli', 1, 7.4, 0.6, (c, o, t) => {
   tone(c, o, t, { type: 'sawtooth', f0: 900, f1: 1150, dur: 2.6, vol: 0.025, atk: 1.6 }); tone(c, o, t + 2.6, { type: 'sawtooth', f0: 1150, f1: 820, dur: 4.4, vol: 0.025, atk: 0.1 });
 });
 // weather: thunder and the loops
-def('thunder', 2, 4.5, 0.9, (c, o, t, i) => {
+def('thunder', 2, 4.0, 0.9, (c, o, t, i) => {
   const b = gain(c, 1); b.connect(reverb(c, o, 2.4, 2, 0.45, 900)); b.connect(o);
   if (i === 0) noise(c, b, t, { type: 'highpass', f: 1200, dur: 0.18, vol: 0.7 }); // a close strike cracks first
   const n = 4 + Math.floor(rnd() * 3);

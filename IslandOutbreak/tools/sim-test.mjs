@@ -432,6 +432,16 @@ const rf = fireAt('rifle', [12, 15, 18, 21]);
 check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.length}), ${rf[0] ? rf[0].dmg.toFixed(0) : 0} dmg`);
 { const g = new Weapon('smg'); let n = 0; const L = lineUp([15]); for (let i = 0; i < 60; i++) { g.update(1 / 60); if (g.fire({ cam, ground, zombies: L.zs, muzzle: new THREE.Vector3(), fx, sfx })) n++; } L.done();
   check(GUNS.smg.auto && n >= 12, `SMG fires fast (${n} shots in 1 s)`); }
+// ---- the Crossbow (silent, through 4) and the Flamethrower (a short cone of fire that sets zombies burning)
+const cb = fireAt('crossbow', [10, 12, 14, 16, 18]);
+check(cb.length === 4 && cb[0].dmg >= 150 && GUNS.crossbow.noise === 0 && GUNS.crossbow.silent, `the crossbow is silent and its bolt goes through to a 4th zombie (${cb.length}, ${cb[0] ? cb[0].dmg.toFixed(0) : 0} dmg)`);
+{ const L = lineUp([4, 12]), g = new Weapon('flamer'), a0 = g.ammo; let hits = [];
+  for (let i = 0; i < 20; i++) { g.update(1 / 60); const r = g.fire({ cam, ground, zombies: L.zs, muzzle: cam.position.clone(), fx, sfx }); if (r) hits = hits.concat(r); }
+  const near = hits.filter((h) => h.z === L.zs[0]).length, far = hits.filter((h) => h.z === L.zs[1]).length; L.done();
+  check(GUNS.flamer.auto && near >= 5 && far === 0 && hits.every((h) => h.flame && !h.head) && a0 - g.ammo === near, `the flamethrower burns what is within ${GUNS.flamer.range} m and nothing past it (${near} licks, ${a0 - g.ammo} fuel)`); }
+const loud = ['rifle', 'shotgun', 'smg', 'pistol', 'flamer', 'crossbow'].map((id) => GUNS[id].noise);
+check(loud.every((v, i) => i === 0 || v <= loud[i - 1]) && loud[5] === 0, `a rifle shot carries furthest, a crossbow makes no noise (${loud.join(', ')} m)`);
+check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDER.includes(id) && GUN_UNLOCKS.some((g) => g.id === id) && GUN_MODS.filter((m) => m.gun === id).length === 3 && MISSIONS.some((m) => m.id === id) && GUN_IDS.includes(id)) && /\/s/.test(gunStats('flamer')[0].text), 'the Crossbow and the Flamethrower are in the shop, the Armory (with 3 mods each), the supply drops and the missions');
 { const A = new Arsenal(null, null);
   check(A.w.id === 'pistol' && !A.primary, 'a run without a primary starts with the pistol');
   check(A.give('shotgun') === 'new' && A.w.id === 'shotgun', 'a supply drop gun goes in slot 2 and is drawn');
@@ -618,8 +628,8 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   let most = 0, live = 0;
   for (const [name, D] of Object.entries(RECIPES)) for (let i = 0; i < D.n; i++) { const c = mkCtx(); D.fn(c, c.createGain(), 0, i); most = Math.max(most, c.nodes); live++; }
   check(!bad.length, `all ${Object.keys(RECIPES).length} sound recipes (${live} variations) schedule valid values${bad.length ? `: ${bad.slice(0, 3).join(', ')}` : ''}`);
-  const used = [...['pistol', 'shotgun', 'smg', 'rifle', 'turret'].map((g) => `shot_${g}`), ...['grass', 'wood', 'water'].map((s) => `step_${s}`), ...Object.values(ZVOX), ...LOOPS,
-    ...['pistol', 'shotgun', 'smg', 'rifle'].flatMap((g) => reloadCues(g, 4).concat(shotCues(g)).map((c) => c[1]))];
+  const used = [...['pistol', 'shotgun', 'smg', 'rifle', 'turret', 'crossbow'].map((g) => `shot_${g}`), ...['grass', 'wood', 'water'].map((s) => `step_${s}`), ...Object.values(ZVOX), ...LOOPS,
+    ...['pistol', 'shotgun', 'smg', 'rifle', 'crossbow', 'flamer'].flatMap((g) => reloadCues(g, 4).concat(shotCues(g)).map((c) => c[1]))];
   const src = fs.readFileSync(new URL('../src/sfx.js', import.meta.url), 'utf8'), named = [...src.matchAll(/play\('([a-z_]+)'/g)].map((m) => m[1]);
   check([...used, ...named].every((n) => RECIPES[n]) && BAKE_ORDER.length === Object.keys(RECIPES).length, `every sound the game plays has a recipe, and every recipe gets baked (${new Set([...used, ...named]).size} used)`);
   check(Object.values(RECIPES).every((D) => D.peak > 0 && D.peak <= 1 && D.dur > 0 && D.n >= 1), 'each recipe has a loudness, a length and at least one variation');
@@ -1196,6 +1206,9 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
     for (const s of [-0.75, 0.75]) { const [x, z] = o.horiz ? b.toWorld(o.c, o.fixed + s) : b.toWorld(o.fixed + s, o.c); doors++; if (gB.solids.blocked(x, z, 0.35)) blockedDoors++; }
   }
   check(blockedDoors === 0, `furniture never blocks a doorway (${doors} doorway sides checked, ${blockedDoors} blocked)`);
+  // the spot in front of each searchable piece is free floor (a player stands there, a sleeper lies there)
+  const spots = [...houses.lootSpots()].filter((L) => !L.b.tpl.container), stuck = spots.filter((L) => gB.solids.blocked(L.x, L.z, 0.3));
+  check(spots.length > 60 && !stuck.length, `every search spot is free floor (${spots.length} checked${stuck.length ? `, blocked: ${stuck.map((L) => L.b.tpl.name + ' ' + L.kind).join(', ')}` : ''})`);
   for (const s of S) {
     gB.nav.setGoal(s.land.x, s.land.z, true);
     for (const b of s.blds) for (const r of b.rooms) {

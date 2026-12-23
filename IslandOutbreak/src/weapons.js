@@ -2,14 +2,19 @@
 import * as THREE from 'three';
 
 // magScale: how much of the shop's "+2 rounds" a gun gets; zoom: field of view when aiming;
-// falloff: [full damage up to, 30% damage at] metres; pierce: zombies a bullet goes through
+// falloff: [full damage up to, 30% damage at] metres; pierce: zombies a bullet goes through;
+// noise: how far a shot wakes the sleeping dead (m; 0 is silent); silent: no flash or smoke (the crossbow);
+// flame: a short cone of fire instead of a bullet (spread is its half-angle, range its reach; burn: seconds a hit
+// zombie keeps burning, dps: what the burning does each second)
 export const GUNS = {
-  pistol: { name: 'Pistol', dmg: 34, head: 2, rate: 0.2, mag: 12, reserve: Infinity, reload: 1.1, pellets: 1, spread: 0.0035, range: 140, auto: false, kick: 0.012, magScale: 1, zoom: 46, sound: 'pistol' },
-  shotgun: { name: 'Shotgun', dmg: 17, head: 1.5, rate: 0.85, mag: 6, reserve: 30, reload: 2.1, pellets: 9, spread: 0.034, range: 45, auto: false, kick: 0.06, magScale: 0.5, zoom: 50, falloff: [10, 38], sound: 'shotgun' },
-  smg: { name: 'SMG', dmg: 17, head: 1.8, rate: 0.075, mag: 32, reserve: 160, reload: 1.7, pellets: 1, spread: 0.014, range: 90, auto: true, kick: 0.007, magScale: 2, zoom: 44, sound: 'smg' },
-  rifle: { name: 'Rifle', dmg: 130, head: 2.5, rate: 1.05, mag: 5, reserve: 25, reload: 2.3, pellets: 1, spread: 0.0006, range: 260, auto: false, kick: 0.05, magScale: 0.25, zoom: 20, pierce: 2, sound: 'rifle' },
+  pistol: { name: 'Pistol', dmg: 34, head: 2, rate: 0.2, mag: 12, reserve: Infinity, reload: 1.1, pellets: 1, spread: 0.0035, range: 140, auto: false, kick: 0.012, magScale: 1, zoom: 46, noise: 18, sound: 'pistol' },
+  shotgun: { name: 'Shotgun', dmg: 17, head: 1.5, rate: 0.85, mag: 6, reserve: 30, reload: 2.1, pellets: 9, spread: 0.034, range: 45, auto: false, kick: 0.06, magScale: 0.5, zoom: 50, falloff: [10, 38], noise: 30, sound: 'shotgun' },
+  smg: { name: 'SMG', dmg: 17, head: 1.8, rate: 0.075, mag: 32, reserve: 160, reload: 1.7, pellets: 1, spread: 0.014, range: 90, auto: true, kick: 0.007, magScale: 2, zoom: 44, noise: 22, sound: 'smg' },
+  rifle: { name: 'Rifle', dmg: 130, head: 2.5, rate: 1.05, mag: 5, reserve: 25, reload: 2.3, pellets: 1, spread: 0.0006, range: 260, auto: false, kick: 0.05, magScale: 0.25, zoom: 20, pierce: 2, noise: 36, sound: 'rifle' },
+  crossbow: { name: 'Crossbow', dmg: 150, head: 2.2, rate: 0.3, mag: 1, reserve: 24, reload: 1.35, pellets: 1, spread: 0.0008, range: 160, auto: false, kick: 0.02, magScale: 0, zoom: 30, pierce: 3, noise: 0, silent: true, sound: 'crossbow' },
+  flamer: { name: 'Flamethrower', dmg: 5, head: 1, rate: 0.05, mag: 120, reserve: 360, reload: 2.4, pellets: 1, spread: 0.2, range: 8.5, auto: true, kick: 0.001, magScale: 4, zoom: 52, noise: 8, flame: { burn: 3, dps: 12 }, sound: 'flame' },
 };
-export const PRIMARIES = ['shotgun', 'smg', 'rifle'];
+export const PRIMARIES = ['shotgun', 'smg', 'rifle', 'crossbow', 'flamer'];
 
 const _d = new THREE.Vector3(), _o = new THREE.Vector3(), _hit = new THREE.Vector3(), _m = new THREE.Vector3();
 
@@ -48,8 +53,9 @@ export class Weapon {
     if (this.cool > 0 || this.reloading) return null;
     if (this.ammo <= 0) { ctx.sfx.empty(); this.cool = 0.25; this.startReload(ctx.sfx); return null; }
     this.ammo--; this.cool = this.G.rate;
+    if (this.G.flame) { const hits = this.flameHits(ctx); if (this.ammo === 0) this.startReload(ctx.sfx); return hits; }
     ctx.sfx.shot(this.G.sound);
-    ctx.fx.muzzle(ctx.muzzle);
+    if (!this.G.silent) ctx.fx.muzzle(ctx.muzzle);
     const hits = [];
     ctx.cam.getWorldDirection(_d);
     _o.copy(ctx.cam.position);
@@ -78,6 +84,22 @@ export class Weapon {
       });
     }
     if (this.ammo === 0) this.startReload(ctx.sfx);
+    return hits;
+  }
+  // the flamethrower: every zombie whose middle is inside the cone and in reach, with no wall in between
+  flameHits(ctx) {
+    const o = ctx.muzzle, R = this.G.range, hits = [];
+    ctx.cam.getWorldDirection(_d);
+    if (ctx.sfx.flame) ctx.sfx.flame();
+    if (ctx.fx.flame) ctx.fx.flame(o, _d, R);
+    for (const z of ctx.zombies) {
+      if (!z.alive) continue;
+      z.center(_hit); _m.subVectors(_hit, o); const d = _m.length();
+      if (d > R + z.T.radius || (d > 0.4 && _m.dot(_d) / d < Math.cos(this.G.spread + Math.atan2(z.T.radius * 1.5, d)))) continue; // any part of the body in the cone
+      _m.divideScalar(Math.max(d, 1e-3));
+      if (ctx.houses && d > 0.4 && ctx.houses.rayHit(o, _m, 0, d) > 0) continue;
+      hits.push({ z, head: false, cy: 1, dmg: this.G.dmg, point: _hit.clone(), dir: _m.clone(), flame: true });
+    }
     return hits;
   }
 }

@@ -2,13 +2,15 @@
 // Pure data and logic (no DOM), so it is testable. The numbers come straight from the gun table.
 import { GUNS } from './weapons.js';
 
-export const WEAPON_ORDER = ['pistol', 'shotgun', 'smg', 'rifle'];
+export const WEAPON_ORDER = ['pistol', 'shotgun', 'smg', 'rifle', 'crossbow', 'flamer'];
 export const RARITY_NAMES = { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' };
 export const WEAPON_INFO = {
   pistol: { rarity: 'common', cat: 'sidearm', role: 'Sidearm', desc: 'Always carried. Never runs out of ammo.' },
   shotgun: { rarity: 'rare', cat: 'close', role: 'Close range', desc: '9 pellets. Brutal up close, weak far away.' },
   smg: { rarity: 'epic', cat: 'auto', role: 'Automatic', desc: 'Hold to fire. 32 rounds that go fast.' },
   rifle: { rarity: 'legendary', cat: 'long', role: 'Long range', desc: 'Huge damage, goes through 2 zombies. Right-click to scope.' },
+  crossbow: { rarity: 'epic', cat: 'special', role: 'Silent', desc: 'Makes no sound, so sleepers stay asleep. One bolt at a time, through 3 zombies.' },
+  flamer: { rarity: 'legendary', cat: 'special', role: 'Fire', desc: 'Hold to spray fire 8 m ahead. Everything it touches keeps burning.' },
 };
 export const CATEGORIES = [
   { id: 'all', name: 'All' },
@@ -16,6 +18,7 @@ export const CATEGORIES = [
   { id: 'close', name: 'Close range' },
   { id: 'auto', name: 'Automatic' },
   { id: 'long', name: 'Long range' },
+  { id: 'special', name: 'Special' },
 ];
 // which shop upgrade raises which stat
 export const STAT_UPGRADE = { dmg: 'dmg', mag: 'mag', reload: 'reload' };
@@ -27,8 +30,9 @@ export function gunStats(id, M = {}) {
   const acc = Math.max(0, Math.min(1, 1 - (B.spread * (P.spreadMul || 1)) / 0.04));
   const reload = B.reload * (M.reloadMul || 1) * (P.reloadMul || 1), mag = B.mag + Math.round((M.magAdd || 0) * B.magScale) + (P.magAdd || 0);
   const clamp = (x) => Math.max(0.04, Math.min(1, x));
+  const flame = !!B.flame; // the flamethrower: damage each second, plus the burning
   return [
-    { id: 'dmg', name: 'Damage', k: clamp(dmg / 160), text: B.pellets > 1 ? `${Math.round(per)} x${B.pellets}` : `${Math.round(dmg)}` },
+    { id: 'dmg', name: 'Damage', k: clamp(flame ? (dmg * rps) / 220 : dmg / 160), text: flame ? `${Math.round(dmg * rps)}/s + burn` : B.pellets > 1 ? `${Math.round(per)} x${B.pellets}` : `${Math.round(dmg)}` },
     { id: 'rate', name: 'Fire rate', k: clamp(rps / 14), text: `${rps.toFixed(1)}/s` },
     { id: 'acc', name: 'Accuracy', k: clamp(acc), text: `${Math.round(acc * 100)}%` },
     { id: 'reload', name: 'Reload speed', k: clamp((3 - reload) / 2.5), text: `${reload.toFixed(1)} s` },

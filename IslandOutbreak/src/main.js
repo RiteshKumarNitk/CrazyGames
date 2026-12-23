@@ -1,5 +1,5 @@
 // Island Outbreak: wave-based zombie survival on the Island Rush island.
-// Island, survivor avatar, 4 guns, grenades, pickups and supply drops, 5 zombie types and a boss every
+// Island, survivor avatar, 6 guns, grenades, pickups and supply drops, 5 zombie types and a boss every
 // 10th wave, the wave table, day and night, upgrade cards after every wave, safehouses with lockable doors, coins, shop, avatar editor, minimap and full map.
 import * as THREE from 'three';
 import { makeMaterials } from './island/util.js';
@@ -268,7 +268,7 @@ function refreshCoins() { for (const el of document.querySelectorAll('.coinVal')
 // settings live in the save next to everything else; bad values fall back to the defaults
 function initSettings(S) {
   const num = (v, lo, hi, d) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
-  S.sound = S.sound !== false; S.shake = S.shake !== false;
+  S.sound = S.sound !== false; S.shake = S.shake !== false; S.slowmo = S.slowmo !== false;
   S.vol = num(S.vol, 0, 1, 1); S.sens = num(S.sens, 0.2, 2.5, 1);
   S.touchSens = num(S.touchSens, 0.3, 2.5, 1); S.tSize = num(S.tSize, 0.8, 1.3, LAYOUT_DEFAULTS.size); S.tOpacity = num(S.tOpacity, 0.3, 1, LAYOUT_DEFAULTS.opacity);
   S.tLeft = S.tLeft === true; S.tFloat = S.tFloat === true;
@@ -430,6 +430,7 @@ function landingStat(id, fn) {
 const SLEEPERS = { max: 10, maxPhone: 6, kinds: ['walker', 'walker', 'walker', 'runner'] };
 // a long break: after STRAGGLE.after seconds a few of the dead drift in, one every STRAGGLE.every seconds, at most STRAGGLE.max at a time
 const STRAGGLE = { after: 150, every: 18, max: 4 };
+const NOISE = { breakK: 0.15 }; // seconds a shot in the break adds to the wait before stragglers, per metre of its noise
 function placeSleepers(n, minD) {
   if (DEMO || !houses.blds.length) return 0;
   const cap = Platform.device === 'desktop' ? SLEEPERS.max : SLEEPERS.maxPhone;
@@ -440,7 +441,7 @@ function placeSleepers(n, minD) {
     const L = spots.splice(Math.floor(Math.random() * spots.length), 1)[0];
     const dx = L.px - L.x, dz = L.pz - L.z, d = Math.hypot(dx, dz) || 1, ux = dx / d, uz = dz / d; // towards the furniture
     const hx = L.x - ux * 1.5, hz = L.z - uz * 1.5; // where its head would lie, out in the room
-    if (!houses.buildingAt(hx, hz) || (ground.solids && ground.solids.blocked(hx, hz, 0.3)) || zombies.some((z) => Math.hypot(z.pos.x - L.x, z.pos.z - L.z) < 2.5)) continue;
+    if (!houses.buildingAt(hx, hz) || (ground.solids && (ground.solids.blocked(hx, hz, 0.3) || ground.solids.blocked(L.x, L.z, 0.3))) || zombies.some((z) => Math.hypot(z.pos.x - L.x, z.pos.z - L.z) < 2.5)) continue;
     const z = new Zombie(SLEEPERS.kinds[Math.floor(Math.random() * SLEEPERS.kinds.length)], scene, { hpMul: run.W ? run.W.hpMul : 1 });
     z.sleepAt(L.x, L.z, Math.atan2(ux, uz), ground); zombies.push(z); have++; put++;
   }
@@ -469,7 +470,7 @@ const waveAlive = () => { let n = 0; for (const z of zombies) if (z.alive && !z.
 function straggle(dt) {
   run.idleT += dt;
   if (run.idleT < STRAGGLE.after || state !== 'play') return;
-  if (!run.straggleMsg) { run.straggleMsg = true; toast(`The dead are drifting in. ${waveKey()[0].toUpperCase()}${waveKey().slice(1)} when you are ready.`, 3.2); }
+  if (!run.straggleMsg) { run.straggleMsg = true; toast(`${run.noiseS > 30 ? 'Your gunfire carries: the dead heard it.' : 'The dead are drifting in.'} ${waveKey()[0].toUpperCase()}${waveKey().slice(1)} when you are ready.`, 3.2); }
   run.straggleT -= dt; if (run.straggleT > 0) return;
   run.straggleT = STRAGGLE.every;
   if (zombies.filter((z) => z.extra && z.alive && !(z.sleep > 0)).length >= STRAGGLE.max) return;
@@ -698,8 +699,10 @@ let bannerT = 0, bossCardT = 0;
 // game feel: slow motion for a moment (the last kill of a wave, a boss down, a boss rising), coins flying to the counter
 let slowT = 0, slowDur = 0, slowK = 1, coinsFlying = 0;
 const SLOW = { lastKill: [0.3, 1.3], bossDown: [0.25, 1.8], bossRise: [0.5, 1.2] };
-function slowMo([k, dur]) { if (slowT > 0 && k > slowK) return; slowT = slowDur = dur; slowK = hud && hud.reduced ? Math.max(k, 0.5) : k; }
-function timeScale(dt) { if (slowT <= 0) return 1; slowT -= dt; const u = 1 - Math.max(0, slowT) / slowDur; return u < 0.55 ? slowK : slowK + (1 - slowK) * ((u - 0.55) / 0.45) ** 2; }
+let stopT = 0, stopCool = 0; const HITSTOP = { t: 0.045, cool: 0.3, k: 0.04 }; // a split second of near-stop on a headshot kill
+function hitStop() { if (!save.slowmo || DEMO || stopCool > 0) return; stopT = HITSTOP.t; stopCool = HITSTOP.cool; }
+function slowMo([k, dur]) { if (!save.slowmo || (slowT > 0 && k > slowK)) return false; slowT = slowDur = dur; slowK = hud && hud.reduced ? Math.max(k, 0.5) : k; return true; }
+function timeScale(dt) { stopCool -= dt; if (stopT > 0) { stopT -= dt; return HITSTOP.k; } if (slowT <= 0) return 1; slowT -= dt; const u = 1 - Math.max(0, slowT) / slowDur; return u < 0.55 ? slowK : slowK + (1 - slowK) * ((u - 0.55) / 0.45) ** 2; }
 function coinFly(p, coins) {
   if (!coins || hud.reduced || state !== 'play') return;
   _sp.copy(p).project(camera); if (_sp.z > 1) return;
@@ -728,7 +731,7 @@ function toast(text, dur = 1.8) { const el = $('toast'); el.textContent = text; 
 function startWave(n) {
   const W = waveSpec(n, Math.random, run.rules);
   if (run.idleT > 0 && !DEMO) { save.metrics.breaks = (save.metrics.breaks || 0) + 1; save.metrics.breakS = (save.metrics.breakS || 0) + Math.round(run.idleT); }
-  run.idleT = 0; run.straggleT = 0; run.straggleMsg = false; run.alphaWarn = null;
+  run.idleT = 0; run.straggleT = 0; run.straggleMsg = false; run.alphaWarn = null; run.noiseS = 0;
   run.wave = n; run.W = W; run.queue = W.queue.slice(); run.toSpawn = run.queue.length; run.phase = 'fight';
   run.maxAlive = Math.min(W.maxAlive, Platform.device === 'desktop' ? 40 : 20);
   run.spawnT = 0.5;
@@ -868,21 +871,27 @@ function shoot() {
   fx.gun = null;
   if (!raw) { if (dry) hud.dry(); return; }
   run.shots++;
-  wakeNear(player.pos, SLEEP.shot);
-  sfx.afterShot(W); hud.shot();
+  if (W.G.noise) { // a shot wakes the dead within its noise; in a break it also draws the stragglers sooner
+    wakeNear(player.pos, W.G.noise);
+    if (run.phase === 'break' && !DEMO) { const add = W.G.noise * NOISE.breakK; run.idleT += add; run.noiseS = (run.noiseS || 0) + add; }
+  }
+  if (!W.G.flame || W.ammo === Math.floor(W.G.mag * 0.25)) sfx.afterShot(W); // the flamethrower pings once, as the fuel runs low
+  hud.shot();
   if (fp) vm.fire(W, aiming); // hands, recoil, flash, smoke and casings: looks only
-  else { player.anim.fire(W.ammo); if (!W.G.auto || Math.random() < 0.35) fx.muzzleSmoke(_mz, camera.getWorldDirection(_sp), W.G.auto ? 1 : 2); }
+  else { player.anim.fire(W.ammo); if (!W.G.silent && !W.G.flame && (!W.G.auto || Math.random() < 0.35)) fx.muzzleSmoke(_mz, camera.getWorldDirection(_sp), W.G.auto ? 1 : 2); }
   player.recoil = 1;
   player.pitch = Math.min(1.2, player.pitch + W.G.kick);
   const heavy = W.G.pellets > 1 || W.id === 'rifle';
-  shake = Math.max(shake, heavy ? 0.35 : 0.15);
+  shake = Math.max(shake, heavy ? 0.35 : W.G.flame ? 0.04 : 0.15);
   hud.fire(heavy);
   if (heavy) haptics.fire('heavyShot');
   const adr = adrenalineOn() ? 1.35 : 1;
   // shotgun pellets: one hit (and one number) per zombie
   const byZ = new Map();
   for (const h of raw) { const g = byZ.get(h.z); if (g) { g.dmg += h.dmg; g.head = g.head || h.head; } else byZ.set(h.z, { ...h }); }
+  let flamed = false;
   for (const h of byZ.values()) {
+    if (h.flame) { if (!flamed) { flamed = true; run.hits++; } flameHit(h, W, adr); continue; }
     const helm = h.head && h.z.helmetHp > 0, hd = h.head && !helm; // a helmet takes the headshot: it clangs and counts as no headshot
     run.hits++; if (hd) run.heads++;
     h.dmg *= adr;
@@ -891,9 +900,26 @@ function shoot() {
     if (helm) fx.burst(h.point, 6, 0xffd080, { speed: 5, life: 0.25, size: 0.05, grav: 6 });
     damageNumber(h.point, Math.round(helm ? h.dmg * HELMET_PASS : h.dmg), hd, killed);
     const boss = !!h.z.T.boss;
-    if (killed) { const c = killReward(h.z, hd, W.id); sfx.kill(hd, h.point, h.z.type); if (hd) haptics.fire('head'); hitmark(hd ? 'kill head' : 'kill'); hud.kill(hd, c, boss); if (stats.shock && hd) shockwave(h.z); }
+    if (killed) { const c = killReward(h.z, hd, W.id); sfx.kill(hd, h.point, h.z.type); if (hd) haptics.fire('head'); hitmark(hd ? 'kill head' : 'kill'); hud.kill(hd, c, boss); if (hd) hitStop(); if (stats.shock && hd) shockwave(h.z); }
     else { sfx.hit(hd, h.point, boss || helm ? 'boss' : h.z.type); hitmark(hd ? 'head' : boss || helm ? 'boss' : 'body'); if (boss) hud.bossHit(); }
     if (h.z.helmetOff) { h.z.helmetOff = false; if (!run.helmTip) { run.helmTip = true; toast('Helmet off! Now go for the head', 1.8); } }
+  }
+}
+// a lick of fire: a little damage now, and the zombie keeps burning (burnStep); no number for every tick
+function flameHit(h, W, adr) {
+  const z = h.z, F = W.G.flame;
+  z.burnT = F.burn; z.burnDps = Math.max(z.burnDps || 0, F.dps * (W.G.dmg / GUNS[W.id].dmg));
+  if (z.damage(h.dmg * adr, null, false, 1)) { const c = killReward(z, false, W.id); sfx.kill(false, h.point, z.type); hitmark('kill'); hud.kill(false, c, !!z.T.boss); }
+  else if (time - (run.flameMark || 0) > 0.15) { run.flameMark = time; hitmark('body'); if (z.T.boss) hud.bossHit(); }
+}
+// zombies on fire burn for a few seconds after the flame leaves them; a death by burning is the flamethrower's kill
+function burnStep(dt) {
+  for (const z of zombies) {
+    if (!(z.burnT > 0) || !z.alive) continue;
+    z.burnT -= dt;
+    if (z.damage(z.burnDps * dt, null, false, 1)) { const c = killReward(z, false, 'flamer'); hud.kill(false, c, !!z.T.boss); }
+    else if (Math.random() < dt * 14) fx.burst(z.center(_c), 1, Math.random() < 0.5 ? 0xff8a20 : 0xffc040, { speed: 0.8, up: 2.5, life: 0.45, size: 0.14, grow: 2, grav: -3 });
+    if (z.burnT <= 0) z.burnDps = 0;
   }
 }
 function killReward(z, head, cause = '') {
@@ -910,7 +936,7 @@ function killReward(z, head, cause = '') {
   save.coins += c; run.coins += c;
   coinFly(z.center(new THREE.Vector3()), c);
   if (z.T.boss) slowMo(SLOW.bossDown);
-  else if (!z.extra && run.phase === 'fight' && !run.queue.length && !zombies.some((o) => o.alive && !o.extra)) { slowMo(SLOW.lastKill); run.lastSlow = (run.lastSlow || 0) + 1; } // the last of the wave
+  else if (!z.extra && run.phase === 'fight' && !run.queue.length && !zombies.some((o) => o.alive && !o.extra)) { if (slowMo(SLOW.lastKill)) run.lastSlow = (run.lastSlow || 0) + 1; } // the last of the wave
   const steal = stats.lifesteal + (run.rules.lifesteal || 0); // cards, and the Bloodthirst mutator
   if (steal && player.hp > 0) player.hp = Math.min(player.maxHp, player.hp + steal);
   // drops: a brute always leaves a medkit; the boss a pile of everything
@@ -1554,6 +1580,7 @@ function update(dt) {
   camp.update(dt, zombies, houses, fx, sfx, (z, dmg, dir) => { if (z.damage(dmg, dir)) killReward(z, false, 'turret'); }, state === 'play');
   if (state === 'play' && save.camp.med && player.hp > 0 && player.hp < player.maxHp && houses.houseOf(player.pos.x, player.pos.z) === houses.list[0]) player.hp = Math.min(player.maxHp, player.hp + MED_HPS[save.camp.med] * dt);
   nades.update(dt, ground, houses, (v) => sfx.bounce(v), (p) => blast(p, NADE));
+  burnStep(dt);
   for (let i = zombies.length - 1; i >= 0; i--) {
     const z = zombies[i];
     if (z.dead) { if (z.vanish) z.dispose(); else corpses.add(z); zombies.splice(i, 1); } // the body finishes falling and sinks away in corpses

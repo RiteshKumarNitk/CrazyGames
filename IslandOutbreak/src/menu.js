@@ -102,7 +102,7 @@ export class HomeMenu {
     const nearest = S.missions.slice().sort((a, b) => b.n / b.goal - a.n / a.goal)[0];
     const tiles = [
       { id: 'loadout', icon: ICON.loadout, name: 'Loadout', sub: S.primary ? `Pistol + ${GUNS[S.primary].name}` : 'Pistol only' },
-      { id: 'armory', icon: ICON.armory, name: 'Armory', sub: `${ownedGuns + 1} of 4 guns` },
+      { id: 'armory', icon: ICON.armory, name: 'Armory', sub: `${ownedGuns + 1} of ${WEAPON_ORDER.length} guns` },
       { id: 'upgrades', icon: ICON.upgrades, name: 'Upgrades', sub: `${upLv} of ${upMax} levels` },
       { id: 'avatar', icon: ICON.survivor, name: 'Survivor', sub: 'Look and outfits' },
       { id: 'camp', icon: ICON.camp, name: 'Camp', sub: built ? `${built} of ${CAMP.length} built` : 'Build your base' },
@@ -436,6 +436,7 @@ export class SettingsPanel {
       h += `<div class="set"><b>Vibration</b>${seg('haptics', [[true, 'On'], [false, 'Off']])}<span>A short buzz when you are hit, for headshot kills, melee hits and blasts nearby.</span></div>`;
     }
     h += `<div class="set"><b>Camera shake</b>${seg('shake', [[true, 'On'], [false, 'Off']])}</div>`;
+    h += `<div class="set"><b>Slow motion</b>${seg('slowmo', [[true, 'On'], [false, 'Off']])}<span>The world slows for a moment on the last kill of a wave and on a boss, and stops for a split second on a headshot kill.</span></div>`;
     h += `<div class="set"><b>Blood</b>${seg('blood', [[true, 'On'], [false, 'Off']])}</div>`;
     h += `<div class="set"><b>Danger arrows</b>${seg('threatArrows', [[true, 'On'], [false, 'Off']])}<span>Arrows round the crosshair point at zombies close behind or beside you.</span></div>`;
     h += `<div class="set"><b>Subtitles</b>${seg('subs', [[false, 'Off'], [true, 'On']])}<span>Says what you hear and where from: groans, roars, acid, a ground slam. Works with the sound off.</span></div>`;

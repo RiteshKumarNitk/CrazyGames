@@ -1,12 +1,14 @@
 // Inline SVG icons for the menus and the HUD: weapon silhouettes (filled) and small line icons.
 // Strings only (no DOM), so they cost nothing until a panel draws them.
 
-// side views of the four guns, muzzle to the right
+// side views of the guns, muzzle to the right
 export const GUN_ICONS = {
   pistol: '<svg viewBox="0 0 72 40" fill="currentColor" aria-hidden="true"><path d="M8 9h52l3 2v3h4v3h-4v2H36l-1 3c-.6 2-2 3-4 3h-3l-4 12H11l4.5-16L13 19H8z"/><path d="M27 19h7v2.5c0 1.6-1.2 2.5-2.6 2.5H27z" opacity=".55"/><rect x="40" y="12" width="16" height="1.6" opacity=".4"/></svg>',
   shotgun: '<svg viewBox="0 0 170 40" fill="currentColor" aria-hidden="true"><path d="M2 15l36-5h22v4h106v5H60v5H40l-6 2-22 7H2z"/><rect x="64" y="20" width="84" height="4"/><path d="M72 18h34l2 3v5l-2 2H72l-2-2v-5z"/><path d="M44 24h9l-3 9h-7z" opacity=".55"/></svg>',
   smg: '<svg viewBox="0 0 124 40" fill="currentColor" aria-hidden="true"><path d="M30 10h66v4h14v5H96v4H30z"/><path d="M52 23h10l-3 15h-9z"/><path d="M72 23h9l-3 11h-8z"/><path d="M4 12h26v4H8v10h-4z" opacity=".8"/><rect x="40" y="6" width="22" height="4" rx="1"/></svg>',
   rifle: '<svg viewBox="0 0 184 40" fill="currentColor" aria-hidden="true"><path d="M2 15l46-4h66v4h66v4h-66v4H52l-30 8H2z"/><rect x="62" y="3" width="40" height="7" rx="3"/><rect x="68" y="10" width="4" height="2"/><rect x="92" y="10" width="4" height="2"/><path d="M84 23h10v10h-9z"/><path d="M64 23h8l-2 10h-7z" opacity=".55"/></svg>',
+  crossbow: '<svg viewBox="0 0 152 40" fill="currentColor" aria-hidden="true"><path d="M2 16l30-3h86v6H40l-4 3-22 8H2z"/><path d="M40 19h10l-3 13h-8z" opacity=".55"/><rect x="113" y="3" width="6" height="34" rx="2.5"/><path d="M115 5L72 14.5h3.5L116 7.5zM115 35L72 18.5h3.5L116 32.5z" opacity=".6"/><rect x="56" y="10.5" width="88" height="2"/><path d="M144 8.5l7 3-7 3z"/><path d="M56 9l-5-3v10l5-3z" opacity=".7"/></svg>',
+  flamer: '<svg viewBox="0 0 162 40" fill="currentColor" aria-hidden="true"><path d="M4 12h30v4H10v12H4z" opacity=".8"/><path d="M30 10h104v8H30z"/><rect x="134" y="7" width="12" height="14" rx="2"/><path d="M146 11h6l8 3-8 3h-6z" opacity=".55"/><rect x="56" y="21" width="56" height="12" rx="6"/><path d="M40 18h10l-3 14h-8z"/><path d="M118 18h8l-2 12h-7z"/><rect x="60" y="5" width="44" height="4" rx="1" opacity=".5"/></svg>',
 };
 
 const line = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter" aria-hidden="true" ${extra}>${d}</svg>`;

@@ -339,6 +339,42 @@ const scenarios = {
     check(!errs.length, `feel: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
+  // the new guns: the Crossbow lets sleepers sleep, the Flamethrower sets zombies burning; gunfire in a break carries;
+  // slow motion can be turned off
+  async arms() {
+    const { page, errs } = await open({ save: { best: 13, coins: 300, guns: ['crossbow', 'flamer'], primary: 'crossbow' }, q: '&land=fuel' });
+    await page.evaluate(() => document.querySelector('[data-panel="armory"]').click()); await sleep(400);
+    const ar = await page.evaluate(() => document.getElementById('panelArmory').innerText);
+    check(/Crossbow/.test(ar) && /Flamethrower/.test(ar) && /Special/.test(ar), 'arms: the Armory lists the Crossbow and the Flamethrower under Special');
+    await page.evaluate(() => { const b = document.querySelector('#panelArmory [data-act=back]') || document.getElementById('sheetBack'); b.click(); }); await sleep(300);
+    await play(page);
+    // a crossbow bolt makes no noise: a sleeper 8 m away sleeps on; a pistol shot wakes it
+    const c = await page.evaluate(() => {
+      const D = window.__dbg; D.calm(); for (const z of D.zombies) z.alive = false; D.step(2);
+      const sl = D.spawn('walker', 8, 3); sl.sleepAt(sl.pos.x, sl.pos.z, 0, D.ground); const gun = D.arsenal.w.id;
+      D.fire(); D.step(3); const slept = sl.sleep > 0 && sl.wakeT === 0;
+      D.arsenal.select(0); D.step(12); D.fire(); D.step(3);
+      return { gun, slept, woke: sl.wakeT > 0 || sl.sleep === 0 };
+    });
+    check(c.gun === 'crossbow' && c.slept && c.woke, 'arms: a crossbow shot leaves a sleeper asleep; a pistol shot wakes it');
+    // the flamethrower: a zombie it touches keeps burning after the flame stops, and burns to death
+    const f = await page.evaluate(() => {
+      const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2); D.arsenal.give('flamer'); D.step(12); D.player.pitch = 0;
+      const z = D.spawn('walker', 4, 0); z.rise = 0; const k0 = D.run.kills; D.hold(true); for (let i = 0; i < 60 && z.hp > 30; i++) D.step(1); D.hold(false); D.step(1);
+      const burning = z.burnT > 0, hp1 = z.hp; z.place(z.pos.x + 30, z.pos.z, D.ground); D.step(20); // carried off out of reach: it burns on
+      const hp2 = z.hp; for (let i = 0; i < 200 && z.alive; i++) D.step(1);
+      return { gun: D.arsenal.w.id, burning, burnt: hp2 < hp1, dead: !z.alive, kills: D.run.kills - k0, hp1: Math.round(hp1) };
+    });
+    check(f.gun === 'flamer' && f.burning && f.burnt && f.dead && f.kills === 1, `arms: the flamethrower sets a zombie burning, and it burns on to its death (${JSON.stringify(f)})`);
+    // gunfire in a break carries: a rifle shot brings the stragglers sooner
+    const n = await page.evaluate(() => { const D = window.__dbg; D.arsenal.give('rifle'); D.step(12); const t0 = D.run.idleT; D.fire(); D.step(2); return { phase: D.run.phase, add: D.run.idleT - t0 }; });
+    check(n.phase === 'break' && n.add > 5, `arms: a rifle shot in the break brings the stragglers ${n.add.toFixed(1)} s sooner`);
+    // Slow motion: Off: the last kill of a wave does not slow the world
+    const s = await page.evaluate(() => { const D = window.__dbg; D.save.slowmo = false; D.wave(1); D.run.queue.length = 0; for (const z of D.zombies) z.alive = false; D.step(2); const l0 = D.run.lastSlow || 0; const z = D.spawn('walker', 6, 0); z.rise = 0; D.step(1); D.slay(z); return (D.run.lastSlow || 0) - l0; });
+    check(s === 0, 'arms: with Slow motion turned off the last kill of a wave does not slow the world');
+    check(!errs.length, `arms: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
   // the player's own controls: the phone button layout editor and safe grenade, then key rebinding on a computer
   async controls() {
     const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 3 } });

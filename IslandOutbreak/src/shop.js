@@ -57,6 +57,8 @@ export const GUN_UNLOCKS = [
   { id: 'shotgun', name: 'Shotgun', desc: '9 pellets. Brutal up close, weak far away.', price: 300 },
   { id: 'smg', name: 'SMG', desc: 'Hold to fire. 32 rounds, fast.', price: 600 },
   { id: 'rifle', name: 'Rifle', desc: 'Huge damage, goes through 2 zombies. Right-click to scope.', price: 900 },
+  { id: 'crossbow', name: 'Crossbow', desc: 'Silent: sleepers stay asleep. Bolts go through 3 zombies.', price: 750 },
+  { id: 'flamer', name: 'Flamethrower', desc: 'Sprays fire 8 m ahead; everything it touches keeps burning.', price: 1100 },
 ];
 // gun mods: three per gun, each bought once in the Armory and always fitted after that (only to its own gun)
 export const GUN_MODS = [
@@ -71,6 +73,12 @@ export const GUN_MODS = [
   { id: 'm_release', gun: 'smg', name: 'Quick Release', desc: 'Reloads 20% faster', price: 340, reloadMul: 0.8 },
   { id: 'r_barrel', gun: 'rifle', name: 'Match Barrel', desc: '+20% damage', price: 480, dmgMul: 1.2 },
   { id: 'r_bolt', gun: 'rifle', name: 'Straight-Pull Bolt', desc: 'Fires 15% faster', price: 420, rateMul: 0.85 },
+  { id: 'c_limbs', gun: 'crossbow', name: 'Heavy Limbs', desc: '+20% damage', price: 420, dmgMul: 1.2 },
+  { id: 'c_crank', gun: 'crossbow', name: 'Cranequin', desc: 'Reloads 25% faster', price: 400, reloadMul: 0.75 },
+  { id: 'c_quiver', gun: 'crossbow', name: 'Side Quiver', desc: '+1 bolt loaded, so two shots before a reload', price: 460, magAdd: 1 },
+  { id: 'f_tank', gun: 'flamer', name: 'Big Tank', desc: '+40 fuel per tank', price: 450, magAdd: 40 },
+  { id: 'f_nozzle', gun: 'flamer', name: 'Wide Nozzle', desc: 'The cone of fire is 30% wider', price: 420, spreadMul: 1.3 },
+  { id: 'f_napalm', gun: 'flamer', name: 'Napalm Mix', desc: '+25% fire damage, and the burning too', price: 520, dmgMul: 1.25 },
   { id: 'r_clips', gun: 'rifle', name: 'Stripper Clips', desc: 'Reloads 20% faster and +1 round', price: 400, reloadMul: 0.8, magAdd: 1 },
 ];
 // what the bought mods add, per gun: { pistol: { dmgMul, magAdd, rateMul, reloadMul, spreadMul }, ... }

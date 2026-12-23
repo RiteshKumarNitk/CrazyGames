@@ -117,34 +117,34 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-Committed up to `cdc44a3`: the sites with buildings, the random landing with the helicopter, the player-paced
-break and Continue (`5c0fb0c`); sleepers, boarding up doorways, search spots on the maps, long-break stragglers,
-local analytics (`save.landings`, Records) and Hounds (`dd1d5c4`); the Alpha Hound, the Firefighter, sleeping dog
-packs and fewer sleepers at hard landings (`cdc44a3`). Sleepers and stragglers have `z.extra = true`: never
-counted for a wave's end.
+Committed up to `df7ad00`: the sites with buildings, the random landing, the player-paced break and Continue
+(`5c0fb0c`); sleepers, boarded doorways, search spots on the maps, stragglers, local analytics and Hounds
+(`dd1d5c4`); the Alpha Hound, the Firefighter, sleeping dog packs, fewer sleepers at hard landings (`cdc44a3`); the
+Screamer, the Alpha's warning howl, falling helmets, slow motion, the boss card and flying coins (`df7ad00`).
+Sleepers and stragglers have `z.extra = true`: never counted for a wave's end.
 
 Not committed at handoff (check `git status`; the owner may have committed since). The owner said "implement them
 all" to these ideas:
-- **The Alpha's warning**: `alphaWarning()` and `run.alphaWarn` in main.js (a howl far off, `sfx.howlFar`, a ring
-  mark on both maps, then the Alpha rises there `ALPHA_WARN` s later); the Alpha always shows on the mini map.
-- **The helmet falls**: `Drops` in `src/zombies.js` (updated and cleared with `Corpses`; the rig keeps
-  `helmetGeo`).
-- **Screamer** (`screamer` in TYPES with `scream`; `screamT`/`screamAnim` in `src/zombies.js`; its body in
-  `src/zombieModel.js`; wave 9 intro; `zev.scream` in main.js; `sfx.shriek`, because `sfx.scream` already exists for
-  the zombie voice).
-- **Game feel**: `slowMo`, `timeScale`, `SLOW`, `coinFly`, `bossIntro` and `#bossCard` (main.js, index.html).
-- **Debug**: `__dbg.dogPack()` places a sleeping pack; `__dbg.slay(z)` kills with the full kill reward.
-- **Checks**: unit tests for all of it; the `feel` e2e scenario.
+- **Crossbow and Flamethrower** (`crossbow`, `flamer` in `GUNS` and `PRIMARIES`; `silent`, `flame`, `flameHits` in
+  `src/weapons.js`; designs in `src/gunModels.js` with `noEject`; `FEEL` in `src/viewmodel.js`; `fx.flame`;
+  `sfx.flame` is live, not baked; `shot_crossbow` recipe; `flameHit` and `burnStep` in main.js; shop, mods, Armory
+  category Special, icons, missions). Adding a gun touches all of those plus `HAND_SCALE`, `GUN_SCALE`, `KICK`,
+  `TRACER`, `FLASH`, `DRY`, `DRAW_PITCH` and `reloadCues`.
+- **Noise**: `noise` per gun in `GUNS`; `NOISE.breakK` and `run.noiseS` in main.js.
+- **Hit-stop** (`hitStop`, `HITSTOP`) and **Settings > Slow motion** (`save.slowmo`).
+- **Checks**: unit tests for the guns and noise; the `arms` e2e scenario. The hit-stop has no automatic check.
+- **Fix**: the metre in front of every searchable piece of furniture stays clear (`fronts` in `placeFurniture`).
+  Before, a crate could stand in front of a cabinet (rooms overlap: a warehouse's store holds its office), and a
+  sleeper put there lay inside the crate; that made the `desktop` e2e check fail about one run in ten.
 
 Kept for later, from a reference picture the owner sent: a bigger container yard, ornate guns.
 
 ## Open ideas the owner has heard but not yet ordered
 
-- New guns: Assault Rifle, Crossbow, Flamethrower, Grenade Launcher, Revolver, a Minigun drop.
+- New guns: Assault Rifle, Grenade Launcher, Revolver, a Minigun drop.
 - Mobile controls: layout presets, a grenade aim arc (hold and drag), a first-run hint about the layout editor.
 - Gamepad support on computers.
-- Zombies drawn by noise (gunshots pulling the dead from further off).
-- Game feel: hit-stop on a headshot kill.
+- A suppressor mod (less noise) for the pistol and the SMG.
 - Analytics on which buttons players move or hide.
 
 ## Needs the owner, not an agent

@@ -16,6 +16,8 @@ export const MISSIONS = [
   { id: 'brute', ev: 'kill', goals: [3, 8, 20], test: (d) => d.type === 'brute', text: (g) => `Bring down ${g} Brutes` },
   { id: 'boom', ev: 'kill', goals: [10, 30, 80], test: (d) => d.cause === 'grenade' || d.cause === 'bloater', text: (g) => `Defeat ${g} zombies with explosions` },
   { id: 'shotgun', ev: 'kill', goals: [30, 80, 200], test: (d) => d.cause === 'shotgun', text: (g) => `Defeat ${g} zombies with the shotgun` },
+  { id: 'crossbow', ev: 'kill', goals: [20, 60, 150], test: (d) => d.cause === 'crossbow', when: (s) => (s.guns || []).includes('crossbow'), text: (g) => `Defeat ${g} zombies with the Crossbow` },
+  { id: 'flamer', ev: 'kill', goals: [30, 90, 220], test: (d) => d.cause === 'flamer', when: (s) => (s.guns || []).includes('flamer'), text: (g) => `Burn ${g} zombies with the Flamethrower` },
   { id: 'smg', ev: 'kill', goals: [40, 100, 250], test: (d) => d.cause === 'smg', text: (g) => `Defeat ${g} zombies with the SMG` },
   { id: 'rifle', ev: 'kill', goals: [20, 50, 120], test: (d) => d.cause === 'rifle', text: (g) => `Defeat ${g} zombies with the rifle` },
   { id: 'turret', ev: 'kill', goals: [20, 60, 150], test: (d) => d.cause === 'turret', when: (s) => s.camp && s.camp.turret > 0, text: (g) => `Your turret defeats ${g} zombies` },

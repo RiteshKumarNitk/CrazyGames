@@ -223,6 +223,9 @@ export class Building {
     }
     if (this.tpl.open) for (const sx of this.tpl.open === 2 ? [-1, 1] : [1]) zones.push(sx > 0 ? [this.tpl.w / 2 - 1.6, this.tpl.w / 2 + 1, -2, 2] : [-this.tpl.w / 2 - 1, -this.tpl.w / 2 + 1.6, -2, 2]);
     const hit = (a, list) => list.some((b) => a[0] < b[1] - 0.02 && a[1] > b[0] + 0.02 && a[2] < b[3] - 0.02 && a[3] > b[2] + 0.02);
+    // the floor in front of a searchable piece (FRONT m deep) stays clear, so the player and a sleeper fit there;
+    // rooms can overlap (a warehouse's store holds its office), so this list is kept across the rooms
+    const fronts = [], FRONT = 1;
     for (const room of this.rooms) {
       const I = ROOM_ITEMS[room.kind]; if (!I) continue;
       const taken = this.furn.map((f) => [f.x - f.hx, f.x + f.hx, f.z - f.hz, f.z + f.hz]);
@@ -243,8 +246,10 @@ export class Building {
             const u = lo + half + (((start + t) % (n + 1)) * (hi - lo - F.w)) / Math.max(1, n);
             const x = along ? u : side === 'w' ? ix0 + F.d / 2 : ix1 - F.d / 2, z = along ? (side === 'n' ? iz0 + F.d / 2 : iz1 - F.d / 2) : u;
             const hx = along ? F.w / 2 : F.d / 2, hz = along ? F.d / 2 : F.w / 2, r = [x - hx, x + hx, z - hz, z + hz];
-            if (hit(r, zones) || hit(r, taken) || (F.tall && hit(r, wins))) continue;
-            this.addItem(id, x, z, rot, hx, hz, F.h); taken.push(r); placed = true;
+            const fx = Math.sin(rot), fz = Math.cos(rot), fd = (along ? hz : hx) + FRONT / 2, cx = x + fx * fd, cz = z + fz * fd;
+            const front = along ? [cx - hx, cx + hx, cz - FRONT / 2, cz + FRONT / 2] : [cx - FRONT / 2, cx + FRONT / 2, cz - hz, cz + hz];
+            if (hit(r, zones) || hit(r, taken) || hit(r, fronts) || (F.tall && hit(r, wins)) || (F.loot && hit(front, taken))) continue;
+            this.addItem(id, x, z, rot, hx, hz, F.h); taken.push(r); if (F.loot) fronts.push(front); placed = true;
           }
         }
       }
@@ -255,7 +260,7 @@ export class Building {
         for (const [ox, oz] of [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [2.4, 1], [-2.4, -1]]) {
           const x = cx + ox, z = cz + oz, r = [x - hx - 0.6, x + hx + 0.6, z - hz - 0.6, z + hz + 0.6];
           if (x - hx < ix0 + 0.9 || x + hx > ix1 - 0.9 || z - hz < iz0 + 0.9 || z + hz > iz1 - 0.9) continue;
-          if (hit(r, zones) || (!F.flat && hit(r, taken))) continue;
+          if (hit(r, zones) || (!F.flat && (hit(r, taken) || hit([x - hx, x + hx, z - hz, z + hz], fronts)))) continue;
           this.addItem(id, x, z, rot, hx, hz, F.h); if (!F.flat) taken.push([x - hx, x + hx, z - hz, z + hz]); break;
         }
       }

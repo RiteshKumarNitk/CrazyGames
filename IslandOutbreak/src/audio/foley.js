@@ -9,7 +9,9 @@ const SLIDE = [[0.83, 'slide_pull', 0.9], [0.875, 'slide_release', 1]];
 const HANDLE = [[0.83, 'charge_pull', 0.9], [0.875, 'charge_release', 1]];
 
 // the shotgun: one shell after another (each pushed home half way through its share of 0.1-0.82), then the pump
+const BOLT = [[0.02, 'cloth', 0.5], [0.14, 'pouch', 0.6], [0.4, 'cloth', 0.4], [0.62, 'mag_in', 0.6], [0.83, 'charge_pull', 0.9], [0.875, 'charge_release', 1]]; // a crossbow bolt laid in, the string cocked
 export function reloadCues(id, shells = 1) {
+  if (id === 'crossbow') return BOLT;
   if (id === 'shotgun') {
     const n = Math.max(1, Math.min(8, shells)), L = 0.72 / n, cues = [[0.02, 'cloth', 0.5]];
     for (let k = 0; k < n; k++) cues.push([0.1 + k * L + 0.5 * L, 'shell_in', 1]);
