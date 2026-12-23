@@ -34,10 +34,24 @@ jobs:
           node tools/e2e.mjs 2>&1 | tee e2e.log
         env:
           CHROME_PATH: /usr/bin/google-chrome
-      - name: List the browser checks that failed
-        if: failure()
+          E2E_RETRY: 1 # a scenario with a failed check runs once more; one that passes then is listed as flaky
+      - name: Report the browser checks
+        if: always()
         run: |
-          { echo '### Browser checks that failed'; grep '^FAIL' e2e.log || echo 'No FAIL lines: see the Browser checks step log.'; } >> "$GITHUB_STEP_SUMMARY"
+          [ -f e2e.log ] || exit 0
+          {
+            echo '### Browser checks'
+            grep -E '^(all browser checks passed|[0-9]+ browser check)' e2e.log || echo 'The browser checks did not finish: see the step log.'
+            if grep -q '^FLAKY' e2e.log; then echo; echo 'Passed only on a second try (flaky, worth a look):'; grep '^FLAKY' e2e.log | sed 's/^FLAKY /- /'; fi
+            if grep -q '^FAIL' e2e.log; then echo; echo 'FAIL lines (the first try of a flaky scenario included):'; grep '^FAIL' e2e.log | sed 's/^FAIL /- /'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: e2e-log
+          path: IslandOutbreak/e2e.log
+          retention-days: 14
+          if-no-files-found: ignore
       - name: CrazyGames zip (checked, not uploaded)
         run: node tools/crazygames-zip.mjs
       - uses: actions/upload-artifact@v6

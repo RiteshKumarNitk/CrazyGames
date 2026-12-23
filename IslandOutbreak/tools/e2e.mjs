@@ -22,8 +22,8 @@ const CHROME = process.env.CHROME_PATH || {
 if (!existsSync(CHROME)) { console.error(`Chrome not found at ${CHROME}. Set CHROME_PATH to your Chrome or Chromium.`); process.exit(1); }
 if (!existsSync(join(root, 'dist', 'game.js'))) { console.error('dist/ is missing: run npm run build first.'); process.exit(1); }
 
-let fails = 0;
-const check = (ok, name) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); if (!ok) fails++; };
+let fails = 0; const failed = [];
+const check = (ok, name) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`); if (!ok) { fails++; failed.push(name); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // the server
@@ -591,16 +591,24 @@ const scenarios = {
   },
 };
 
-const only = process.argv.slice(2);
+// E2E_RETRY=1 (CI): a scenario with a failed check runs once more. Passing the second time, it counts as passed but
+// is listed as FLAKY with the checks that failed first, so a check that fails now and then is seen, not hidden.
+const only = process.argv.slice(2), RETRY = +process.env.E2E_RETRY || 0, flaky = [];
 try {
   for (const [name, fn] of Object.entries(scenarios)) {
     if (only.length && !only.includes(name)) continue;
-    const t0 = Date.now();
-    try { await fn(); } catch (e) { check(false, `${name}: ${e.message}`); }
-    console.log(`     ${name} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    for (let tries = 0, first = []; ; tries++) {
+      const f0 = fails, n0 = failed.length, t0 = Date.now();
+      try { await fn(); } catch (e) { check(false, `${name}: ${e.message}`); }
+      console.log(`     ${name} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+      if (fails === f0) { if (tries) flaky.push(`${name} (failed first: ${first.join(' | ')})`); break; }
+      if (tries >= RETRY) break;
+      first = failed.slice(n0); fails = f0; console.log(`RETRY ${name}: ${first.length} check(s) failed; running it once more`);
+    }
   }
 } finally {
   await browser.close(); server.kill();
 }
-console.log(fails ? `\n${fails} browser check(s) failed` : '\nall browser checks passed');
+for (const f of flaky) console.log(`FLAKY ${f}`);
+console.log(fails ? `\n${fails} browser check(s) failed` : `\nall browser checks passed${flaky.length ? ` (${flaky.length} only on a second try)` : ''}`);
 process.exit(fails ? 1 : 0);

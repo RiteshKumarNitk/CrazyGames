@@ -145,8 +145,11 @@ not frame rates.
 
 GitHub Actions (`.github/workflows/island-outbreak.yml`, in the repository root): on every push or pull request
 that touches `IslandOutbreak/` it runs `npm ci`, `npm test`, the build, the browser checks (Linux Chrome) and the
-CrazyGames zip check, and keeps the zip as a download for 14 days. When a browser check fails, the run's summary
-page lists the FAIL lines. The actions are the Node 24 versions (checkout v5, setup-node v5, upload-artifact v6).
+CrazyGames zip check, and keeps the zip as a download for 14 days. On CI the browser checks run with `E2E_RETRY=1`:
+a scenario with a failed check runs once more, and if it passes then, the run passes but its summary page lists it
+as flaky with the checks that failed the first time. A real failure is listed there too, and the whole browser log
+is kept as the run's `e2e-log` download for 14 days (downloads need a GitHub login). The actions are the Node 24
+versions (checkout v5, setup-node v5, upload-artifact v6).
 
 CrazyGames build: `npm run crazygames` builds and writes `release/island-outbreak-crazygames.zip` (index.html at the
 root, git-ignored) only after checking it against docs.crazygames.com/requirements/technical/: at most 1500 files,
