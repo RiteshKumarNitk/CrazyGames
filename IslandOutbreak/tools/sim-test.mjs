@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { Track, ISLAND1, CAMP } from '../src/island/track.js';
 import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
-import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE, HELMET_PASS } from '../src/zombies.js';
+import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE, HELMET_PASS, Drops, Corpses } from '../src/zombies.js';
 import { buildZombieRig, KINDS, VARIANTS } from '../src/zombieModel.js';
 import { waveSpec, isNight, isBoss, INTRO, bossFor, PACK, alphaChance } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
@@ -1311,6 +1311,34 @@ check(rf.length === 3 && rf[0].dmg >= 100, `rifle goes through 3 zombies (${rf.l
   ff.dispose(); const ff2 = new Zombie('firefighter', scene);
   check(ff2.helmetHp === TYPES.firefighter.helmet && ff2.rig.helmet.scale.x === 1, 'the next firefighter has its helmet on again (rigs are reused)');
   ff2.dispose();
+  // the knocked-off helmet: thrown away from the shot, it lands, lies still a while, then sinks and is gone
+  const ff3 = new Zombie('firefighter', scene); ff3.place(site.land.x, site.land.z, gB); ff3.rise = 0; Drops.clear();
+  ff3.damage(80, new THREE.Vector3(1, 0, 0), true);
+  const drop = Drops.list[0], hx0 = drop ? drop.m.position.x : 0, cps = new Corpses(4);
+  for (let i = 0; i < 60 * 3; i++) cps.update(dt, gB);
+  const landed = drop && drop.rest && Math.abs(drop.m.position.y - gB.height(drop.m.position.x, drop.m.position.z)) < 0.3 && drop.m.position.x > hx0 + 0.5;
+  for (let i = 0; i < 60 * (Drops.LIE + Drops.SINK); i++) cps.update(dt, gB);
+  check(Drops.list.length === 0 && landed && !drop.m.parent, 'a knocked-off helmet flies away from the shot, lands, lies a while and sinks away');
+  ff3.dispose();
+
+  // ---- the Screamer: from wave 9 it stands off and screams when it sees you; sleepers near it wake, the rest come on faster
+  const w9 = waveSpec(9).queue, SC = TYPES.screamer.scream;
+  check(INTRO[9] === 'screamer' && w9[1] === 'screamer' && w9[4] === 'screamer' && !waveSpec(8).queue.includes('screamer') && KINDS.includes('screamer'), 'the Screamer first comes at wave 9');
+  const PS = new Player(scene, gB, houses); PS.spawn(site.land.x, site.land.z, 0);
+  const sc = new Zombie('screamer', scene); sc.place(site.land.x + 12, site.land.z, gB); sc.rise = 0; sc.screamT = 0;
+  const near = new Zombie('walker', scene); near.sleepAt(site.land.x + 12, site.land.z + 6, 0, gB);
+  const far = new Zombie('walker', scene); far.sleepAt(site.land.x + 12 + SC.range + 6, site.land.z, 0, gB);
+  const awake = new Zombie('runner', scene); awake.place(site.land.x + 16, site.land.z - 4, gB); awake.rise = 0;
+  const allS = [sc, near, far, awake]; let screams = 0;
+  const evS = { scream: (z) => { screams++; for (const o of allS) { if (o === z || Math.hypot(o.pos.x - z.pos.x, o.pos.z - z.pos.z) > z.T.scream.range) continue; if (o.sleep > 0) o.wake(); else o.rallyT = z.T.scream.rally; } } };
+  let bit = 0; for (let i = 0; i < 60; i++) sc.update(dt, PS, allS, gB, () => { bit++; }, houses, null, evS);
+  check(screams === 1 && near.wakeT > 0 && far.sleep > 0 && far.wakeT === 0 && awake.rallyT > 0 && !bit, `a Screamer's scream wakes sleepers within ${SC.range} m and drives the rest on`);
+  sc.screamT = 99; sc.screamAnim = 0; const sp0 = sc.pos.clone(); for (let i = 0; i < 60; i++) sc.update(dt, PS, allS, gB, () => {}, houses, null, evS);
+  check(sc.pos.distanceTo(sp0) < 0.3 && sc.pos.distanceTo(PS.pos) > SC.close, `between ${SC.close} and ${SC.keep} m it stands and stares instead of closing in`);
+  const scm = MISSIONS.find((m) => m.id === 'screamer');
+  check(scm && !scm.when({ best: 8 }) && scm.when({ best: 9 }) && scm.test({ type: 'screamer' }), 'the Screamer mission comes once a player has seen wave 9');
+  for (const z of allS) z.dispose();
+
   // a sleeping dog lies on its side, low
   const sd = new Zombie('hound', scene); sd.sleepAt(site.land.x, site.land.z, 0, gB);
   check(sd.headPoint(new THREE.Vector3()).y - sd.pos.y < 0.45 && Math.abs(sd.rig.body.rotation.z) > 1.3, 'a hound asleep lies on its side');

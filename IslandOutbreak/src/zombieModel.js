@@ -7,6 +7,7 @@
 //   Boss     armour-like chitin plates with glowing purple cracks, bone spikes, horns, four eyes
 //   Hound    a rotting dog on four legs: mangy fur, bare ribs, a ridge of spine, red eyes (a rig of its own shape)
 //   Alpha    a bigger, darker hound with a mane of bone spikes and yellow eyes; it leads a pack
+//   Screamer  gaunt and pale in a torn grey dress, long stringy hair, a jaw that drops wide and a magenta-lit throat
 //   Firefighter  a turnout coat and trousers with reflective bands, an air tank, and a helmet that can be shot off
 // Geometry is built once per type and variant and shared by every zombie that uses it, so a crowd stays
 // cheap (one material for all skin and cloth). The rig keeps the limb names of characters.js and adds
@@ -15,7 +16,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const SKIN = [0x8c9a7c, 0x9c9a88, 0x7c8a6c, 0xa39b8a, 0x8a8f86];
-const KIND_SKIN = { alpha: [0x2e2a28, 0x3a302a, 0x342c26], firefighter: [0x8c9a7c, 0x9c9a88], hound: [0x5e4e3e, 0x3e3630, 0x6e5e4a, 0x4a4440], howler: [0x5a666a, 0x525e64], climber: [0xa8aca4, 0x9aa09a], brute: [0x7a8070, 0x6e7466], spitter: [0x8fa07e, 0x86997a], bloater: [0xaaa676, 0x9ea070], boss: [0x6c6470, 0x625a68] };
+const KIND_SKIN = { screamer: [0xb4b0a4, 0xa8a49c, 0xbab2a6], alpha: [0x2e2a28, 0x3a302a, 0x342c26], firefighter: [0x8c9a7c, 0x9c9a88], hound: [0x5e4e3e, 0x3e3630, 0x6e5e4a, 0x4a4440], howler: [0x5a666a, 0x525e64], climber: [0xa8aca4, 0x9aa09a], brute: [0x7a8070, 0x6e7466], spitter: [0x8fa07e, 0x86997a], bloater: [0xaaa676, 0x9ea070], boss: [0x6c6470, 0x625a68] };
 const SHIRT = [0x8a7660, 0x6e7c8a, 0x8e4c40, 0xa8a088, 0x5e6e52, 0x6a6078];
 const HOODIE = [0x8a2a24, 0x9a3424, 0x2e3440, 0x3a3a3c]; // runners: mostly red, so a sprinting one is easy to pick out
 const PANTS = [0x56606e, 0x6a5a46, 0x707066, 0x4c5a6a];
@@ -34,7 +35,7 @@ const FLASH = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: t
 const FLASH_HEAD = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x9a9280 });
 const EYE = [new THREE.MeshBasicMaterial({ color: 0xe6ee8a }), new THREE.MeshBasicMaterial({ color: 0xf2f4e4 }), new THREE.MeshBasicMaterial({ color: 0xff7a4a })];
 // per-type glow (eyes, sores, sacs, cracks): runners red, spitters acid green, bloaters sickly yellow
-const KIND_EYE = { alpha: new THREE.MeshBasicMaterial({ color: 0xffd23a }), hound: new THREE.MeshBasicMaterial({ color: 0xff5a1a }), howler: new THREE.MeshBasicMaterial({ color: 0xc8ff3a }), climber: new THREE.MeshBasicMaterial({ color: 0x4ae0ff }), runner: new THREE.MeshBasicMaterial({ color: 0xff3a2a }), spitter: new THREE.MeshBasicMaterial({ color: 0x9cff3a }), bloater: new THREE.MeshBasicMaterial({ color: 0xffe04a }), brute: new THREE.MeshBasicMaterial({ color: 0xff8a2a }), boss: new THREE.MeshBasicMaterial({ color: 0xd84aff }) };
+const KIND_EYE = { screamer: new THREE.MeshBasicMaterial({ color: 0xff4ad8 }), alpha: new THREE.MeshBasicMaterial({ color: 0xffd23a }), hound: new THREE.MeshBasicMaterial({ color: 0xff5a1a }), howler: new THREE.MeshBasicMaterial({ color: 0xc8ff3a }), climber: new THREE.MeshBasicMaterial({ color: 0x4ae0ff }), runner: new THREE.MeshBasicMaterial({ color: 0xff3a2a }), spitter: new THREE.MeshBasicMaterial({ color: 0x9cff3a }), bloater: new THREE.MeshBasicMaterial({ color: 0xffe04a }), brute: new THREE.MeshBasicMaterial({ color: 0xff8a2a }), boss: new THREE.MeshBasicMaterial({ color: 0xd84aff }) };
 export const ZMAT = {
   skin: MAT, flash: FLASH, flashHead: FLASH_HEAD, glow: KIND_EYE,
   fuse: new THREE.MeshBasicMaterial({ color: 0xfffbe0 }), // a bloater about to burst blinks with this
@@ -42,7 +43,7 @@ export const ZMAT = {
 };
 export const BOSS_GLOW = [0xd84aff, 0xff4ac8, 0xff4a1a]; // the boss's glow by phase
 export const HOWL_GLOW = [0xc8ff3a, 0xfff03a, 0xff6a1a]; // the Howler's: acid green, then yellow, then burning orange
-export const KINDS = ['walker', 'runner', 'brute', 'spitter', 'bloater', 'boss', 'climber', 'howler', 'hound', 'alpha', 'firefighter'];
+export const KINDS = ['walker', 'runner', 'brute', 'spitter', 'bloater', 'boss', 'climber', 'howler', 'hound', 'alpha', 'firefighter', 'screamer'];
 const COAT = [0x9a7a3a, 0x7a6a3e, 0x3a3a36], HELMET = [0x8a1c16, 0xc89a1c, 0x2a2a28], REFLECT = 0xd8d48a; // turnout gear, helmets, reflective bands // new kinds go last (a look's seed uses its index)
 
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -80,7 +81,7 @@ const limb = (rTop, rBot, len, segs = 6) => { const g = new THREE.CylinderGeomet
 function painters(r, v, kind) {
   const pal = KIND_SKIN[kind] || SKIN;
   const skin = new THREE.Color(pal[v % pal.length]).offsetHSL(0, 0, (r() - 0.5) * 0.06), seed = r() * 100;
-  const gore = { alpha: 0.25, firefighter: 0.28, hound: 0.3, howler: 0.16, climber: 0.24, walker: 0.36, runner: 0.3, brute: 0.26, spitter: 0.18, bloater: 0.2, boss: 0.12 }[kind] ?? 0.3;
+  const gore = { screamer: 0.22, alpha: 0.25, firefighter: 0.28, hound: 0.3, howler: 0.16, climber: 0.24, walker: 0.36, runner: 0.3, brute: 0.26, spitter: 0.18, bloater: 0.2, boss: 0.12 }[kind] ?? 0.3;
   const skinFn = (wounds) => (c, x, y, z) => {
     const n = n3(x, y, z, seed);
     c.copy(skin);
@@ -105,10 +106,10 @@ function buildVariant(v, kind = 'walker') {
   const r = rng(1000 + v * 7919 + KINDS.indexOf(kind) * 104729);
   const P = painters(r, v, kind);
   if (kind === 'hound' || kind === 'alpha') return buildHound(v, r, P, kind === 'alpha');
-  const fire = kind === 'firefighter';
-  const boss = kind === 'boss', brute = kind === 'brute', heavy = brute || boss, bloat = kind === 'bloater', spit = kind === 'spitter', run = kind === 'runner', climb = kind === 'climber', howl = kind === 'howler', lean = run || climb || howl;
-  let shirt = fire ? COAT[v % COAT.length] : run ? HOODIE[Math.floor(r() * HOODIE.length)] : spit ? 0x9aaea6 : brute ? [0x4a4232, 0x3e4434, 0x4e3a2c][v % 3] : SHIRT[Math.floor(r() * SHIRT.length)];
-  let pants = fire ? COAT[v % COAT.length] : howl ? 0x24201c : climb ? [0x2e2a26, 0x3a332b][v % 2] : run ? [0x2a2c30, 0x34363e][v % 2] : spit ? 0x8a9e98 : PANTS[Math.floor(r() * PANTS.length)];
+  const fire = kind === 'firefighter', scream = kind === 'screamer';
+  const boss = kind === 'boss', brute = kind === 'brute', heavy = brute || boss, bloat = kind === 'bloater', spit = kind === 'spitter', run = kind === 'runner', climb = kind === 'climber', howl = kind === 'howler', lean = run || climb || howl || scream;
+  let shirt = scream ? [0xa8a296, 0x8a8478, 0x6e6472][v % 3] : fire ? COAT[v % COAT.length] : run ? HOODIE[Math.floor(r() * HOODIE.length)] : spit ? 0x9aaea6 : brute ? [0x4a4232, 0x3e4434, 0x4e3a2c][v % 3] : SHIRT[Math.floor(r() * SHIRT.length)];
+  let pants = scream ? [0x3a3438, 0x4a4440][v % 2] : fire ? COAT[v % COAT.length] : howl ? 0x24201c : climb ? [0x2e2a26, 0x3a332b][v % 2] : run ? [0x2a2c30, 0x34363e][v % 2] : spit ? 0x8a9e98 : PANTS[Math.floor(r() * PANTS.length)];
   if (kind === 'walker' && v >= 8) { const army = v >= 10; shirt = army ? [0x4e5634, 0x5a5a3e][v % 2] : [0xc8b43a, 0xd0c8b8][v % 2]; pants = army ? 0x434d2f : shirt; } // the clean-up crews and the soldiers sent in
   const ribs = climb || howl || (v % 2 === 0 && kind === 'walker'), bareArm = v % 3 === 0 ? 'L' : v % 3 === 1 ? 'R' : '', tornLeg = r() < 0.6 ? (r() < 0.5 ? 'L' : 'R') : '', bareFoot = r() < 0.5 ? 'L' : 'R';
   const J = { jitter: 0.012, rand: r };
@@ -173,6 +174,11 @@ function buildVariant(v, kind = 'walker') {
     for (let k = 0; k < 14; k++) { const a = (r() - 0.5) * 2.8, y = 0.92 + r() * 0.5; glow.push(lit(place(new THREE.IcosahedronGeometry(0.026 + r() * 0.028, 0), Math.sin(a) * 0.34, y, 0.08 + Math.cos(a) * 0.33))); }
     for (let k = 0; k < 5; k++) { const a = (r() - 0.5) * 2; glow.push(lit(place(new THREE.BoxGeometry(0.01, 0.12 + r() * 0.1, 0.01), Math.sin(a) * 0.3, 1.05 + r() * 0.2, 0.08 + Math.cos(a) * 0.32, 0, 0, (r() - 0.5) * 1.2))); }
   }
+  if (scream) { // a torn dress hanging to the knees, a throat swollen and lit from inside
+    for (let k = 0; k < 7; k++) { const a = (k / 7) * Math.PI * 2; body.push(cloth(place(new THREE.BoxGeometry(0.11, 0.26 + r() * 0.12, 0.03), Math.sin(a) * 0.16, 0.78 - r() * 0.05, Math.cos(a) * 0.12, 0, a, (r() - 0.5) * 0.2), shirt)); }
+    for (let k = 0; k < 3; k++) glow.push(lit(place(new THREE.BoxGeometry(0.012, 0.09 + k * 0.02, 0.012), (k - 1) * 0.022, 1.5, 0.055)));
+    body.push(skin(place(new THREE.IcosahedronGeometry(0.07, 1).scale(1.25, 1.1, 1.1), 0, 1.49, 0.02)));
+  }
   if (spit) { // a swollen glowing throat, acid sacs on the shoulders and back, green veins up the neck
     for (let k = 0; k < 5; k++) glow.push(lit(place(new THREE.IcosahedronGeometry(0.045 + r() * 0.025, 0), (k % 2 ? 1 : -1) * (0.035 + r() * 0.03), 1.46 + (k >> 1) * 0.035, 0.06)));
     for (let k = 0; k < 6; k++) { const a = r() * Math.PI * 2; glow.push(lit(place(new THREE.IcosahedronGeometry(0.04 + r() * 0.04, 0), Math.cos(a) * 0.2, 1.3 + r() * 0.14, -0.1 + Math.sin(a) * 0.06))); }
@@ -223,6 +229,11 @@ function buildVariant(v, kind = 'walker') {
     head.push(skin(place(new THREE.IcosahedronGeometry(0.08, 0).scale(1, 0.8, 1), -s * 0.08, 0.27, -0.04)));
     headGlow.push(lit(place(new THREE.IcosahedronGeometry(0.04, 0), -s * 0.1, 0.28, -0.02)));
   }
+  if (scream) { // long stringy hair down the back and sides; the mouth lit magenta inside
+    const hair = HAIR[v % HAIR.length];
+    for (let k = 0; k < 11; k++) { const a = Math.PI * (0.35 + 1.3 * (k / 10)), len = 0.32 + r() * 0.16; head.push(flat(place(new THREE.BoxGeometry(0.035, len, 0.025), Math.cos(a) * 0.13, 0.24 - len / 2, -Math.abs(Math.sin(a)) * 0.11 - 0.02, (r() - 0.5) * 0.15, 0, Math.cos(a) * 0.12), hair)); }
+    headGlow.push(lit(place(new THREE.BoxGeometry(0.08, 0.03, 0.05), 0, 0.03, 0.08)));
+  }
   if (howl) for (const x of [-1, 1]) for (let k = 0; k < 3; k++) head.push(bone(place(new THREE.ConeGeometry(0.02, 0.16 - k * 0.03, 4), x * (0.06 + k * 0.025), 0.26 - k * 0.04, -0.06 - k * 0.03, -1.2, 0, -x * 0.25))); // swept-back horns
   if (boss) for (let k = 0; k < 3; k++) head.push(bone(place(new THREE.ConeGeometry(0.03, 0.18, 4), (k - 1) * 0.07, 0.3, -0.05, -0.5 - Math.abs(k - 1) * 0.3, 0, (k - 1) * 0.5)));
   // a firefighter's helmet: its own part, so a shot can knock it off (a dome, a long back brim, a crest, a badge)
@@ -234,7 +245,8 @@ function buildVariant(v, kind = 'walker') {
     helmet.push(flat(place(new THREE.BoxGeometry(0.03, 0.035, 0.27), 0, 0.33, -0.02), hc), flat(place(new THREE.BoxGeometry(0.075, 0.085, 0.02), 0, 0.25, 0.17, -0.2), 0xd8b040));
   }
   // jaw hangs open from its own pivot
-  const jaw = [skin(place(new THREE.BoxGeometry(spit ? 0.15 : heavy ? 0.16 : 0.13, 0.045, spit ? 0.13 : 0.11), 0, -0.03, 0.05))];
+  const jaw = [skin(place(new THREE.BoxGeometry(spit ? 0.15 : heavy ? 0.16 : 0.13, scream ? 0.05 : 0.045, spit || scream ? 0.14 : 0.11), 0, scream ? -0.04 : -0.03, 0.05))];
+  if (scream) for (const x of [-0.045, -0.015, 0.015, 0.045]) jaw.push(bone(place(new THREE.ConeGeometry(0.01, 0.05, 4), x, 0.02, 0.11))); // a row of long teeth
   if (spit) { jaw.push(flat(place(new THREE.BoxGeometry(0.1, 0.012, 0.08), 0, -0.005, 0.06), 0x6aa82a)); for (let k = 0; k < 3; k++) jaw.push(flat(place(new THREE.BoxGeometry(0.01, 0.05 + r() * 0.06, 0.01), (k - 1) * 0.04, -0.08, 0.09), 0x8ad03a)); } // acid on the tongue, dripping
   if (howl) for (const x of [-0.05, -0.02, 0.02, 0.05]) jaw.push(bone(place(new THREE.ConeGeometry(0.012, 0.08, 4), x, 0.02, 0.1))); // long fangs
   if (boss) for (const x of [-0.06, 0.06]) jaw.push(bone(place(new THREE.ConeGeometry(0.014, 0.07, 4), x, 0.02, 0.1)));
@@ -468,5 +480,5 @@ export function buildZombieRig(variant, scale = 1, kind = 'walker') {
   root.scale.setScalar(scale);
   const setSlot = (i, m) => { if (mats[i] !== m) { mats[i] = m; } };
   const rest = []; root.traverse((o) => rest.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone()]));
-  return { helmet, key, variant: v, kind, rest, defaults: mats.slice(), root, body, spine, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, mesh: sk, torso: torsoBone, hasGlow: !!glow, setSlot, mats, tilt: G.tilt, limp: G.limp, reach: G.reach };
+  return { helmet, helmetGeo: G.helmet || null, key, variant: v, kind, rest, defaults: mats.slice(), root, body, spine, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, mesh: sk, torso: torsoBone, hasGlow: !!glow, setSlot, mats, tilt: G.tilt, limp: G.limp, reach: G.reach };
 }

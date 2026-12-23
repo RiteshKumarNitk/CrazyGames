@@ -299,6 +299,46 @@ const scenarios = {
     check(!errs.length, `packs: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
+  // game feel and the newest dangers: the Alpha's warning howl, the Screamer, the boss card, slow motion, flying coins
+  async feel() {
+    const { page, errs } = await open({ save: { best: 13, coins: 300 }, q: '&land=fuel' });
+    await play(page);
+    // wave 12: a howl far off first; the Alpha comes a few seconds later where it howled
+    const a = await page.evaluate(() => {
+      const D = window.__dbg; D.calm(); for (const z of D.zombies) z.alive = false; D.step(2); D.wave(12);
+      for (let i = 0; i < 600 && !D.run.alphaWarn; i++) D.step(1);
+      const w = D.run.alphaWarn && { x: D.run.alphaWarn.x, z: D.run.alphaWarn.z }, toast = document.getElementById('toast').textContent, early = D.zombies.some((z) => z.type === 'alpha');
+      let al = null, steps = 0; for (; steps < 600 && !al; steps++) { D.step(1); al = D.zombies.find((z) => z.type === 'alpha'); }
+      return { w: !!w, toast, early, steps, near: al && w ? Math.hypot(al.pos.x - w.x, al.pos.z - w.z) : 99, cleared: !D.run.alphaWarn };
+    });
+    check(a.w && /Alpha howls/.test(a.toast) && !a.early && a.steps > 90 && a.near < 1 && a.cleared, `feel: an Alpha howls far off first and comes ${(a.steps / 30).toFixed(1)} s later where it howled`);
+    // wave 9: the Screamer; its scream wakes a sleeper near it
+    const s = await page.evaluate(() => {
+      const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2); D.wave(9); D.step(2);
+      const banner = document.getElementById('banner').textContent, sc = D.spawn('screamer', 12, 0); sc.screamT = 0;
+      const sl = D.spawn('walker', 14, 4); sl.sleepAt(sl.pos.x, sl.pos.z, 0, D.ground);
+      for (let i = 0; i < 90; i++) D.step(1);
+      return { banner, woke: sl.sleep === 0 || sl.wakeT > 0, toast: document.getElementById('toast').textContent, n: D.run.screams };
+    });
+    check(/Screamer/.test(s.banner) && s.woke && s.n >= 1 && /Screamer/.test(s.toast), `feel: wave 9 brings the Screamer, and its scream wakes a sleeper (${s.toast})`);
+    // the last kill of a wave slows the world for a moment, and coins fly to the counter
+    const k = await page.evaluate(() => {
+      const D = window.__dbg; D.run.queue.length = 0; for (const z of D.zombies) z.alive = false; D.step(2);
+      const z = D.spawn('walker', 6, 0); z.rise = 0; D.step(1); D.slay(z); return { slow: D.run.lastSlow || 0, coins: document.querySelectorAll('.coinFly').length };
+    });
+    check(k.slow === 1 && k.coins >= 1, `feel: the last kill of a wave brings slow motion, and coins fly to the counter (${k.coins})`);
+    // a boss rising gets its own name card, and the wave banner gives way to it
+    const b = await page.evaluate(() => {
+      const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2); D.wave(10);
+      for (let i = 0; i < 2000 && !D.zombies.some((z) => z.T.boss); i++) D.step(1);
+      return { card: document.getElementById('bossCard').classList.contains('show'), name: document.getElementById('bcName').textContent, banner: document.getElementById('banner').classList.contains('show') };
+    });
+    check(b.card && /Abomination/.test(b.name) && !b.banner, `feel: a boss rising gets a name card (${b.name})`);
+    const gone = await page.waitForFunction(() => !document.querySelector('.coinFly'), { timeout: 8000 }).then(() => 0, () => 1); // a slow software renderer delays the clean-up timer
+    check(gone === 0, 'feel: flying coins never stay on the screen');
+    check(!errs.length, `feel: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
   // the player's own controls: the phone button layout editor and safe grenade, then key rebinding on a computer
   async controls() {
     const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 3 } });

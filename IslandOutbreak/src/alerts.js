@@ -24,7 +24,7 @@ export function threats(px, pz, yaw, zombies, out = [], near = THREAT.near, fov 
 
 // what each sound reads as; {side} is filled with where it came from
 export const CAPTION = {
-  hound: 'Snarling {side}', alpha: 'A deep snarl {side}', rally: 'An Alpha howls {side}', firefighter: 'Muffled groaning {side}', walker: 'Groaning {side}', runner: 'Shrieking {side}', climber: 'Clattering shriek {side}', spitter: 'Gurgling {side}', bloater: 'Wet gurgling {side}',
+  hound: 'Snarling {side}', alpha: 'A deep snarl {side}', rally: 'An Alpha howls {side}', alphaFar: 'An Alpha howls far off {side}', screamer: 'A thin wail {side}', scream: 'A Screamer shrieks {side}', firefighter: 'Muffled groaning {side}', walker: 'Groaning {side}', runner: 'Shrieking {side}', climber: 'Clattering shriek {side}', spitter: 'Gurgling {side}', bloater: 'Wet gurgling {side}',
   brute: 'Heavy roar {side}', boss: 'The Abomination roars {side}', spit: 'Acid spat {side}', burst: 'A Bloater bursts {side}', slam: 'Ground slam {side}',
   rock: 'Rock thrown {side}', windup: 'Something winds up {side}', howl: 'The Howler howls {side}', leap: 'The Howler leaps {side}',
 };

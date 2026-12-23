@@ -537,6 +537,17 @@ body.touch #caps{bottom:auto;top:13vh} /* the thumbs own the bottom of a phone s
 #banner.show::after{width:min(40vw,340px)}
 #bannerS{font-family:var(--body);font-size:clamp(14px,2.3vh,20px);margin-top:1.2vh;color:#ddd8c9;text-shadow:0 1px 3px #000}
 #dmgLayer{position:absolute;inset:0;overflow:hidden}
+.coinFly{position:absolute;width:20px;height:20px;margin:-10px 0 0 -10px;border:2px solid #7a5206;box-sizing:border-box;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff3a8,#ffc21a 55%,#a8740a);box-shadow:0 0 8px #ffc21a88;pointer-events:none}
+#bossCard{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity .3s}
+#bossCard.show{opacity:1}
+#bossCard::before,#bossCard::after{content:"";position:absolute;left:0;right:0;height:10vh;background:#000;transform:scaleY(0);transition:transform .45s var(--ease)}
+#bossCard::before{top:0;transform-origin:top}#bossCard::after{bottom:0;transform-origin:bottom}
+#bossCard.show::before,#bossCard.show::after{transform:scaleY(1)}
+#bossCard .bcIn{position:absolute;left:7vw;bottom:17vh;max-width:70vw;transform:translateX(-4vw);opacity:0;transition:transform .6s var(--ease) .15s,opacity .4s .15s}
+#bossCard.show .bcIn{transform:none;opacity:1}
+#bcName{font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:clamp(44px,11vh,120px);line-height:.9;letter-spacing:.02em;text-shadow:0 .5vh 2.5vh #000}
+#bcSub{font-size:clamp(14px,2.4vh,21px);color:#ddd8c9;margin-top:1.2vh;text-shadow:0 1px 3px #000;border-left:3px solid currentColor;padding-left:.7em}
+@media (prefers-reduced-motion: reduce){#bossCard .bcIn,#bossCard::before,#bossCard::after{transition:none}}
 .dmg{position:absolute;transform:translate(-50%,-50%);font-size:clamp(15px,2.6vh,22px);color:#f2eee2;text-shadow:0 1px 2px #000,0 0 6px #000a;animation:dmg .7s ease-out forwards}
 .dmg.head{color:var(--orange-hi);font-size:clamp(18px,3.2vh,28px)}.dmg.kill{color:#ff5a4a}
 @keyframes dmg{0%{opacity:1;margin-top:0;scale:1.25}20%{scale:1}100%{opacity:0;margin-top:-6vh}}
@@ -681,6 +692,7 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
   <div id="lowhp"></div>
   <div id="hurt"></div>
   <div id="dmgLayer"></div>
+  <div id="bossCard"><div class="bcIn"><div id="bcName"></div><div id="bcSub"></div></div></div>
   <div id="scope"></div><div id="cross"><i class="t"></i><i class="r"></i><i class="b"></i><i class="l"></i></div><div id="hitmark"></div><div id="hitDir"><i></i><i></i><i></i><i></i></div><div id="threat"><i></i><i></i><i></i></div><div id="caps" aria-live="polite"></div><div id="killPop"></div>
   <div id="topL" class="shadowT">
     <div class="wavePlate" id="wavePlate"><small>Wave</small><b id="waveN">-</b></div>

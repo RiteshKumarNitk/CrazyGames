@@ -129,7 +129,8 @@ the app going to the background), an old save, and the newer pieces (the weekly 
 at wave 20, a danger arrow and a subtitle for a zombie behind you), and the player's own controls (moving and
 resizing a phone button, a swipe from Grenade that throws nothing, Grenade moved to T on a computer), the dangers (sleepers, a doorway
 boarded up, stragglers, a hound pack) and the packs (a sleeping dog pack waking together, the Firefighter's helmet,
-the Alpha's pack running when it dies), each in a
+the Alpha's pack running when it dies) and the feel (the Alpha's warning howl, the Screamer waking a sleeper, slow
+motion and flying coins on the last kill of a wave, the boss name card), each in a
 fresh browser profile.
 `node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
 not frame rates.
@@ -309,6 +310,12 @@ waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in 
   a streak counter; red arcs that point at what hurt you; a roll of under 2 degrees when hurt (off with
   Settings > Camera shake); the ammo counter ticks with each round, shakes on a dry fire, and the weapon
   panel slides in on a switch. Reduced motion is respected.
+- **Big moments** (`src/main.js`, `SLOW`): the last kill of a wave slows the world to 30% for a moment and eases
+  back over 1.3 s; a boss kill slows it to 25% for 1.8 s. When a boss rises, black bars slide in at the top and
+  bottom and its name comes up large in its own colour with the wave and its tip ("The Abomination"), for 3 s, with
+  a roar and the world at half speed for a beat; the wave's banner gives way to it. Coins from a kill fly from the
+  zombie to the coin counter (1 to 3 coins, at most 9 in the air), which pops as they land. With reduced motion the
+  coins do not fly and slow motion goes no lower than half speed. Nothing waits on these: the game never stops.
 
 ## Phones, collision, zombie paths, arena and performance
 Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, economy, upgrades, saves).
@@ -436,14 +443,24 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   howls: its pack (and itself) runs 30% faster for 5 s ("Howling" in the subtitles). Kill the Alpha and the hounds
   that follow it run away and are gone, and you are paid for them ("The Alpha is down. Its pack runs!"). A hound
   joins the living Alpha until the pack has three. A mission (Bring down 2 Alpha Hounds) once you have reached wave 12.
+  It never takes you by surprise: 3.5 s before it comes you hear a deep howl far off ("An Alpha howls! Its pack is
+  coming"; "An Alpha howls far off" in the subtitles), and a pulsing red ring marks the spot on both maps. It rises
+  there. While it lives, the Alpha always shows on the mini map with a red ring round it, even at night.
 - **Firefighter** (from wave 11; orange eyes): a dead firefighter in a turnout coat with reflective bands, an air
   tank, rubber boots and a red or yellow helmet. 160 hp, slow (1.55 m/s), 13 a hit. While the helmet is on, a
   headshot only puts 20% of its damage through (`HELMET_PASS` in `src/zombies.js`); the helmet takes 70 damage, then
-  breaks off in a burst of red bits ("Helmet off! Now go for the head", once a run) and headshots land in full.
+  flies off away from the shot ("Helmet off! Now go for the head", once a run), bounces, lies on the ground for 8 s
+  and sinks away (`Drops` in `src/zombies.js`, at most 4 at once); from then on headshots land in full.
   Body shots are not slowed by the helmet. A mission (Stop 6 Firefighters) once you have reached wave 11.
 - **Sleeping dog packs**: once you have reached wave 7, a run's sleepers sometimes (40%) include a pack of three
   hounds curled up on their sides in a barn or the warehouse, over 35 m away. Wake one and all three get up.
   A knife does not wake them, so you can thin a pack quietly.
+- **Screamer** (from wave 9; magenta eyes and a magenta-lit throat): gaunt and pale in a torn grey dress, with long
+  stringy hair and a jaw that drops wide. Weak (70 hp, 6 a hit) and in no hurry (2.5 m/s): it closes to 15 m and
+  stands and stares, and only fights if you come within 5 m. When it can see you within 34 m it screams (every 9 s,
+  1.6 s long, a shrill high scream heard 75 m off): every sleeper within 30 m of it wakes, every other zombie there
+  runs 30% faster for 4 s, and the next of the wave come sooner. The first scream of a run says so ("A Screamer
+  woke 2! Shoot it first"). A mission (Silence 5 Screamers) once you have reached wave 9.
 - **The Howler** (every 20th wave instead of the Abomination; 10 and 30 stay the Abomination): a tall, lean boss
   with green glowing cracks. It crouches, then leaps at where you stood and lands with a shockwave (roll or
   sidestep as it crouches); below 60% it stops to howl and runners and climbers come; below 30% it is frenzied and

@@ -79,17 +79,19 @@ export class MiniMap {
     for (const zb of zombies) {
       if (!zb.alive || zb.sleep > 0) continue; // a sleeper is a surprise
       const dx = zb.pos.x - player.pos.x, dz = zb.pos.z - player.pos.z, d = Math.hypot(dx, dz);
-      if (d > seen) continue;
+      if (d > seen && !zb.T.leader) continue; // the Alpha always shows
       let mx = (dx / PX) * k, mz = (dz / PX) * k;
       const md = Math.hypot(mx, mz), edge = R - 7;
       if (md > edge) { mx *= edge / md; mz *= edge / md; } // pin far ones to the rim
       c.fillStyle = zb.T.color || '#ff2a2a'; c.globalAlpha = zb.rise > 0 ? 0.5 : 1;
       c.beginPath(); c.arc(mx, mz, (zb.T.scale > 1.2 ? 5 : 3.4), 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
+      if (zb.T.leader) ring(c, mx, mz, 7, '#ff3a2a'); // the Alpha: a red ring round it
     }
     for (const m of marks) {
       let mx = ((m.x - player.pos.x) / PX) * k, mz = ((m.z - player.pos.z) / PX) * k;
       const md = Math.hypot(mx, mz), edge = R - 8;
       if (md > edge) { mx *= edge / md; mz *= edge / md; }
+      if (m.ring) { ring(c, mx, mz, 9, m.color); continue; }
       c.save(); c.translate(mx, mz); c.rotate(-rot); c.fillStyle = m.color; c.strokeStyle = '#000'; c.lineWidth = 1.5;
       c.fillRect(-5, -5, 10, 10); c.strokeRect(-5, -5, 10, 10); c.restore();
     }
@@ -136,6 +138,9 @@ export class MiniMap {
     }
     for (const m of marks) {
       const [x, y] = at(m.x, m.z);
+      if (m.ring) ring(c, x, y, 12, m.color);
+      if (m.ring && m.label) { c.font = `bold ${Math.round(9 * sc + 6)}px system-ui, sans-serif`; c.fillStyle = '#000a'; c.fillText(m.label, x + 1, y - 15); c.fillStyle = m.color; c.fillText(m.label, x, y - 16); }
+      if (m.ring) continue;
       c.fillStyle = m.color; c.strokeStyle = '#000'; c.lineWidth = 2; c.fillRect(x - 6, y - 6, 12, 12); c.strokeRect(x - 6, y - 6, 12, 12);
       if (m.label) { c.font = `bold ${Math.round(9 * sc + 6)}px system-ui, sans-serif`; c.fillStyle = '#000a'; c.fillText(m.label, x + 1, y - 9); c.fillStyle = m.color; c.fillText(m.label, x, y - 10); }
     }
@@ -145,6 +150,13 @@ export class MiniMap {
     c.beginPath(); c.moveTo(0, -10); c.lineTo(7, 7); c.lineTo(0, 3); c.lineTo(-7, 7); c.closePath(); c.fill(); c.stroke();
     c.restore();
   }
+}
+
+// a pulsing ring (where an Alpha howled, or round the Alpha itself)
+function ring(c, x, y, r, color) {
+  const k = (performance.now() % 900) / 900;
+  c.strokeStyle = color; c.lineWidth = 2; c.globalAlpha = 1 - k * 0.7;
+  c.beginPath(); c.arc(x, y, r * (0.7 + 0.6 * k), 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1;
 }
 
 export function nearestZone(x, z) {

@@ -3,7 +3,7 @@
 // (the Abomination; every 20th it is the Howler instead). Hounds come in packs of PACK, more of them at night.
 // Endless: counts, mix and health keep growing after the table runs out.
 
-export const INTRO = { 2: 'runner', 4: 'spitter', 5: 'brute', 6: 'bloater', 7: 'hound', 8: 'climber', 11: 'firefighter', 12: 'alpha' };
+export const INTRO = { 2: 'runner', 4: 'spitter', 5: 'brute', 6: 'bloater', 7: 'hound', 8: 'climber', 9: 'screamer', 11: 'firefighter', 12: 'alpha' };
 export const alphaChance = (e) => (e < 12 ? 0 : Math.min(0.5, 0.25 + 0.02 * (e - 12))); // the share of packs an Alpha leads
 export const PACK = 3; // hounds in a pack // the wave where a type first shows up
 export const isNight = (n) => n > 0 && n % 3 === 0;
@@ -29,6 +29,7 @@ export function waveSpec(n, r = Math.random, R = null) {
   if (e >= 4 || all) mix.spitter = Math.min(0.16, 0.07 + 0.015 * Math.max(0, e - 4));
   if (e >= 6 || all) mix.bloater = Math.min(0.14, 0.07 + 0.01 * Math.max(0, e - 6));
   if (e >= 7 || all) mix.hound = Math.min(0.1, 0.05 + 0.008 * Math.max(0, e - 7)) * (night ? 1.5 : 1); // one draw brings a whole pack
+  if (e >= 9 || all) mix.screamer = Math.min(0.07, 0.03 + 0.005 * Math.max(0, e - 9)); // its scream wakes sleepers and drives the rest on
   if (e >= 11 || all) mix.firefighter = Math.min(0.1, 0.04 + 0.006 * Math.max(0, e - 11)); // its helmet takes the first headshots
   if (e >= 8 || all) mix.climber = Math.min(0.14, 0.06 + 0.01 * Math.max(0, e - 8)); // vaults barricades and low cover
   for (const k in bias) if (mix[k]) mix[k] *= bias[k];

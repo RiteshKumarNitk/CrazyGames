@@ -56,6 +56,10 @@ export const TYPES = {
   // from wave 11: a firefighter in full turnout gear; its helmet takes the first headshots (HELMET_PASS gets through)
   firefighter: { name: 'Firefighter', hp: 160, speed: 1.55, dmg: 13, reach: 1.35, rate: 1.2, scale: 1.04, radius: 0.48, coins: 14, knock: 0.7, color: '#ff8a1a', hits: HITS, helmet: 70,
     tip: 'Its helmet takes the first headshots. Knock it off, then aim for the head.' },
+  // from wave 9: it keeps its distance and screams when it sees you; the dead nearby wake, and the rest come on faster
+  screamer: { name: 'Screamer', hp: 70, speed: 2.5, dmg: 6, reach: 1.2, rate: 1.0, scale: 0.98, radius: 0.42, coins: 18, knock: 1.1, color: '#ff4ad8', hits: HITS,
+    scream: { cool: 9, time: 1.6, sight: 34, range: 30, keep: 15, close: 5, rally: 4 },
+    tip: 'Its scream wakes the dead and drives them on. Shoot it first.' },
   // every 10th wave. Phase 1: ground slams. Phase 2 (below 60%): throws rocks and calls the dead. Phase 3 (below 30%): enraged, charges.
   boss: { name: 'The Abomination', hp: 4000, speed: 1.45, dmg: 35, reach: 2.6, rate: 1.8, scale: 2.1, radius: 1.3, coins: 250, knock: 0, color: '#d84aff', doorDmg: 400, boss: true,
     hits: [[1.69, 0.26, true], [1.25, 0.42, false], [0.55, 0.36, false]],
@@ -122,6 +126,7 @@ export class Zombie {
     // a pack: its alpha (leader), driven on by its howl (rallyT), running once it is dead (flee); the alpha's own howl
     // (callT to the next, callAnim while it howls); sleepPack: sleeping hounds that wake together; vanish: gone, not killed
     this.leader = null; this.rallyT = 0; this.flee = 0; this.callT = 2 + Math.random() * 2; this.callAnim = 0; this.sleepPack = 0; this.vanish = false;
+    this.screamT = 2.5 + Math.random() * 1.5; this.screamAnim = 0; this.screamed = false; // a screamer: to its next scream, and the scream itself
     this.helmetHp = this.T.helmet || 0; this.helmetOff = false; // a firefighter's helmet
     if (this.T.boss) ZMAT.glow[this.type].color.setHex((this.T.glow || BOSS_GLOW)[0]);
   }
@@ -160,7 +165,7 @@ export class Zombie {
     if (!this.alive) return false;
     if (head && this.helmetHp > 0) { // the helmet takes it
       this.helmetHp -= n; n *= HELMET_PASS;
-      if (this.helmetHp <= 0) { this.helmetHp = 0; this.helmetOff = true; if (this.rig.helmet) this.rig.helmet.scale.setScalar(1e-4); if (FX) FX.burst(this.headPoint(_v), 10, 0x8a1c16, { speed: 4, up: 3, life: 0.8, size: 0.09, grav: 12 }); }
+      if (this.helmetHp <= 0) { this.helmetHp = 0; this.helmetOff = true; if (this.rig.helmet) this.rig.helmet.scale.setScalar(1e-4); Drops.helmet(this, dir); if (FX) FX.burst(this.headPoint(_v), 10, 0x8a1c16, { speed: 4, up: 3, life: 0.8, size: 0.09, grav: 12 }); }
     }
     this.hp -= n; this.hitT = 0.12;
     if (this.sleep > 0) { // hit in its sleep: it wakes, or dies where it lies
@@ -302,6 +307,12 @@ export class Zombie {
       if (this.callAnim > 0) { this.callAnim -= dt; want = 0; }
       else if (this.callT <= 0 && clear && dist < 28) { this.callT = T.call.cool; this.callAnim = T.call.time; want = 0; ev && ev.rally && ev.rally(this); }
     }
+    if (T.scream && living) { // the screamer stands off and screams when it sees you; the scream lands part way through
+      const S = T.scream; this.screamT -= dt;
+      if (this.screamAnim > 0) { this.screamAnim -= dt; want = 0; if (!this.screamed && this.screamAnim < S.time * 0.65) { this.screamed = true; ev && ev.scream && ev.scream(this); } }
+      else if (this.screamT <= 0 && clear && dist < S.sight) { this.screamT = S.cool; this.screamAnim = S.time; this.screamed = false; want = 0; }
+      else if (clear && dist < S.keep && dist > S.close) want = 0; // it stands and stares; close in and it fights
+    }
     // brute: a charge in a straight line when the player is in the open at mid range
     if (T.howl) this.howlerAI(dt, dist, clear, living, ev, () => { want = 0; }, (m) => { want *= m; }, player, ground);
     else if (T.boss) this.bossAI(dt, dist, clear, living, ev, () => { want = 0; }, (m) => { want *= m; });
@@ -388,7 +399,7 @@ export class Zombie {
     this.face += da * Math.min(1, (this.chargeT > 0 ? 2 : 5) * dt);
     // attack
     this.atkT = Math.max(0, this.atkT - dt);
-    const canBite = T.dmg > 0 && living && !(this.callAnim > 0) && dist < T.reach * (this.size / T.scale) && !(houses && houses.segBlocked(this.pos, player.pos)); // no biting through walls
+    const canBite = T.dmg > 0 && living && !(this.callAnim > 0) && !(this.screamAnim > 0) && dist < T.reach * (this.size / T.scale) && !(houses && houses.segBlocked(this.pos, player.pos)); // no biting through walls
     // at a closed door: push an unlocked one open, bash a locked one (bloaters just burst)
     if (atDoor && !T.explode) {
       const H = nav.door;
@@ -606,6 +617,11 @@ export class Zombie {
     R.head.rotation.set(-0.15 + Math.sin(this.walkT * 0.31) * 0.08 - sa * 0.6 + lookUp + F.h + 0.04 * br * still, Math.sin(this.walkT * 0.23) * 0.2 + this.twitch * 0.5, R.tilt + this.twitch);
     const close = living && dist < 6;
     R.jaw.rotation.x = this.spitAnim > 0 ? 0.75 : charging ? 0.75 : strike > 0.2 ? 0.7 : 0.25 + Math.abs(Math.sin(time * (close ? 9 : 2.5) + this.id)) * (close ? 0.35 : 0.15);
+    if (this.screamAnim > 0) { // the scream: head thrown back, jaw dropped wide, arms flung out and shaking
+      const S = T.scream, k = Math.min(1, (S.time - this.screamAnim) * 5) * Math.min(1, this.screamAnim * 4), sh = Math.sin(time * 40) * 0.06 * k;
+      R.spine.rotation.x = -0.35 * k; R.head.rotation.x = -0.8 * k + sh; R.jaw.rotation.x = 1.1 * k;
+      R.armL.rotation.set(-0.5 * k, 0, -1.1 * k + sh); R.armR.rotation.set(-0.5 * k, 0, 1.1 * k - sh); R.elbowL.rotation.x = R.elbowR.rotation.x = -0.5 * k;
+    }
     // a crawler drags itself along on its arms, the legs trailing, looking up at you
     if (this.lift > 0.15) { // vaulting: knees tucked up, both hands reaching ahead for the far side
       const k = Math.min(1, this.lift / 1.2);
@@ -713,6 +729,42 @@ export class Zombie {
 
 // The fallen: a zombie leaves the game's list at the same moment as always, and its body stays here to finish
 // falling, lie a while and sink into the ground. Looks only; at most `max` lie around at once.
+// Things knocked off a zombie (a firefighter's helmet): thrown from where it was, they bounce, lie a while and
+// sink into the ground. At most MAX lie around at once; one mesh each, made when it is knocked off.
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _ax = new THREE.Vector3();
+const CENTRED = new WeakMap(); // the helmet's shape, moved so it turns about its own middle
+export const Drops = {
+  list: [], MAX: 4, LIE: 8, SINK: 1,
+  helmet(z, dir) {
+    const scene = z.rig.root.parent, g0 = z.rig.helmetGeo; if (!scene || !g0) return null;
+    let g = CENTRED.get(g0); if (!g) { g = g0.clone(); g.computeBoundingBox(); const c = g.boundingBox.getCenter(new THREE.Vector3()); g.translate(-c.x, -c.y, -c.z); g.computeBoundingBox(); CENTRED.set(g0, g); }
+    const m = new THREE.Mesh(g, ZMAT.skin), s = z.size; m.scale.setScalar(s); m.castShadow = true;
+    z.headPoint(m.position); m.position.y += 0.12 * s; m.rotation.set(0, z.face, 0); scene.add(m);
+    const fx = dir ? dir.x : -Math.sin(z.face), fz = dir ? dir.z : -Math.cos(z.face), sp = 2.4 + Math.random() * 1.2;
+    const D = { m, v: new THREE.Vector3(fx * sp + (Math.random() - 0.5), 3.6 + Math.random(), fz * sp + (Math.random() - 0.5)), w: new THREE.Vector3((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 16), rest: false, t: 0, half: (g.boundingBox.max.y - g.boundingBox.min.y) * 0.5 * s };
+    this.list.push(D); while (this.list.length > this.MAX) this.remove(0);
+    return D;
+  },
+  remove(i) { const D = this.list[i]; if (D.m.parent) D.m.parent.remove(D.m); this.list.splice(i, 1); },
+  update(dt, ground) {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const D = this.list[i], p = D.m.position; D.t += dt;
+      const gy = (ground ? ground.height(p.x, p.z) : 0) + D.half;
+      if (!D.rest) {
+        D.v.y -= 14 * dt; p.addScaledVector(D.v, dt);
+        const wl = D.w.length(); if (wl > 1e-3) { _q.setFromAxisAngle(_ax.copy(D.w).divideScalar(wl), wl * dt); D.m.quaternion.premultiply(_q); }
+        if (p.y < gy) { // a bounce loses most of it; then it lies there, on its side or upside down
+          p.y = gy;
+          if (Math.abs(D.v.y) < 1.2) { D.rest = true; D.m.quaternion.setFromEuler(_e.set(Math.random() < 0.5 ? Math.PI : Math.PI * 0.5, Math.random() * 6, 0)); D.restY = gy; }
+          else { D.v.y = -D.v.y * 0.35; D.v.x *= 0.55; D.v.z *= 0.55; D.w.multiplyScalar(0.5); }
+        }
+      }
+      const k = D.t - this.LIE; if (k > 0) { p.y = (D.rest ? D.restY : p.y) - k * 0.4; if (k > this.SINK) this.remove(i); }
+    }
+  },
+  clear() { while (this.list.length) this.remove(0); },
+};
+
 export class Corpses {
   constructor(max = 10) { this.list = []; this.max = max; }
   add(z) {
@@ -728,8 +780,9 @@ export class Corpses {
       const hold = z.T.boss ? 6 : 3, k = z.deathT - hold;
       if (k > 0) { z.rig.root.position.y = z.pos.y - k * 0.45 * z.size; if (k > 1.2) this.remove(i); }
     }
+    Drops.update(dt, ground);
   }
-  clear() { for (const z of this.list) z.dispose(); this.list = []; }
+  clear() { for (const z of this.list) z.dispose(); this.list = []; Drops.clear(); }
 }
 
 // Spawns zombies on dry land in a ring around the player, preferring spots out of view.

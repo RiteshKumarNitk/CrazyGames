@@ -385,7 +385,7 @@ function startRun(mode = 'classic', C = null) {
   { const at = C && C.at && ground.walkable(C.at.x, C.at.z) ? C.at : run.land || home; const f = ground.solids ? ground.solids.free(at.x, at.z, 0.45, (x, z) => ground.walkable(x, z)) : null; player.spawn(f ? f.x : at.x, f ? f.z : at.z, at.yaw ?? home.yaw); } // never inside something solid
   Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [], spawnTier: {}, relocated: 0, idleT: 0, straggleT: 0, straggleMsg: false, pack: null });
   run.grenades = run.rules.grenades ?? 1 + save.camp.bench;
-  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, helmTip: false, alpha: null, revived: false, adWatched: false, playT: 0, streak: 0, bestStreak: 0, lastKillT: -99, knife: 0, bosses: 0, extracted: false, extractBonus: 0 });
+  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, helmTip: false, screamTip: false, screams: 0, screamWoke: 0, alpha: null, alphaWarn: null, revived: false, adWatched: false, playT: 0, streak: 0, bestStreak: 0, lastKillT: -99, knife: 0, bosses: 0, extracted: false, extractBonus: 0 });
   if (C) { // back where the player left it: the same break, cards, guns, health and barricades
     run.wave = C.wave; Object.assign(run, C.r || {}); run.landId = C.land || 'camp';
     run.grenades = C.grenades ?? run.grenades; run.flares = C.flares || 0; run.battery = C.battery ?? 1;
@@ -694,7 +694,30 @@ function updateMenuZombies(dt) {
   }
 }
 
-let bannerT = 0;
+let bannerT = 0, bossCardT = 0;
+// game feel: slow motion for a moment (the last kill of a wave, a boss down, a boss rising), coins flying to the counter
+let slowT = 0, slowDur = 0, slowK = 1, coinsFlying = 0;
+const SLOW = { lastKill: [0.3, 1.3], bossDown: [0.25, 1.8], bossRise: [0.5, 1.2] };
+function slowMo([k, dur]) { if (slowT > 0 && k > slowK) return; slowT = slowDur = dur; slowK = hud && hud.reduced ? Math.max(k, 0.5) : k; }
+function timeScale(dt) { if (slowT <= 0) return 1; slowT -= dt; const u = 1 - Math.max(0, slowT) / slowDur; return u < 0.55 ? slowK : slowK + (1 - slowK) * ((u - 0.55) / 0.45) ** 2; }
+function coinFly(p, coins) {
+  if (!coins || hud.reduced || state !== 'play') return;
+  _sp.copy(p).project(camera); if (_sp.z > 1) return;
+  const layer = $('dmgLayer'), target = $('runCoins'); if (!layer || !target) return;
+  const L = layer.getBoundingClientRect(), T = target.getBoundingClientRect(); if (!T.width) return;
+  const x0 = (_sp.x * 0.5 + 0.5) * L.width, y0 = (-_sp.y * 0.5 + 0.5) * L.height, dx = T.left + T.width / 2 - L.left - x0, dy = T.top + T.height / 2 - L.top - y0;
+  for (let i = 0, n = Math.min(3, 1 + Math.floor(coins / 20)); i < n && coinsFlying < 9; i++) {
+    coinsFlying++; const el = document.createElement('div'), j = (Math.random() - 0.5) * 70; el.className = 'coinFly'; el.style.left = `${x0}px`; el.style.top = `${y0}px`; layer.appendChild(el);
+    const dur = 620 + i * 90, a = el.animate([{ transform: 'translate(0,0) scale(.5)', opacity: 0.3 }, { transform: `translate(${dx * 0.2 + j}px,${dy * 0.2 - 45}px) scale(1.15)`, opacity: 1, offset: 0.3 }, { transform: `translate(${dx}px,${dy}px) scale(.7)`, opacity: 1 }], { duration: dur, easing: 'ease-in', fill: 'forwards' });
+    const done = () => { if (!el.isConnected) return; el.remove(); coinsFlying--; target.parentElement.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.22)' }, { transform: 'scale(1)' }], { duration: 240 }); };
+    a.onfinish = done; setTimeout(done, dur + 400); // never left behind, even if the animation does not run
+  }
+}
+function bossIntro(z) { // a name card in letterbox bars as the boss rises, and the world slows for a beat
+  $('bcName').textContent = z.T.name; $('bcName').style.color = z.T.color || '#d84aff'; $('bcSub').textContent = `Wave ${run.wave}. ${z.T.tip}`;
+  $('banner').classList.remove('show'); bannerT = 0; // the wave's own banner gives way
+  $('bossCard').classList.add('show'); bossCardT = 3; slowMo(SLOW.bossRise); sfx.roar(1);
+}
 function banner(title, sub = '', dur = 2) {
   $('bannerT').textContent = title; $('bannerS').textContent = sub;
   $('banner').classList.add('show'); bannerT = dur;
@@ -705,7 +728,7 @@ function toast(text, dur = 1.8) { const el = $('toast'); el.textContent = text; 
 function startWave(n) {
   const W = waveSpec(n, Math.random, run.rules);
   if (run.idleT > 0 && !DEMO) { save.metrics.breaks = (save.metrics.breaks || 0) + 1; save.metrics.breakS = (save.metrics.breakS || 0) + Math.round(run.idleT); }
-  run.idleT = 0; run.straggleT = 0; run.straggleMsg = false;
+  run.idleT = 0; run.straggleT = 0; run.straggleMsg = false; run.alphaWarn = null;
   run.wave = n; run.W = W; run.queue = W.queue.slice(); run.toSpawn = run.queue.length; run.phase = 'fight';
   run.maxAlive = Math.min(W.maxAlive, Platform.device === 'desktop' ? 40 : 20);
   run.spawnT = 0.5;
@@ -737,16 +760,20 @@ function updateWaves(dt) {
   }
   const alive = waveAlive();
   if (run.queue.length) {
-    run.spawnT -= dt;
+    run.spawnT -= dt; if (run.alphaWarn) run.alphaWarn.t -= dt;
     if (run.spawnT <= 0 && alive < run.maxAlive) {
       const type = run.queue[0];
       const camDir = camera.getWorldDirection(new THREE.Vector3());
+      if (type === 'alpha' && (!run.alphaWarn || run.alphaWarn.t > 0)) { if (!run.alphaWarn) alphaWarning(camDir); run.spawnT = 0.1; } // first a howl far off, then it comes
+      else {
       const quick = type === 'runner' || type === 'hound' || type === 'alpha', dog = type === 'hound' || type === 'alpha';
       let at = null;
       if (dog && run.pack && run.playT - run.pack.t < 3) for (let k = 0; k < 8 && !at; k++) { const a = Math.random() * Math.PI * 2, x = run.pack.x + Math.cos(a) * 1.8, z = run.pack.z + Math.sin(a) * 1.8; if (spawnOk(ground, x, z, houses, zombies)) at = { x, z, tier: run.pack.tier }; } // a pack rises together
+      if (!at && type === 'alpha' && run.alphaWarn && spawnOk(ground, run.alphaWarn.x, run.alphaWarn.z, houses, zombies)) at = run.alphaWarn; // where it howled
       if (!at) at = findSpawn(ground, player, camDir, quick ? 40 : TYPES[type].boss ? 24 : 30, quick ? 66 : TYPES[type].boss ? 40 : 58, houses, zombies, arena && arena.spawns);
-      if (at) { run.spawnTier[at.tier] = (run.spawnTier[at.tier] || 0) + 1; const z = new Zombie(type, scene, { hpMul: run.W.hpMul }); z.place(at.x, at.z, ground); zombies.push(z); run.queue.shift(); if (dog) { const P = run.pack && run.playT - run.pack.t < 3 ? run.pack : null; if (type === 'hound' && run.alpha && run.alpha.alive && !(run.alpha.flee > 0) && zombies.filter((o) => o.leader === run.alpha).length < PACK) z.leader = run.alpha; else if (type === 'hound' && P && P.leader) z.leader = P.leader; run.pack = { x: at.x, z: at.z, t: run.playT, tier: at.tier, leader: type === 'alpha' ? z : P ? P.leader : null }; if (type === 'alpha') run.alpha = z; } }
+      if (at) { run.spawnTier[at.tier] = (run.spawnTier[at.tier] || 0) + 1; const z = new Zombie(type, scene, { hpMul: run.W.hpMul }); z.place(at.x, at.z, ground); zombies.push(z); run.queue.shift(); if (TYPES[type].boss) bossIntro(z); if (dog) { const P = run.pack && run.playT - run.pack.t < 3 ? run.pack : null; if (type === 'hound' && run.alpha && run.alpha.alive && !(run.alpha.flee > 0) && zombies.filter((o) => o.leader === run.alpha).length < PACK) z.leader = run.alpha; else if (type === 'hound' && P && P.leader) z.leader = P.leader; run.pack = { x: at.x, z: at.z, t: run.playT, tier: at.tier, leader: type === 'alpha' ? z : P ? P.leader : null }; if (type === 'alpha') { run.alpha = z; run.alphaWarn = null; } } }
       run.spawnT = at && dog && run.queue[0] === 'hound' ? 0.15 : run.W.spawnGap * (0.6 + Math.random() * 0.8);
+      }
     }
     run.toSpawn = run.queue.length;
   } else if (alive === 0 && !zombies.some((z) => !z.extra)) {
@@ -881,6 +908,9 @@ function killReward(z, head, cause = '') {
     if (n) { const pay = Math.round(n * TYPES.hound.coins * stats.coinMul * run.rules.coinMul); save.coins += pay; run.coins += pay; toast(`The Alpha is down. Its pack runs! +${pay} coins`, 2.2); }
   }
   save.coins += c; run.coins += c;
+  coinFly(z.center(new THREE.Vector3()), c);
+  if (z.T.boss) slowMo(SLOW.bossDown);
+  else if (!z.extra && run.phase === 'fight' && !run.queue.length && !zombies.some((o) => o.alive && !o.extra)) { slowMo(SLOW.lastKill); run.lastSlow = (run.lastSlow || 0) + 1; } // the last of the wave
   const steal = stats.lifesteal + (run.rules.lifesteal || 0); // cards, and the Bloodthirst mutator
   if (steal && player.hp > 0) player.hp = Math.min(player.maxHp, player.hp + steal);
   // drops: a brute always leaves a medkit; the boss a pile of everything
@@ -980,6 +1010,14 @@ function blast(p, E, src = null) {
 // events from the zombies' AI
 const zev = {
   // an Alpha howls: its pack comes on faster for a while
+  scream: (z) => { // the dead within range wake, and the rest come on faster; the next of the wave come sooner
+    const S = z.T.scream; let woke = 0;
+    for (const o of zombies) { if (o === z || !o.alive) continue; if (Math.hypot(o.pos.x - z.pos.x, o.pos.z - z.pos.z) > S.range) continue; if (o.sleep > 0) { if (o.wakeT <= 0) { o.wake(); woke++; } } else o.rallyT = Math.max(o.rallyT, S.rally); }
+    if (run.queue.length) run.spawnT = Math.min(run.spawnT, 0.3);
+    if (z.pos.distanceTo(player.pos) < 70) { sfx.shriek(z.pos); caption('scream', z); }
+    if (!run.screamTip) { run.screamTip = true; toast(woke ? `A Screamer woke ${woke}! Shoot it first` : 'A Screamer! Its scream drives the dead on. Shoot it first', 2.2); }
+    run.screams = (run.screams || 0) + 1; run.screamWoke = (run.screamWoke || 0) + woke;
+  },
   rally: (z) => { for (const o of zombies) if (o.leader === z && o.alive) o.rallyT = z.T.call.rally; const d = z.pos.distanceTo(player.pos); if (d < 50) { sfx.zombie('alpha', z.pos); caption('rally', z); } },
   spit: (z, from, pl) => { acid.launch(from, pl, z.T.ranged.dmg); const d = z.pos.distanceTo(player.pos); if (d < 35) { sfx.spit(0.3 * (1 - d / 35), z.pos); caption('spit', z); } },
   explode: (z) => { explosion(z); caption('burst', z); },
@@ -1026,6 +1064,14 @@ const zev = {
   },
 };
 // a subtitle for a sound, saying where it came from (Settings > Subtitles)
+// an Alpha howls far off before it comes: the player hears it, sees where on the map, and has a moment to get ready
+const ALPHA_WARN = 3.5;
+function alphaWarning(camDir) {
+  const at = findSpawn(ground, player, camDir, 40, 66, houses, zombies, arena && arena.spawns); if (!at) return;
+  run.alphaWarn = { x: at.x, z: at.z, tier: at.tier, t: ALPHA_WARN };
+  const p = new THREE.Vector3(at.x, ground.height(at.x, at.z) + 1, at.z); sfx.howlFar(p); caption('alphaFar', { pos: p });
+  toast('An Alpha howls! Its pack is coming', 2.4); haptics.fire('broke');
+}
 function caption(key, z = null) { if (save.subs && state === 'play') caps.say(true, key, z ? viewAngle(player.pos.x, player.pos.z, player.yaw, z.pos.x, z.pos.z) : null); }
 function acidHit(dmg, burn) {
   if (state !== 'play') return;
@@ -1329,7 +1375,7 @@ function loop(now) {
   time += dt;
   adaptRes(Math.min(0.5, raw)); // the real frame time (dt is capped for the game)
   if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive' && state !== 'extract') vm.render(renderer); return; } // debug: hold this moment
-  if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1; for (let i = 0; i < n; i++) update(dt); }
+  if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1, ts = state === 'play' && !DEMO ? timeScale(dt) : 1; for (let i = 0; i < n; i++) update(dt * ts); }
   else if (state === 'title') titleCam(dt);
   if (zwarm && !zwarm.compiled && (state !== 'play' || (run.phase === 'break' && (loop.wf = (loop.wf || 0) + 1) % 3 === 0))) { if (zwarm.step() === 0) { zwarm.compiled = true; zwarm.compile(renderer, scene, camera); } } // zombie looks built ahead, one per frame (also between waves, every 3rd frame, if Play came first)
   if (DEMO && state === 'cards') pickCard(Math.floor(Math.random() * offer.length));
@@ -1348,6 +1394,7 @@ function loop(now) {
   renderer.render(scene, camera);
   if (player && player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive' && state !== 'extract') vm.render(renderer); // hands and gun on top (not once killed: the view falls to the ground)
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').classList.remove('show'); }
+  if (bossCardT > 0) { bossCardT -= dt; if (bossCardT <= 0 || state !== 'play') { bossCardT = 0; $('bossCard').classList.remove('show'); } }
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
   if (!DEBUG && !save.perf && $('fps').textContent) $('fps').textContent = '';
   if (DEBUG || save.perf) { loop.n = (loop.n || 0) + 1; loop.t = (loop.t || 0) + dt; if (loop.t > 1) { $('fps').textContent = `${Math.round(loop.n / loop.t)} fps \u00B7 ${zombies.length} z \u00B7 ${renderer.info.render.calls} calls \u00B7 res ${renderer.getPixelRatio()}`; loop.n = 0; loop.t = 0; } }
@@ -1547,6 +1594,7 @@ function update(dt) {
   const inH = houses.houseOf(player.pos.x, player.pos.z);
   hud.safe(inH ? (inH.broken ? 'Safehouse door broken' : inH.locked ? 'Safehouse locked' : 'Safehouse door unlocked') : '', inH && inH.broken);
   const marks = pickups.crates.map((c) => ({ x: c.x, z: c.z, color: '#ffe36a', label: 'Supply drop' }));
+  if (run.alphaWarn) marks.push({ x: run.alphaWarn.x, z: run.alphaWarn.z, color: '#ff3a2a', ring: true, label: 'Alpha' });
   if (objective.cur && !objective.cur.done) marks.push({ x: objective.cur.x, z: objective.cur.z, color: objective.cur.kind === 'cache' ? '#6ad0ff' : '#8aff6a', label: objective.cur.kind === 'cache' ? 'Supply cache' : 'Radio' });
   map.drawMini(player, zombies, dayNight.night ? TOWER_RANGE[save.camp.tower] : 0, marks); // at night only nearby zombies show
   fx.setLight(1 - 0.6 * dayNight.k);

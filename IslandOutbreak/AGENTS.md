@@ -92,11 +92,13 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 - **Phone buttons.** Buttons are listed in `BUTTONS` in `src/touch.js`. Those in `SAFE` (grenade, flare,
   build) act when the finger lifts, and a slide over 22 px turns into a camera drag. Those in `NO_HIDE` (fire,
   pause, use, stick) cannot be hidden in the layout editor.
-- **Performance.** Zombie rigs are pooled: 11 kinds x 12 looks = 132. Adding a zombie kind means updating
+- **Performance.** Zombie rigs are pooled: 12 kinds x 12 looks = 144. Adding a zombie kind means updating
   `KINDS` in `src/zombieModel.js`, `TYPES` in `src/zombies.js`, the sound map in `src/sfx.js`, the wave mix in
   `src/waves.js` and the tests. A body that is not a person's shape brings its own joint layout (`lay`, as the
   hound's `HOUND`) and its own animate and death code (`T.quad`). A part that can be knocked off (the firefighter's helmet) is its own mesh on a bone
   (`rig.helmet`), kept out of the glow slot, and is restored when the rig goes back to the pool.
+- **Headless Chrome is slow.** The e2e software renderer runs a few frames a second, so CSS animations and timers
+  lag; drive time with `__dbg.step(n)` (each step is 1/30 s) instead of waiting, and give clean-up checks time.
 - **Sound bank budget.** `npm test` keeps all baked sounds under 12 MB; a new recipe may need fewer variations or
   a shorter length.
 - **Capacitor plugins** must match core 8.x (for example `@capacitor/preferences` 8.0.1). The 9.x plugins need
@@ -115,23 +117,24 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-Committed up to `dd1d5c4`: the sites with buildings, the random landing with the helicopter, the player-paced
-break and Continue (`5c0fb0c`); then sleepers, boarding up doorways, search spots on the maps, long-break
-stragglers, local analytics (`save.landings`, Records) and Hounds (`dd1d5c4`). Sleepers and stragglers have
-`z.extra = true`: never counted for a wave's end.
+Committed up to `cdc44a3`: the sites with buildings, the random landing with the helicopter, the player-paced
+break and Continue (`5c0fb0c`); sleepers, boarding up doorways, search spots on the maps, long-break stragglers,
+local analytics (`save.landings`, Records) and Hounds (`dd1d5c4`); the Alpha Hound, the Firefighter, sleeping dog
+packs and fewer sleepers at hard landings (`cdc44a3`). Sleepers and stragglers have `z.extra = true`: never
+counted for a wave's end.
 
 Not committed at handoff (check `git status`; the owner may have committed since). The owner said "implement them
 all" to these ideas:
-- **Alpha Hound** (`alpha` in TYPES: `leader`, `call` for the howl that speeds up its pack, `flee` when it dies;
-  `buildHound(..., alpha)` in `src/zombieModel.js`; `alphaChance` and the wave 12 intro in `src/waves.js`;
-  `zev.rally`, `run.alpha` and the leader branch of `killReward` in main.js). A fleeing hound has `flee > 0`
-  and is removed with `vanish` (no corpse).
-- **Firefighter** (`firefighter` in TYPES with `helmet: 70`; `helmetHp`, `HELMET_PASS` in `src/zombies.js`; the
-  helmet mesh `rig.helmet` in `src/zombieModel.js`; wave 11 intro).
-- **Sleeping dog packs** (`placeDogPack` in main.js, `z.sleepPack`: wake one, wake all).
-- **Landing balance** (`SLEEPERS_AT`, `sleepersFor` in `src/gameplay.js`).
+- **The Alpha's warning**: `alphaWarning()` and `run.alphaWarn` in main.js (a howl far off, `sfx.howlFar`, a ring
+  mark on both maps, then the Alpha rises there `ALPHA_WARN` s later); the Alpha always shows on the mini map.
+- **The helmet falls**: `Drops` in `src/zombies.js` (updated and cleared with `Corpses`; the rig keeps
+  `helmetGeo`).
+- **Screamer** (`screamer` in TYPES with `scream`; `screamT`/`screamAnim` in `src/zombies.js`; its body in
+  `src/zombieModel.js`; wave 9 intro; `zev.scream` in main.js; `sfx.shriek`, because `sfx.scream` already exists for
+  the zombie voice).
+- **Game feel**: `slowMo`, `timeScale`, `SLOW`, `coinFly`, `bossIntro` and `#bossCard` (main.js, index.html).
 - **Debug**: `__dbg.dogPack()` places a sleeping pack; `__dbg.slay(z)` kills with the full kill reward.
-- **Checks**: unit tests for all of it; the `packs` e2e scenario.
+- **Checks**: unit tests for all of it; the `feel` e2e scenario.
 
 Kept for later, from a reference picture the owner sent: a bigger container yard, ornate guns.
 
@@ -140,8 +143,8 @@ Kept for later, from a reference picture the owner sent: a bigger container yard
 - New guns: Assault Rifle, Crossbow, Flamethrower, Grenade Launcher, Revolver, a Minigun drop.
 - Mobile controls: layout presets, a grenade aim arc (hold and drag), a first-run hint about the layout editor.
 - Gamepad support on computers.
-- A Screamer that calls zombies; zombies drawn by noise.
-- Game feel: a boss intro card, slow motion on the last kill of a wave, coins flying to the counter, hit-stop.
+- Zombies drawn by noise (gunshots pulling the dead from further off).
+- Game feel: hit-stop on a headshot kill.
 - Analytics on which buttons players move or hide.
 
 ## Needs the owner, not an agent
