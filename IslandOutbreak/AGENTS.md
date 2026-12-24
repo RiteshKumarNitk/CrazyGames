@@ -51,7 +51,7 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   said to upload and fix what comes up ("agar issue aaya toh hum ye issue thik karke upload kar denge"). Archives:
   `island-outbreak-1.0.0-b1` (`cmy0h7t1m081dlh0hdwv41a8t`, build check PASSED, Bridge 2.5.3) and, after its QA run,
   `island-outbreak-1.0.0-b1-qa-fixes` (`cmy0jpmbc00hwpq0h9j03lvym`), then after the second QA run
-  `island-outbreak-1.0.0-b1-qa2-fixes` (`cmy0ynji1151ppq0htx7qqqrk`, PASSED; no QA run on it yet). Moderation is not offered for this game
+  `island-outbreak-1.0.0-b1-qa2-fixes` (`cmy0ynji1151ppq0htx7qqqrk`, PASSED; QA run three below). Moderation is not offered for this game
   (`get_submission_state`: MODERATION_UNAVAILABLE, "publish it to the sandbox instead"): the only way to review is
   `publish_for_qualification`, a public page, then review once the qualification targets are met.
 - The first QA Tool run (agent mode, 53 of 53) failed on: sensitive content (blood is on by default; answered
@@ -68,6 +68,12 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   rewarded ad the game's sound kept playing, and an interstitial has a ~0.3 s tail. Both are fixed since (see "From
   the second Playgama QA run"), and Blood now starts off on Playgama. Run the QA browser with the GPU (software GL
   gives under 1 fps).
+- The third QA run (2026-12-24, on `-qa2-fixes`, 53 of 53, owner's "yes") again failed only on sensitive content,
+  answered Yes truthfully: Blood is off and hits throw dust, but the zombie models keep dark cloth stains and a red
+  mark at the mouth, and Blood can be switched on. Everything else passed, no page error. The sound was 0 from each
+  ad request (the interstitial's loading second too); under the QA Tool's early-close rewarded ad it still played,
+  because that simulation sends `opened` and `closed` 19 ms apart while its ad window stays up (reported to Playgama
+  with `report_feedback`; the game follows the states as documented).
 - Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
   one question. Only the owner submits to moderation, in the console.
 
