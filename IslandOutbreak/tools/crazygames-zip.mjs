@@ -6,6 +6,7 @@
 //   npm run crazygames
 import { readdirSync, readFileSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
 import { makeZip } from './zip-lib.mjs';
+import { REC } from '../src/audio/recorded-list.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, relative, sep } from 'node:path';
 
@@ -41,6 +42,8 @@ for (const f of files) if (/\.(js|html|css|json)$/.test(f)) for (const m of read
 const ext = [...urls].filter((u) => !URL_OK.some((ok) => u.startsWith(ok)));
 check(!ext.length, `no requests to other sites${ext.length ? `: ${ext.join(', ')}` : ''}`);
 check(!files.some((f) => /\.(map|ts|mjs)$/.test(f) || rel(f).startsWith('.')), 'no source maps, sources or hidden files shipped');
+{ const names = new Set(files.map(rel)), want = Object.entries(REC).flatMap(([n, r]) => Array.from({ length: r.n }, (_, i) => `audio/${n}_${i + 1}.mp3`)), lost = want.filter((f) => !names.has(f));
+  check(!lost.length, `every recorded sound the game loads is in the zip (${want.length} files, loaded after the first tap)${lost.length ? `; missing: ${lost.slice(0, 5).join(', ')}` : ''}`); }
 
 if (fails.length) { console.log(`\n${fails.length} check(s) failed: no zip written`); process.exit(1); }
 

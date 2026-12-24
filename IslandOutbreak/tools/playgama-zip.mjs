@@ -9,6 +9,7 @@ import { readdirSync, readFileSync, statSync, mkdirSync, writeFileSync } from 'n
 import { fileURLToPath } from 'node:url';
 import { dirname, join, relative, sep } from 'node:path';
 import { makeZip } from './zip-lib.mjs';
+import { REC } from '../src/audio/recorded-list.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'dist'), outDir = join(root, 'release'), out = join(outDir, 'island-outbreak-playgama.zip');
@@ -75,9 +76,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   for (const [needle, what] of [['game_ready', 'sends game_ready'], ['setGameLoadingProgress', 'reports its loading progress to the Bridge (Bridge required step 2)'], ['pgWait', 'shows itself only after the Bridge is initialised'],['isAudioEnabled', 'reads the platform\'s sound state at start (3.3.4)'], ['AUDIO_STATE_CHANGED', 'follows the platform muting it (3.3.4)'], ['PAUSE_STATE_CHANGED', 'pauses when the platform pauses it'], ['showRewarded', 'shows Bridge ads only (2.1.1)'], ['storage.set', 'saves through Bridge storage (3.2.1)']]) check(js.includes(needle), `the game ${what}`);
   check(!entries.some((e) => /\.(map|ts|mjs)$/.test(e.name) || e.name.startsWith('.')), 'no source maps, sources or hidden files shipped');
   // store rules the build itself shows are not met yet: the zip is still written, for testing
-  const audio = entries.filter((e) => /\.(ogg|mp3)$/i.test(e.name));
-  rule(audio.length > 0, `sound ships as ogg or mp3 files (3.3.2: "Sound synthesized in code ... is not accepted"); ${audio.length ? `${audio.length} files` : 'this game builds all of its sound in code (src/audio/synth.js, src/audio/music.js)'}`);
-  console.log(`note ${mb(total)} to download before the first frame (the Playgama guide suggests under about ${LIMIT.initial / MB} MB)`);
+  const audio = entries.filter((e) => /\.(ogg|mp3)$/i.test(e.name)), audioBytes = audio.reduce((s, e) => s + e.data.length, 0);
+  const want = Object.entries(REC).flatMap(([n, r]) => Array.from({ length: r.n }, (_, i) => `audio/${n}_${i + 1}.mp3`)), lost = want.filter((f) => !has(f));
+  check(!lost.length, `every recorded sound the game loads is in the archive (${want.length} files)${lost.length ? `; missing: ${lost.slice(0, 5).join(', ')}` : ''}`);
+  rule(audio.length > 0, `sound ships as ogg or mp3 files (3.3.2: "Sound synthesized in code ... is not accepted"); ${audio.length ? `${audio.length} recorded files (CC0, SOUND_CREDITS.md); the code-built sound is only the fallback if a file fails` : 'this game builds all of its sound in code (src/audio/synth.js, src/audio/music.js)'}`);
+  console.log(`note ${mb(total - audioBytes)} to download before the first frame (the Playgama guide suggests under about ${LIMIT.initial / MB} MB), then ${mb(audioBytes)} of sound after the first tap`);
 
   if (fails.length) { console.log(`\n${fails.length} check(s) failed: no zip written`); process.exit(1); }
   mkdirSync(outDir, { recursive: true });

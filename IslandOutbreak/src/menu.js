@@ -102,7 +102,7 @@ export class HomeMenu {
       if (b) { b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); }
       return;
     }
-    if (this.mode !== mode) { this.mode = mode; this.ctx.sfx.repair(); this.render(); }
+    if (this.mode !== mode) { this.mode = mode; this.ctx.sfx.click(); this.render(); }
   }
   // difficulty, class and the weekly challenge as chips (a dim chip is off)
   setupChips() {
@@ -164,7 +164,7 @@ export class RunPanel {
       if (d.act === 'play') { ctx.onPlay(ctx.mode()); return; }
       const key = d.dif ? 'difficulty' : d.cls ? 'cls' : d.mut ? 'mutOn' : null; if (!key) return;
       S[key] = key === 'mutOn' ? d.mut === 'on' : d.dif || d.cls;
-      ctx.sfx.repair(); if (ctx.onSetting) ctx.onSetting(key); this.render();
+      ctx.sfx.click(); if (ctx.onSetting) ctx.onSetting(key); this.render();
     });
   }
   open() { this.render(); }
@@ -258,10 +258,10 @@ export class AvatarEditor {
   click(b) {
     if (!this.draft) return;
     const S = this.ctx.save, sfx = this.ctx.sfx, d = b.dataset;
-    if (d.tab) { this.tab = d.tab; sfx.repair(); this.render(); return; }
-    if (d.look) { const p = PRESETS.find((x) => x.id === d.look); if (p) { for (const k of LOOK_KEYS) this.draft[k] = p.look[k]; sfx.repair(); this.ctx.onPreview(this.draft); this.render(); } return; }
-    if (d.k) { const k = d.k; this.draft[k] = AVATAR[k].colors ? +d.v : d.v; sfx.repair(); this.ctx.onPreview(this.draft); this.render(); return; }
-    if (d.act === 'random') { this.draft = cleanAvatar(randomAvatar()); sfx.repair(); this.ctx.onPreview(this.draft); this.render(); }
+    if (d.tab) { this.tab = d.tab; sfx.click(); this.render(); return; }
+    if (d.look) { const p = PRESETS.find((x) => x.id === d.look); if (p) { for (const k of LOOK_KEYS) this.draft[k] = p.look[k]; sfx.click(); this.ctx.onPreview(this.draft); this.render(); } return; }
+    if (d.k) { const k = d.k; this.draft[k] = AVATAR[k].colors ? +d.v : d.v; sfx.click(); this.ctx.onPreview(this.draft); this.render(); return; }
+    if (d.act === 'random') { this.draft = cleanAvatar(randomAvatar()); sfx.click(); this.ctx.onPreview(this.draft); this.render(); }
     if (d.act === 'buyAll') {
       for (const o of this.unowned()) { const r = buyOutfit(S, o.id); if (!r.ok) { sfx.deny(); this.ctx.toast('Not enough coins'); this.render(); return; } }
       sfx.buy(); this.ctx.toast('Bought. Looking sharp.'); this.ctx.onSave(); this.render();
@@ -336,7 +336,7 @@ export class ArmoryPanel {
     if (d.mod) { const r = buyGunMod(S, d.mod); if (r.ok) { sfx.buy(); this.ctx.toast(`${GUN_MODS.find((m) => m.id === d.mod).name} fitted`); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
     if (d.mbuy) { const r = buyMelee(S, d.mbuy); if (r.ok) { sfx.buy(); this.ctx.toast(`${MELEES.find((m) => m.id === d.mbuy).name} bought and equipped`); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
     if (d.meq) { if (equipMelee(S, d.meq)) { sfx.swap(); this.ctx.toast(`${MELEES.find((m) => m.id === d.meq).name} equipped`); this.ctx.onSave(); } this.render(); return; }
-    if (d.cat) { this.cat = d.cat; sfx.repair(); this.render(); return; }
+    if (d.cat) { this.cat = d.cat; sfx.click(); this.render(); return; }
     if (d.sel) { if (d.sel !== this.sel) { this.sel = d.sel; sfx.swap(); this.render(); } return; }
     if (d.gun) { const r = buyGun(S, d.gun); if (r.ok) { sfx.buy(); this.ctx.toast(`${GUNS[d.gun].name} unlocked and equipped`); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
     if (d.equip !== undefined) { equipGun(S, d.equip || null); sfx.swap(); this.ctx.toast(d.equip ? `${GUNS[d.equip].name} equipped` : 'Pistol only'); this.ctx.onSave(); this.render(); return; }
@@ -394,10 +394,10 @@ export class UpgradesPanel {
   click(b, d) {
     const S = this.ctx.save, sfx = this.ctx.sfx;
     if (d.act === 'back') { this.ctx.onClose(); return; }
-    if (d.tab) { this.tab = d.tab; sfx.repair(); this.render(); return; }
+    if (d.tab) { this.tab = d.tab; sfx.click(); this.render(); return; }
     if (d.up) { const r = buyUpgrade(S, d.up); if (r.ok) { sfx.buy(); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
     if (d.buy) { const r = buyOutfit(S, d.buy); if (r.ok) { sfx.buy(); const o = OUTFITS.find((x) => x.id === d.buy); this.ctx.onWear(o.slot, o.value); this.ctx.toast(`${o.name} bought and worn`); this.ctx.onSave(); } else sfx.deny(); this.render(); return; }
-    if (d.wear) { const o = OUTFITS.find((x) => x.id === d.wear); this.ctx.onWear(o.slot, o.value); sfx.repair(); this.ctx.onSave(); this.render(); }
+    if (d.wear) { const o = OUTFITS.find((x) => x.id === d.wear); this.ctx.onWear(o.slot, o.value); sfx.click(); this.ctx.onSave(); this.render(); }
   }
 }
 
@@ -426,7 +426,7 @@ export class CampPanel {
 export class MissionsPanel {
   constructor(root, ctx) {
     this.root = root; this.ctx = ctx; this.tab = 'missions';
-    onButton(root, (b, d) => { if (d.act === 'back') ctx.onClose(); else if (d.tab) { this.tab = d.tab; ctx.sfx && ctx.sfx.repair(); this.render(); } });
+    onButton(root, (b, d) => { if (d.act === 'back') ctx.onClose(); else if (d.tab) { this.tab = d.tab; ctx.sfx && ctx.sfx.click(); this.render(); } });
   }
   open(tab) { if (tab) this.tab = tab; this.render(); }
   render() {
@@ -480,9 +480,9 @@ export class SettingsPanel {
       if (d.stab) { this.tab = d.stab; this.render(); return; }
       if (d.step) { const r = b.parentNode.querySelector('input'); r.value = Math.min(+r.max, Math.max(+r.min, +r.value + Math.sign(+d.d) * +r.step * 2)); r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); return; }
       if (d.act === 'editLayout') { ctx.onEditLayout && ctx.onEditLayout(); return; }
-      if (d.act === 'resetKeys') { ctx.save.keys = defaultKeys(); this.msg = 'Keys are back to the defaults.'; ctx.sfx.repair(); ctx.onChange('keys'); this.render(); return; }
+      if (d.act === 'resetKeys') { ctx.save.keys = defaultKeys(); this.msg = 'Keys are back to the defaults.'; ctx.sfx.click(); ctx.onChange('keys'); this.render(); return; }
       if (d.key) { this.listenKey(d.key); return; }
-      if (d.set) { const v = d.v === 'true' ? true : d.v === 'false' ? false : d.v; ctx.save[d.set] = v; for (const x of b.parentNode.children) x.classList.toggle('on', x === b); ctx.sfx.repair(); ctx.onChange(d.set); }
+      if (d.set) { const v = d.v === 'true' ? true : d.v === 'false' ? false : d.v; ctx.save[d.set] = v; for (const x of b.parentNode.children) x.classList.toggle('on', x === b); ctx.sfx.click(); ctx.onChange(d.set); }
     });
     root.addEventListener('input', (e) => {
       const r = e.target; if (!r.dataset.range) return; const v = +r.value / 100; ctx.save[r.dataset.range] = v;
@@ -506,7 +506,7 @@ export class SettingsPanel {
       if (e.code === 'Escape') this.msg = '';
       else {
         const r = bindKey(S, action, e.code);
-        if (r.ok) { this.ctx.sfx.repair(); this.ctx.onChange('keys'); this.msg = r.swapped ? `${keyName(e.code)} was on ${KEY_ACTIONS.find((a) => a.id === r.swapped).name}; that now uses ${keyName(S.keys[r.swapped])}.` : `${A.name}: ${keyName(e.code)}`; }
+        if (r.ok) { this.ctx.sfx.click(); this.ctx.onChange('keys'); this.msg = r.swapped ? `${keyName(e.code)} was on ${KEY_ACTIONS.find((a) => a.id === r.swapped).name}; that now uses ${keyName(S.keys[r.swapped])}.` : `${A.name}: ${keyName(e.code)}`; }
         else { this.ctx.sfx.deny(); this.msg = r.reason === 'reserved' ? `${keyName(e.code)} is kept for the game (Esc, Enter, Tab, 1, 2, 3).` : 'That key cannot be used.'; }
       }
       this.render();

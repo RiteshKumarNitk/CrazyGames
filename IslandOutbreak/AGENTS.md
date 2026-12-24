@@ -2,7 +2,7 @@
 
 Read this before changing anything. It holds what the code and README do not: how the owner works, the rules
 that must not break, the current state, and the traps already found. README.md describes every feature and file;
-IOS.md covers the iOS app. Last updated 2026-12-23.
+IOS.md covers the iOS app. Last updated 2026-12-24.
 
 ## The project in one paragraph
 
@@ -41,9 +41,11 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
 - Startup order (Bridge required step 2): the Playgama page is `<html class="pgWait">` and stays blank until
   `Platform.init()` is done (`boot()` removes the class); loading progress goes out through
   `Platform.loadingProgress` (`bridge.setGameLoadingProgress`), 100 just before `game_ready`.
-- **Open: rule 3.3.2.** Sound must ship as ogg or mp3 files; this game synthesizes all of it (61 recipes in
-  `src/audio/synth.js` plus the live score in `src/audio/music.js`). The zip tool reports it. Rendering the same
-  synthesized sounds to ogg does not meet the rule's intent; it needs recorded or produced audio the owner approves.
+- **Rule 3.3.2** (sound as ogg or mp3 files, "Sound synthesized in code ... is not accepted"): met on the branch
+  `feat/recorded-sound-and-clean-zombies` (not merged into `main` yet). The owner chose CC0 packs on 2026-12-24
+  ("CC0 packs (Recommended)"). Every sound and the music are CC0 recordings in `public/audio/` (see "Recorded
+  sounds" below); the 61 procedural recipes and the generative score stay only as the fallback when a file fails.
+  Rendering the synthesized sounds to files would not have met the rule's intent, so that was never done.
 - The Playgama MCP server (`playgama-developer-console`) was added for the owner. The owner asked to submit on
   2026-12-23: a draft "Island Outbreak" (id `cmy0ffy3t03xflh0hoxolo486`) exists with the form filled (category
   first-person-shooter: first person is the default camera) and three covers from the running game
@@ -73,7 +75,9 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   mark at the mouth, and Blood can be switched on. Everything else passed, no page error. The sound was 0 from each
   ad request (the interstitial's loading second too); under the QA Tool's early-close rewarded ad it still played,
   because that simulation sends `opened` and `closed` 19 ms apart while its ad window stays up (reported to Playgama
-  with `report_feedback`; the game follows the states as documented).
+  with `report_feedback`; the game follows the states as documented). On the branch named below, Blood off now also
+  repaints the zombie models without the stains and the red mouth (`setZombieGore`); whether the QA Tool still calls
+  the game sensitive is the reviewer's call (shooting zombies may count as violence).
 - Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
   one question. Only the owner submits to moderation, in the console.
 
@@ -99,7 +103,11 @@ node tools/e2e.mjs controls newFeatures   # run only some scenarios (a free port
 E2E_RETRY=1 npm run e2e    # as CI runs it: a scenario that fails runs once more and is reported FLAKY if it passes then
 npm run crazygames         # build, then check and write release/island-outbreak-crazygames.zip
 npm run playgama           # build, then check and write release/island-outbreak-playgama.zip (exit 2: not ready to submit)
+node tools/audio/fetch.mjs                                # the pinned CC0 sources (123 MB) into .audio-cache/
+FFMPEG=/path/to/ffmpeg node tools/audio/build.mjs         # remake public/audio, recorded-list.js, SOUND_CREDITS.md
 ```
+The sound build is reproducible: a fresh `fetch.mjs` download built the same 191 files byte for byte (ffmpeg 7 with
+libmp3lame; another ffmpeg version may encode slightly different bytes, which is harmless).
 
 Versions and Android builds (any OS; the JDK is Android Studio's own when it is there):
 ```
@@ -179,8 +187,15 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
   solid circles tagged `'barrel'` added before `NavField` is built; `Barrels.place` must run before it.
 - **Headless Chrome is slow.** The e2e software renderer runs a few frames a second, so CSS animations and timers
   lag; drive time with `__dbg.step(n)` (each step is 1/30 s) instead of waiting, and give clean-up checks time.
-- **Sound bank budget.** `npm test` keeps all baked sounds under 12 MB; a new recipe may need fewer variations or
-  a shorter length.
+- **Sound bank budget.** `npm test` keeps the decoded recordings under 12 MB (phones under 11) and the baked
+  fallback recipes under 12 MB; a new sound may need fewer takes, a shorter length or a lower decoding rate
+  (`QUALITY` and `play` in `tools/audio/build.mjs`).
+- **Recorded sounds.** Never edit `public/audio/`, `src/audio/recorded-list.js` or `SOUND_CREDITS.md` by hand:
+  change `tools/audio/build.mjs` and run it (sources only from CC0 packs, pinned in `sources.json`; the build
+  prunes that file to the files it used). A new recipe in `synth.js` needs a recording of the same name (a sim-test
+  check), and a recorded-only sound (`ui_*`, beds, music) needs a live fallback in `sfx.js` (`rec()` returns false
+  until the file is in). Nobody has listened to the sounds in a test: the choices were made from descriptions,
+  measurements and spectrograms, so the owner's ears decide (tell them which file to swap).
 - **Capacitor plugins** must match core 8.x (for example `@capacitor/preferences` 8.0.1). The 9.x plugins need
   core 9.
 
@@ -197,7 +212,22 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-Committed and pushed up to `e5d9ade`: the CI retry and flaky report. In `7230b7d`: version 1.0.0,
+On the branch `feat/recorded-sound-and-clean-zombies` (from `main` at `4ce872a`; the owner asked for a new branch so
+the game on `main` stays as it is: "but new branch mai karo", "exiting game khrab nhi hona chaiye"), after the owner's
+"do these suggestions cahnges":
+- **Recorded sound** (Playgama rule 3.3.2): 94 CC0 sounds and loops, 191 MP3 files (2.7 MB) in `public/audio/`, made by
+  `tools/audio/build.mjs` from 163 pinned source files; `sfx.js` loads them after the first tap (`loadRecorded`,
+  `REC_ORDER`, `REC_WAIT`), `Score` in `music.js` plays the recorded music. Every old sound stays as the fallback
+  (recipe, tone, live noise, generative score). Menus now click with `sfx.click()` instead of `sfx.repair()` (the
+  recorded repair is a hammer blow). The flamethrower's roar is a CC0 thruster recording (a "gas leak" upload was
+  turned down: its spectrum is flat white noise, likely made in code).
+- **Blood off without blood on the zombies** (`setZombieGore`, both paints per face in `shape()`).
+- **Checks**: sim-test (recordings, budget, a failed file keeping its recipe, phones' two takes, the score's moods,
+  Blood off repainting every look); the `sound` e2e (recordings and music load in Chrome; with every MP3 answered 404
+  the game bakes its recipes and plays on); the zip tools check every recorded file is in the zip.
+- Not uploaded to Playgama yet (a new archive needs the owner's QA and publish decisions again).
+
+On `main` before those: `e5d9ade`, the CI retry and flaky report. In `7230b7d`: version 1.0.0,
 build 1 in one place and signed Android releases (details below). In `88dd932`: the first-run tutorial, the drum rim, the quiet-play missions, the fire spark
 budget and CI on Node 24. Before it, `44c0ff1`: the clearer main page (mode cards, Run setup, Unlocks, Settings tabs, sliders
 that work), smoother moving, the suppressors, the noise ring, fuel drums, fire spread, crossbow bolts and silent
@@ -207,8 +237,8 @@ kills. Before it: the Crossbow, the Flamethrower, gun noise, the hit-stop and Se
 Screamer, the Alpha's warning howl, falling helmets, slow motion, the boss card and flying coins (`df7ad00`).
 Sleepers and stragglers have `z.extra = true`: never counted for a wave's end.
 
-Not committed at handoff (check `git status`), asked for by the owner ("I put up a wooden wall in a room, how does it
-come down?"):
+On `main`, pushed: `7ea47d0`, `ad39e67` and `4ce872a` (the Playgama work and the QA fixes below), asked for by the
+owner ("I put up a wooden wall in a room, how does it come down?", then the Playgama requests):
 - **Taking a barricade down**: standing within `BARRICADE.reach` (0.9 m) of its planks, on either side, hold Use for
   `BARRICADE.takeDown` (1 s), in a break or a wave, so a doorway boarded from inside never shuts the player in.
   `barricadeRefund` gives back half of what it cost (`b.paid`, kept in the Continue save), less as it wears;

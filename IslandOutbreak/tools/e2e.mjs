@@ -34,11 +34,13 @@ const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new'
 // a fresh page in its own browser context (its own storage, so no save leaks from one scenario to the next):
 // viewport, optional save, ?debug (and ?touch); waits for the main page. page.close() closes the context too.
 // pre: { fn, arg } runs in the page before any of its scripts (a stand-in for a portal's SDK)
-async function open({ w = 1280, h = 720, touch = false, save = null, q = '', pre = null } = {}) {
+// block: a RegExp of URLs the server answers with 404 (a failed download)
+async function open({ w = 1280, h = 720, touch = false, save = null, q = '', pre = null, block = null } = {}) {
   const ctx = await browser.createBrowserContext(), page = await ctx.newPage();
   const close = page.close.bind(page); page.close = async () => { await close(); await ctx.close(); };
   await page.setViewport({ width: w, height: h, isMobile: touch, hasTouch: touch, deviceScaleFactor: 1 });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  if (block) { await page.setRequestInterception(true); page.on('request', (r) => (block.test(r.url()) ? r.respond({ status: 404, body: 'gone' }) : r.continue())); }
   if (save) await page.evaluateOnNewDocument((s) => localStorage.setItem('islandOutbreak.save', s), JSON.stringify(save));
   if (pre) await page.evaluateOnNewDocument(pre.fn, pre.arg);
   await page.goto(`${URL}?debug${touch ? '&touch' : ''}${q}`, { waitUntil: 'load' });
@@ -721,6 +723,39 @@ const scenarios = {
     check(open2 && a > 0 && b === a && d === a - 1 && hint === 'T', `controls: Grenade moved to T on a computer: G does nothing, T throws, the HUD shows T (${a}, ${b}, ${d}, ${hint})`);
     check(!D.errs.length, `controls: no page errors on the computer${D.errs.length ? `: ${D.errs[0]}` : ''}`);
     await p.close();
+  },
+  // the recorded sounds (public/audio) load after the first tap and take the recipes' place, and the recorded music
+  // takes over from the generative score; with every sound file failing, the game keeps its own sound and plays on
+  async sound() {
+    const tap = async (page) => { const [x, y] = await page.evaluate(() => { const r = document.getElementById('btnPlay').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); await page.mouse.click(x, y); }; // a real click: the browser lets sound start
+    { const { page, errs } = await open();
+      await tap(page);
+      await page.waitForFunction(() => { const S = window.__dbg.sfx(); return S.recP && S.recorded.size === S.recP.size; }, { timeout: 180000 });
+      await page.waitForFunction(() => { const S = window.__dbg.sfx(); return S.score && S.score.on && !S.music; }, { timeout: 180000 });
+      const r = await page.evaluate(async () => {
+        const D = window.__dbg, S = D.sfx(); D.calm(); D.step(30);
+        const v0 = S.voices.length; S.shot('pistol'); const coin = S.rec('ui_coin'); S.pickup(); S.door(true); S.flame(); S.wave();
+        return { n: S.recorded.size, ctx: S.ctx.state, pistol: S.bank.get('shot_pistol')[0].sampleRate, groan: S.bank.get('z_groan').length, rain: !!S.bank.get('rain_loop'),
+          track: S.score.cur && S.score.cur.name, wind: S.amb && S.amb.wind.rec, flame: S.fl && S.fl.rec, coin, voices: S.voices.length - v0, mb: S.bankBytes() / 1048576 };
+      });
+      check(r.n >= 90 && r.pistol === 32000 && r.groan === 4 && r.rain, `sound: ${r.n} recorded sounds load after the first tap and replace the recipes (the pistol at ${r.pistol} Hz, ${r.groan} groans)`);
+      check(/^music_/.test(r.track || '') && r.wind && r.flame && r.coin && r.voices >= 4, `sound: the recorded music (${r.track}), wind, flame and interface sounds play (${r.voices} voices from 6 calls)`);
+      check(r.mb < 12, `sound: the decoded bank stays under 12 MB (${r.mb.toFixed(1)} MB)`);
+      check(!errs.length, `sound: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+      await page.close(); }
+    { const { page, errs } = await open({ block: /\/audio\/[^/]+\.mp3$/ });
+      await tap(page);
+      await page.waitForFunction(() => { const S = window.__dbg.sfx(); return S.recP && !S.baking && S.bank.size > 0 && S.score && S.score.dead; }, { timeout: 180000 });
+      const r = await page.evaluate(() => {
+        const D = window.__dbg, S = D.sfx(); D.calm(); D.step(30);
+        const v0 = S.voices.length; S.shot('pistol'); const coin = S.rec('ui_coin'); S.coin(); S.pickup(); S.door(false); S.flame();
+        D.player.maxHp = D.player.hp = 1e9; D.wave(2); for (let i = 0; i < 300; i++) D.step(1);
+        return { n: S.recorded.size, bank: S.bank.size, pistol: S.bank.get('shot_pistol')[0].sampleRate, music: !!S.music, wind: S.amb && S.amb.wind.rec, coin, voices: S.voices.length >= v0, state: D.state };
+      });
+      check(r.n === 0 && r.bank >= 61 && r.pistol === 24000, `sound: with every file failing, all ${r.bank} recipes are baked as before (the pistol at ${r.pistol} Hz)`);
+      check(r.music && r.wind === false && r.coin === false && r.state === 'play', 'sound: ...and the generative music, live wind and interface tones play, and the game goes on');
+      check(!errs.length, `sound: no page errors without the sound files${errs.length ? `: ${errs[0]}` : ''}`);
+      await page.close(); }
   },
 };
 

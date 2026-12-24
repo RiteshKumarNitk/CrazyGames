@@ -21,7 +21,7 @@ const SHIRT = [0x8a7660, 0x6e7c8a, 0x8e4c40, 0xa8a088, 0x5e6e52, 0x6a6078];
 const HOODIE = [0x8a2a24, 0x9a3424, 0x2e3440, 0x3a3a3c]; // runners: mostly red, so a sprinting one is easy to pick out
 const PANTS = [0x56606e, 0x6a5a46, 0x707066, 0x4c5a6a];
 const BRUISE = new THREE.Color(0x5e5868), ROT = new THREE.Color(0x4e5a3a), WOUND = new THREE.Color(0x46221f);
-const BLOOD = new THREE.Color(0x5c1414), ACID = new THREE.Color(0x7aa82a);
+const BLOOD_HEX = 0x5c1414, BLOOD = new THREE.Color(BLOOD_HEX), ACID = new THREE.Color(0x7aa82a);
 const BONE = 0xbcae8c, CAVITY = 0x2a1715, NAIL = 0x3a3428, HAIR = [0x2a2420, 0x3e362c, 0x5a5448];
 const CHITIN = 0x3a3442, PLATE = 0x4a4a46, STRIPE = 0xd8d8d0;
 export const VARIANTS = 12; // looks per type; walkers 8-9 wear hazmat suits, 10-11 army fatigues
@@ -49,7 +49,24 @@ const COAT = [0x9a7a3a, 0x7a6a3e, 0x3a3a36], HELMET = [0x8a1c16, 0xc89a1c, 0x2a2
 function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const n3 = (x, y, z, s) => Math.sin(x * 9.1 + s) * Math.sin(y * 7.3 + s * 1.7) * Math.sin(z * 8.3 + s * 0.6) + 0.5 * Math.sin(x * 23 + y * 19 + z * 17 + s);
 
-// jitter shared vertices (no cracks), then give each face its own colour from its centre
+// Settings > Blood: off paints the looks without blood: cloth stains turn to grime, skin wounds to rot and bruises,
+// the bloody mouth and the open wound to shadow. Every face is painted both ways as a look is built (one random
+// draw serves both, so the shapes and the rest of the look stay the same), and setZombieGore() swaps the colours of
+// every built look in place: the zombies already out there change too, and nothing is built again.
+let GORE = true;
+const GRIME = new THREE.Color(0x3d372d), CLEAN_HEX = { [BLOOD_HEX]: 0x2c2724, 0x4a1616: 0x44473a }; // the bloody mouth, the open wound
+export function setZombieGore(on) { on = on !== false; if (on === GORE) return; GORE = on; for (const G of Object.values(cache)) if (G.skinned) paint(G.skinned); }
+export const zombieGore = () => GORE;
+// a look's colours as Blood says: where the clean paint differs (gore.idx), the colours come from gore.blood or gore.clean
+function paint(geo) {
+  const U = geo.userData.gore; if (!U || U.on === GORE) return;
+  const a = geo.attributes.color.array, src = GORE ? U.blood : U.clean;
+  for (let j = 0; j < U.idx.length; j++) { const v = U.idx[j] * 3; a[v] = src[j * 3]; a[v + 1] = src[j * 3 + 1]; a[v + 2] = src[j * 3 + 2]; }
+  geo.attributes.color.needsUpdate = true; U.on = GORE;
+}
+
+// jitter shared vertices (no cracks), then give each face its own colour from its centre: color(c, x, y, z, k, clean)
+// with k a random number for the face, once with blood and once clean (the 'clean' attribute)
 function shape(g, { jitter = 0, rand, color }) {
   const p = g.attributes.position;
   if (jitter) {
@@ -61,13 +78,16 @@ function shape(g, { jitter = 0, rand, color }) {
     }
   }
   const out = g.index ? g.toNonIndexed() : g;
-  const q = out.attributes.position, cols = new Float32Array(q.count * 3), c = new THREE.Color();
+  const q = out.attributes.position, cols = new Float32Array(q.count * 3), clean = new Float32Array(q.count * 3), c = new THREE.Color();
   for (let i = 0; i < q.count; i += 3) {
-    const cx = (q.getX(i) + q.getX(i + 1) + q.getX(i + 2)) / 3, cy = (q.getY(i) + q.getY(i + 1) + q.getY(i + 2)) / 3, cz = (q.getZ(i) + q.getZ(i + 1) + q.getZ(i + 2)) / 3;
-    color(c, cx, cy, cz);
-    for (let k = 0; k < 3; k++) { cols[(i + k) * 3] = c.r; cols[(i + k) * 3 + 1] = c.g; cols[(i + k) * 3 + 2] = c.b; }
+    const cx = (q.getX(i) + q.getX(i + 1) + q.getX(i + 2)) / 3, cy = (q.getY(i) + q.getY(i + 1) + q.getY(i + 2)) / 3, cz = (q.getZ(i) + q.getZ(i + 1) + q.getZ(i + 2)) / 3, k = rand();
+    color(c, cx, cy, cz, k, false);
+    for (let j = 0; j < 3; j++) { cols[(i + j) * 3] = c.r; cols[(i + j) * 3 + 1] = c.g; cols[(i + j) * 3 + 2] = c.b; }
+    color(c, cx, cy, cz, k, true);
+    for (let j = 0; j < 3; j++) { clean[(i + j) * 3] = c.r; clean[(i + j) * 3 + 1] = c.g; clean[(i + j) * 3 + 2] = c.b; }
   }
   out.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  out.setAttribute('clean', new THREE.BufferAttribute(clean, 3));
   out.deleteAttribute('uv');
   out.computeVertexNormals();
   return out;
@@ -82,23 +102,24 @@ function painters(r, v, kind) {
   const pal = KIND_SKIN[kind] || SKIN;
   const skin = new THREE.Color(pal[v % pal.length]).offsetHSL(0, 0, (r() - 0.5) * 0.06), seed = r() * 100;
   const gore = { screamer: 0.22, alpha: 0.25, firefighter: 0.28, hound: 0.3, howler: 0.16, climber: 0.24, walker: 0.36, runner: 0.3, brute: 0.26, spitter: 0.18, bloater: 0.2, boss: 0.12 }[kind] ?? 0.3;
-  const skinFn = (wounds) => (c, x, y, z) => {
+  // (c, x, y, z, k, clean): k is the face's random number, clean paints it for Blood off
+  const skinFn = (wounds) => (c, x, y, z, k, clean) => {
     const n = n3(x, y, z, seed);
     c.copy(skin);
     if (n > 0.45) c.lerp(BRUISE, 0.55); else if (n < -0.55) c.lerp(ROT, 0.5);
-    if (wounds) { const w = n3(x * 2, y * 2, z * 2, seed + 9); if (w > 0.95) c.lerp(WOUND, 0.8); else if (w > 0.82) c.lerp(BLOOD, 0.45); }
-    c.multiplyScalar(0.88 + r() * 0.16);
+    if (wounds) { const w = n3(x * 2, y * 2, z * 2, seed + 9); if (w > 0.95) c.lerp(clean ? ROT : WOUND, 0.8); else if (w > 0.82) c.lerp(clean ? BRUISE : BLOOD, 0.45); }
+    c.multiplyScalar(0.88 + k * 0.16);
   };
-  // cloth: dirt, holes, and old blood soaked in from the chest down
-  const clothFn = (hex, blood = gore) => { const base = new THREE.Color(hex); return (c, x, y, z) => {
+  // cloth: dirt, holes, and old blood soaked in from the chest down (grime with Blood off)
+  const clothFn = (hex, blood = gore) => { const base = new THREE.Color(hex); return (c, x, y, z, k, clean) => {
     c.copy(base).multiplyScalar(0.78 + 0.25 * (0.5 + 0.5 * n3(x * 1.5, y * 1.5, z * 1.5, seed + 3)));
     if (n3(x * 3, y * 3, z * 3, seed + 5) > 0.95) c.multiplyScalar(0.6); // dirt and holes
     const b = n3(x * 2.4, y * 2.4, z * 2.4, seed + 11) + (y > 1.15 ? 0.25 : 0);
-    if (b > 1.25 - blood) c.lerp(BLOOD, 0.7);
+    if (b > 1.25 - blood) c.lerp(clean ? GRIME : BLOOD, clean ? 0.5 : 0.7);
     if (kind === 'spitter' && n3(x * 2, y * 2, z * 2, seed + 13) > 0.75) c.lerp(ACID, 0.55); // acid burns
-    c.multiplyScalar(0.85 + 0.2 * Math.min(1, Math.max(0, y)) + r() * 0.08); // dirtier near the ground
+    c.multiplyScalar(0.85 + 0.2 * Math.min(1, Math.max(0, y)) + k * 0.08); // dirtier near the ground
   }; };
-  const flat = (hex) => { const b = new THREE.Color(hex); return (c) => { c.copy(b).multiplyScalar(0.9 + r() * 0.2); }; };
+  const flat = (hex) => { const b = new THREE.Color(hex), q = new THREE.Color(CLEAN_HEX[hex] ?? hex); return (c, x, y, z, k, clean) => { c.copy(clean ? q : b).multiplyScalar(0.9 + k * 0.2); }; };
   return { skinFn, clothFn, flat };
 }
 
@@ -218,7 +239,7 @@ function buildVariant(v, kind = 'walker') {
   for (const x of [-0.05, 0.05]) head.push(flat(place(new THREE.BoxGeometry(0.055, 0.04, 0.03), x, 0.135, 0.125), CAVITY));
   head.push(flat(place(new THREE.BoxGeometry(0.03, 0.035, 0.03), 0, 0.09, 0.14), CAVITY));
   for (let k = 0; k < 6; k++) if (r() > 0.3) head.push(flat(place(new THREE.BoxGeometry(0.018, 0.03, 0.015), -0.045 + k * 0.018, 0.045, 0.128), BONE));
-  head.push(flat(place(new THREE.BoxGeometry(0.1, 0.03, 0.02), 0, 0.02, 0.13), BLOOD.getHex())); // a bloody chin
+  head.push(flat(place(new THREE.BoxGeometry(0.1, 0.03, 0.02), 0, 0.02, 0.13), BLOOD_HEX)); // a bloody chin
   if (!run && !boss && !fire) { const hair = HAIR[Math.floor(r() * HAIR.length)]; for (let k = 0; k < 3 + Math.floor(r() * 5); k++) head.push(flat(place(new THREE.BoxGeometry(0.06 + r() * 0.05, 0.025, 0.06 + r() * 0.05), (r() - 0.5) * 0.18, 0.25 + r() * 0.03, (r() - 0.6) * 0.18, 0, r() * 3, 0), hair)); }
   if (run) head.push(cloth(place(new THREE.TorusGeometry(0.135, 0.022, 4, 10, Math.PI * 1.3).rotateX(Math.PI / 2).rotateY(Math.PI * 0.85), 0, 0.12, -0.02), shirt)); // the hood's edge round the head
   head.push(skin(place(new THREE.BoxGeometry(0.025, 0.06, 0.04), r() < 0.5 ? -0.135 : 0.135, 0.12, 0)));
@@ -346,7 +367,7 @@ function buildHound(v, r, P, alpha = false) {
   for (const x of [-1, 1]) head.push(fur(place(new THREE.ConeGeometry(0.035, x === side && r() < 0.6 ? 0.05 : 0.11, 4), x * 0.055, 0.13, -0.01, -0.3, 0, -x * 0.35)));
   for (const x of [-0.05, 0.05]) head.push(flat(place(new THREE.BoxGeometry(0.045, 0.032, 0.02), x, 0.06, 0.128), CAVITY));
   for (let k = 0; k < 5; k++) head.push(flat(place(new THREE.BoxGeometry(0.014, 0.03, 0.014), (k % 2 ? 1 : -1) * (0.03 + (k >> 1) * 0.005), -0.05, 0.13 + k * 0.025), BONE));
-  const jaw = [fur(place(new THREE.BoxGeometry(0.085, 0.035, 0.17), 0, -0.02, 0.12), false), flat(place(new THREE.BoxGeometry(0.07, 0.012, 0.1), 0, 0.0, 0.12), BLOOD.getHex())];
+  const jaw = [fur(place(new THREE.BoxGeometry(0.085, 0.035, 0.17), 0, -0.02, 0.12), false), flat(place(new THREE.BoxGeometry(0.07, 0.012, 0.1), 0, 0.0, 0.12), BLOOD_HEX)];
   for (let k = 0; k < 4; k++) jaw.push(flat(place(new THREE.BoxGeometry(0.013, 0.03, 0.013), (k % 2 ? 1 : -1) * 0.03, 0.012, 0.1 + (k >> 1) * 0.07), BONE));
   const eyes = [-0.05, 0.05].map((x) => lit(place(new THREE.BoxGeometry(0.024, 0.02, 0.01), x, 0.06, 0.141)));
   if (alpha) for (const x of [-1, 1]) head.push(bone(place(new THREE.ConeGeometry(0.016, 0.07, 4), x * 0.035, -0.06, 0.24, Math.PI))); // long fangs
@@ -411,10 +432,11 @@ function skinnedGeometry(parts, root) {
   const list = [];
   parts.forEach(([mesh, slot], i) => {
     let g = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color'].includes(k)) g.deleteAttribute(k);
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'color', 'clean'].includes(k)) g.deleteAttribute(k);
     if (!g.attributes.normal) g.computeVertexNormals();
     const n = g.attributes.position.count;
     if (!g.attributes.color) g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+    if (!g.attributes.clean) g.setAttribute('clean', g.attributes.color.clone()); // eyes and glow: the same both ways
     g.applyMatrix4(m.multiplyMatrices(inv, mesh.matrixWorld));
     const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     for (let v = 0; v < n; v++) { si[v * 4] = i; sw[v * 4] = 1; }
@@ -432,6 +454,12 @@ function skinnedGeometry(parts, root) {
   });
   out.clearGroups(); for (const gr of groups) out.addGroup(gr.start, gr.count, gr.materialIndex);
   out.computeBoundingSphere();
+  // keep only where the clean paint differs (both colours), not a second colour attribute on the GPU
+  const col = out.attributes.color.array, cl = out.attributes.clean.array, idx = [];
+  for (let v = 0; v < col.length / 3; v++) if (Math.abs(col[v * 3] - cl[v * 3]) + Math.abs(col[v * 3 + 1] - cl[v * 3 + 1]) + Math.abs(col[v * 3 + 2] - cl[v * 3 + 2]) > 1e-6) idx.push(v);
+  const gore = { idx: Uint32Array.from(idx), blood: new Float32Array(idx.length * 3), clean: new Float32Array(idx.length * 3), on: true };
+  idx.forEach((v, j) => { for (let t = 0; t < 3; t++) { gore.blood[j * 3 + t] = col[v * 3 + t]; gore.clean[j * 3 + t] = cl[v * 3 + t]; } });
+  out.deleteAttribute('clean'); out.userData.gore = gore;
   return out;
 }
 // returns { root, body, spine, head, jaw, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR, mesh, torso, setSlot, ... }
@@ -470,6 +498,7 @@ export function buildZombieRig(variant, scale = 1, kind = 'walker') {
   if (glow) { bones[parts.findIndex(([m]) => m === glow)].removeFromParent(); torsoBone.add(bones[parts.findIndex(([m]) => m === glow)]); }
   const helmet = helmetMesh ? bones[parts.findIndex(([m]) => m === helmetMesh)] : null; // scaled to nothing when it is shot off
   const geo = G.skinned || (G.skinned = skinnedGeometry(parts, root));
+  paint(geo); // as Settings > Blood says
   for (const [m] of parts) m.removeFromParent();
   root.updateMatrixWorld(true);
   const mats = [MAT, MAT, G.eye, G.glowMat || G.eye];

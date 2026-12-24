@@ -1,0 +1,1678 @@
+{
+ "licence": "CC0-1.0",
+ "packs": {
+  "15-vocal-male-strainhurtpainjump-sounds": {
+   "title": "15 vocal male strain/hurt/pain/jump sounds",
+   "author": "qubodup",
+   "page": "https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-12"
+  },
+  "16-monster-growls": {
+   "title": "16 Monster Growls",
+   "author": "StarNinjas",
+   "page": "https://opengameart.org/content/16-monster-growls",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-9"
+  },
+  "6-short-water-splashes": {
+   "title": "6 Short water splashes",
+   "author": "qubodup",
+   "page": "https://opengameart.org/content/6-short-water-splashes",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-12"
+  },
+  "80-cc0-creature-sfx": {
+   "title": "80 CC0 creature SFX",
+   "author": "rubberduck",
+   "page": "https://opengameart.org/content/80-cc0-creature-sfx",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-10"
+  },
+  "a-lurking-evil-horror-ambience": {
+   "title": "A lurking evil (horror ambience)",
+   "author": "congusbongus",
+   "page": "https://opengameart.org/content/a-lurking-evil-horror-ambience",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-music-28"
+  },
+  "basilisk-boss-battle-loop": {
+   "title": "Basilisk Boss Battle Loop",
+   "author": "beardalaxy",
+   "page": "https://opengameart.org/content/basilisk-boss-battle-loop",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-music-12"
+  },
+  "beach-ocean-waves": {
+   "title": "Beach Ocean Waves",
+   "author": "qubodup",
+   "page": "https://opengameart.org/content/beach-ocean-waves",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-11"
+  },
+  "cc0-deep-monster-roar": {
+   "title": "CC0 Deep Monster Roar",
+   "author": "trazzz123",
+   "page": "https://opengameart.org/content/cc0-deep-monster-roar",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-9"
+  },
+  "chunky-explosion": {
+   "title": "Chunky Explosion",
+   "author": "Joth",
+   "page": "https://opengameart.org/content/chunky-explosion",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-11"
+  },
+  "crickets-ambient-noise-loopable": {
+   "title": "Crickets Ambient Noise - loopable",
+   "author": "Wolfgang_",
+   "page": "https://opengameart.org/content/crickets-ambient-noise-loopable",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-9"
+  },
+  "dog-snarl-grunt-grumble": {
+   "title": "Dog Snarl Grunt Grumble",
+   "author": "qubodup",
+   "page": "https://opengameart.org/content/dog-snarl-grunt-grumble",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-11"
+  },
+  "fire-crackling": {
+   "title": "Fire Crackling",
+   "author": "AntumDeluge",
+   "page": "https://opengameart.org/content/fire-crackling",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-11"
+  },
+  "fireball-1": {
+   "title": "Fireball",
+   "author": "diligentcircle",
+   "page": "https://opengameart.org/content/fireball-1",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-11"
+  },
+  "free-firearm-sound-library": {
+   "title": "The Free Firearm Sound Library",
+   "author": "Ben Jaszczak and team (Kickstarter, 2014)",
+   "page": "https://opengameart.org/content/the-free-firearm-sound-library",
+   "mirror": "https://github.com/buddingmonkey/FreeFirearmsSFXLibrary"
+  },
+  "heartbeat-single-sound": {
+   "title": "Heartbeat (single sound)",
+   "author": "qubodup",
+   "page": "https://opengameart.org/content/heartbeat-single-sound",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-12"
+  },
+  "helicopter-sounds": {
+   "title": "Helicopter Sounds",
+   "author": "aquinn",
+   "page": "https://opengameart.org/content/helicopter-sounds",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-11"
+  },
+  "horror-scream1": {
+   "title": "Horror scream1",
+   "author": "Vinrax",
+   "page": "https://opengameart.org/content/horror-scream1",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-11"
+  },
+  "kenney-impact-sounds": {
+   "title": "Kenney Impact Sounds",
+   "author": "Kenney (kenney.nl)",
+   "page": "https://kenney.nl/assets/impact-sounds",
+   "mirror": "https://github.com/Boyquotes/kenney-impact-sounds-for-godot"
+  },
+  "kenney-interface-sounds": {
+   "title": "Kenney Interface Sounds",
+   "author": "Kenney (kenney.nl)",
+   "page": "https://kenney.nl/assets/interface-sounds",
+   "mirror": "https://github.com/Calinou/kenney-interface-sounds"
+  },
+  "kenney-music-jingles": {
+   "title": "Kenney Music Jingles",
+   "author": "Kenney (kenney.nl)",
+   "page": "https://kenney.nl/assets/music-jingles",
+   "mirror": "https://github.com/Boyquotes/kenney-music-jingles-for-godot"
+  },
+  "kenney-rpg-audio": {
+   "title": "Kenney RPG Audio",
+   "author": "Kenney (kenney.nl)",
+   "page": "https://kenney.nl/assets/rpg-audio",
+   "mirror": "https://github.com/Boyquotes/kenney-rpg-audio-for-godot"
+  },
+  "kenney-sci-fi-sounds": {
+   "title": "Kenney Sci-fi Sounds",
+   "author": "Kenney (kenney.nl)",
+   "page": "https://kenney.nl/assets/sci-fi-sounds",
+   "mirror": "https://github.com/Boyquotes/kenney-sci-fi-sounds-for-godot"
+  },
+  "medieval-sound-effects-weapon-textures": {
+   "title": "Medieval sound effects - Weapon Textures",
+   "author": "MedicineStorm",
+   "page": "https://opengameart.org/content/medieval-sound-effects-weapon-textures",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-8"
+  },
+  "monster-snarls": {
+   "title": "Monster snarls",
+   "author": "Darsycho",
+   "page": "https://opengameart.org/content/monster-snarls",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-10"
+  },
+  "rain-long-thunder": {
+   "title": "Rain + Long Thunder",
+   "author": "WuxiaScrub",
+   "page": "https://opengameart.org/content/rain-long-thunder",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-9"
+  },
+  "rain-loopable": {
+   "title": "Rain (loopable)",
+   "author": "Ylmir",
+   "page": "https://opengameart.org/content/rain-loopable",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-11"
+  },
+  "swishes-sound-pack": {
+   "title": "Swishes Sound Pack",
+   "author": "artisticdude",
+   "page": "https://opengameart.org/content/swishes-sound-pack",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-12"
+  },
+  "tension-0": {
+   "title": "Tension",
+   "author": "Tsorthan Grove",
+   "page": "https://opengameart.org/content/tension-0",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-music-25"
+  },
+  "thruster": {
+   "title": "Thruster",
+   "author": "EZduzziteh",
+   "page": "https://opengameart.org/content/thruster",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-9"
+  },
+  "wind-whoosh-loop": {
+   "title": "wind whoosh loop",
+   "author": "SketchMan3",
+   "page": "https://opengameart.org/content/wind-whoosh-loop",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-10"
+  },
+  "zombie-moans": {
+   "title": "Zombie moans",
+   "author": "Darsycho",
+   "page": "https://opengameart.org/content/zombie-moans",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-10"
+  },
+  "zombie-moans-01-by-emopreben": {
+   "title": "Zombie Moans 01 - By EmoPreben",
+   "author": "EmoPreben",
+   "page": "https://opengameart.org/content/zombie-moans-01-by-emopreben",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-9"
+  },
+  "zombie-noises-and-moans": {
+   "title": "Zombie noises and moans",
+   "author": "ianzazz",
+   "page": "https://opengameart.org/content/zombie-noises-and-moans",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-9"
+  },
+  "zombies-sound-pack": {
+   "title": "Zombies Sound Pack",
+   "author": "artisticdude",
+   "page": "https://opengameart.org/content/zombies-sound-pack",
+   "mirror": "https://github.com/zuujis-cc0/opengameart-sound-effect-12"
+  }
+ },
+ "files": [
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-1.wav",
+   "bytes": 227056,
+   "sha256": "dad8280256985cadc5745f407c53ebdcf428d55e6369a70847e5b83d60e98c17",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-10.wav",
+   "bytes": 182898,
+   "sha256": "be9223a5c65ad1c1444e6e2153918d8c2a2a1dee59efeb36fa5bbb060c2bfed8",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-16.wav",
+   "bytes": 381606,
+   "sha256": "637f8d26b186005246a279fb19def56c81eebcf144c2346460ac1e4fc0075fc7",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-17.wav",
+   "bytes": 420242,
+   "sha256": "c954b6173399ed574c1c1350b8da4a5b465e0454cc810d6e49779fe121fafa34",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-19.wav",
+   "bytes": 260170,
+   "sha256": "79fa7bb077c0b5c46837a63299a1df3269a2310f25b6a3055dd27a4700c74789",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-2.wav",
+   "bytes": 188414,
+   "sha256": "b8833b90e2f929cb28ce067e10dacc6e807f47f92393b8f2e6fd17d34f207efe",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-3.wav",
+   "bytes": 155298,
+   "sha256": "8097e5c1da76b30ae5a1dca0b85d70fab0e1386170a03acc77f9492047ac4e84",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-4.wav",
+   "bytes": 193940,
+   "sha256": "36b6376649969e11112361afb00e6d161a2433f9db045273d9ed40d6e9b06ab0",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-5.wav",
+   "bytes": 133220,
+   "sha256": "6920b559f953d19737f65a9da5b31f7bb3e1421c48552f52d7a57399d507574b",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-6.wav",
+   "bytes": 144256,
+   "sha256": "2ad9acaccc9bc29f77f89581767699c3ed8d9630c19a11a8bbf6332ce89686a2",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "zombies-sound-pack/zombies/zombies/zombie-9.wav",
+   "bytes": 232570,
+   "sha256": "938c9a75828cda0ec78482e7a969cebc8f989968dcde15326e8c5a2f437fd468",
+   "pack": "zombies-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-9",
+   "branch": "main",
+   "path": "zombie-noises-and-moans/zombienoises/fastzombie1.ogg",
+   "bytes": 21662,
+   "sha256": "21b7fb4bd7c588ad67fafcb1d72bdd65312ff22ae60660d552e7477c569111fe",
+   "pack": "zombie-noises-and-moans"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "zombie-moans/darsycho__zombie-moans_0.ogg",
+   "bytes": 181933,
+   "sha256": "49b0bd7a7908f2b3ea61ae93ccf584ab650705d62e8ed6d4c8c9f5b98ad37b05",
+   "pack": "zombie-moans"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-9",
+   "branch": "main",
+   "path": "zombie-moans-01-by-emopreben/zombiemoans_-_wav/ZombieMoans - Track 5 - ZombieMoan1.wav",
+   "bytes": 375828,
+   "sha256": "612d1a9dfc12426027d834e74e88527b84c4396a15a81cc8654091f477e48478",
+   "pack": "zombie-moans-01-by-emopreben"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/barking_01.ogg",
+   "bytes": 17341,
+   "sha256": "f9b32cc139f0b8e7ae1f3b2409c08f374faa3d3a0935beb85b13e822d84bbb3d",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/barking_02.ogg",
+   "bytes": 16651,
+   "sha256": "d0222abeebea1616996b58af320c5b08d48fd68e13d9ba85104fd64d9f8e22ba",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/burble_01.ogg",
+   "bytes": 48655,
+   "sha256": "f4c27a1839ef9e82d29e1bb175c0ebf73c65b6839b2914108d0c219fc1f42445",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/burble_02.ogg",
+   "bytes": 43100,
+   "sha256": "7cc51b6cf28a5d0ac13f34e54cb18ebb8d2b66aa144281d321d0af826f56a85b",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/howl.ogg",
+   "bytes": 25641,
+   "sha256": "e63e29a219dfbe64724525600f36db7aab6017145650ffbc92763f87181c7825",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/roar_02.ogg",
+   "bytes": 28522,
+   "sha256": "ceb532ee0fe775d6f86a821099b75f1790ab8022b963cb837c8c1fa4fffee5c2",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/scream_01.ogg",
+   "bytes": 38406,
+   "sha256": "54da7bba4c4272b0b77dc3fe26a91d0a26d9280797fecb8197d716b47745eb85",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/scream_02.ogg",
+   "bytes": 37049,
+   "sha256": "73aedfbcc7e5b3004507d5a79e95ae53954026036bf8d6f65aa0a4ca298dd372",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/spit_01.ogg",
+   "bytes": 28176,
+   "sha256": "11185484afda924711008f5e565d0baa5ebb271457c028b7e19b9ed487f8c6bd",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/spit_02.ogg",
+   "bytes": 35872,
+   "sha256": "aa65f01311e914d2861f1992a4e59f431c03edcf020e09961e422728562a2657",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/spit_03.ogg",
+   "bytes": 18610,
+   "sha256": "dcc68b992278e58fc51776b23b4cf04a28f7d660c58fd5514b35cb3f0936277c",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "80-cc0-creature-sfx/80-CC0-creature-SFX_0/troll_02.ogg",
+   "bytes": 33825,
+   "sha256": "d63ae3a57294b8370eb6370cc4c75f544f4a8571d893ea3a48a4564d82e078cb",
+   "pack": "80-cc0-creature-sfx"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "dog-snarl-grunt-grumble/dog_0/dog/dog-growl.flac",
+   "bytes": 97784,
+   "sha256": "84a4ecc14152ad1523e62800223def75b92fe7b16c6b78943b8bd236ab82cd29",
+   "pack": "dog-snarl-grunt-grumble"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "dog-snarl-grunt-grumble/dog_0/dog/dog-snarl.flac",
+   "bytes": 112665,
+   "sha256": "086614716a3d402c906079ea3ff1820a993a3fb7f6913653f50f1665eb444cab",
+   "pack": "dog-snarl-grunt-grumble"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "monster-snarls/monster-snarls_0.ogg",
+   "bytes": 195986,
+   "sha256": "7401193d0cc5eb193379cf326c8868d6823a284ebc32ffaa298c1a94d2e25994",
+   "pack": "monster-snarls"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-9",
+   "branch": "main",
+   "path": "cc0-deep-monster-roar/monster_roar.wav",
+   "bytes": 1273958,
+   "sha256": "040d2841619c732098c30a638731317d13d7647e5ce1a75a3246219ce4b162ff",
+   "pack": "cc0-deep-monster-roar"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-9",
+   "branch": "main",
+   "path": "16-monster-growls/monster_-_starninjas/monster.11.ogg",
+   "bytes": 22377,
+   "sha256": "77164b18afdbfc67d6b927bf49e51b42edab638711c39f2636eb805aff506930",
+   "pack": "16-monster-growls"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "horror-scream1/scream_horror1_0.mp3",
+   "bytes": 178885,
+   "sha256": "68a0ad4a8f147f3a895ed17549132b31294a8185822d3d4d5c240053bef9cf14",
+   "pack": "horror-scream1"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "15-vocal-male-strainhurtpainjump-sounds/slightscreams/slightscream-01.flac",
+   "bytes": 80126,
+   "sha256": "f7ed88189eb9861384fbcf984733be9702f0ed8b0d0724fba34928b13289d91a",
+   "pack": "15-vocal-male-strainhurtpainjump-sounds"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "15-vocal-male-strainhurtpainjump-sounds/slightscreams/slightscream-02.flac",
+   "bytes": 66930,
+   "sha256": "ee61bcf8103174a14720f365ef5e701c79f7b4c942ef0df25e5ba6709f3f01f6",
+   "pack": "15-vocal-male-strainhurtpainjump-sounds"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "15-vocal-male-strainhurtpainjump-sounds/slightscreams/slightscream-08.flac",
+   "bytes": 74973,
+   "sha256": "4fea98031db3d9e8b882c7a85d9477f5e874838c4be48c21320b9c594129238f",
+   "pack": "15-vocal-male-strainhurtpainjump-sounds"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "15-vocal-male-strainhurtpainjump-sounds/slightscreams/slightscream-11.flac",
+   "bytes": 56191,
+   "sha256": "4d58e441ddf1aa372ceac29943446d3628c5432d00a10d4a190140f277e98f38",
+   "pack": "15-vocal-male-strainhurtpainjump-sounds"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "rain-loopable/Rain OGG/2.ogg",
+   "bytes": 529890,
+   "sha256": "204bbdba67bd69f744bbb07d81155d0ee775960b979abd0a9b662b23dbc124fd",
+   "pack": "rain-loopable"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "beach-ocean-waves/wave_01_cc0-18363__jasinski__alkaibeach.flac",
+   "bytes": 626248,
+   "sha256": "fcfca178eca2eac536e8c2a4ed5cf8096e44c921acd587047b3d9f1d7845435c",
+   "pack": "beach-ocean-waves"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "beach-ocean-waves/wave_03_cc0-18363__jasinski__alkaibeach.flac",
+   "bytes": 367584,
+   "sha256": "fc795f95f352b354867d69a587daecb8815334e28e3b56a7798c5f3005349054",
+   "pack": "beach-ocean-waves"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "beach-ocean-waves/wave_04_cc0-18363__jasinski__alkaibeach.flac",
+   "bytes": 591767,
+   "sha256": "3c490e736365fdd617ce8405470d8878fc6146d9a8dba448d622addb01cfff3b",
+   "pack": "beach-ocean-waves"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-9",
+   "branch": "main",
+   "path": "crickets-ambient-noise-loopable/crickets_1.mp3",
+   "bytes": 184393,
+   "sha256": "5b5bd1f744087888c5623543c3ff80be9c2ce106093993e7c8a8492b0280b2c0",
+   "pack": "crickets-ambient-noise-loopable"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-9",
+   "branch": "main",
+   "path": "rain-long-thunder/rain-thunder.ogg",
+   "bytes": 875624,
+   "sha256": "9499fd1aefa3b5d8ba3764ea46d15c00ab449be7e19c029290a1f52228f1434c",
+   "pack": "rain-long-thunder"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "helicopter-sounds/helicopter_0.mp3",
+   "bytes": 590994,
+   "sha256": "06b910f2e73cf4c6ba6e749ddc5e18674565f30de573ef94e4f42f43fd3711b6",
+   "pack": "helicopter-sounds"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "heartbeat-single-sound/heartbeat.mp3_.flac",
+   "bytes": 68646,
+   "sha256": "7fe0850daa5c92c6a204fbb0a719ee8f8d2979e3416033d796abd6e30f3c118a",
+   "pack": "heartbeat-single-sound"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "chunky-explosion/Chunky Explosion.mp3",
+   "bytes": 116422,
+   "sha256": "4de53bffac187e59d3f5b43096df2f8fcb4160076b65b71a67074947950e025f",
+   "pack": "chunky-explosion"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "6-short-water-splashes/ezwa-water_splash/ezwa-water_splash/water_splash-01.flac",
+   "bytes": 107752,
+   "sha256": "9bdc7921e76e22753368a5d239bd3f5e6a204ef8eae33d469c8c8bac426d9fd8",
+   "pack": "6-short-water-splashes"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "6-short-water-splashes/ezwa-water_splash/ezwa-water_splash/water_splash-02.flac",
+   "bytes": 45377,
+   "sha256": "c0c2c6e6fa113138a71b9966a456bea844dbb955f0ed7b95a01777cb62fd7461",
+   "pack": "6-short-water-splashes"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "6-short-water-splashes/ezwa-water_splash/ezwa-water_splash/water_splash-03.flac",
+   "bytes": 63339,
+   "sha256": "a22c5cac675fa60aaff8d907acf7627f1e9dcc337798ff4eb34f2f8e7a4c9e2e",
+   "pack": "6-short-water-splashes"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "6-short-water-splashes/ezwa-water_splash/ezwa-water_splash/water_splash-04.flac",
+   "bytes": 106907,
+   "sha256": "73c04d73e3068b1ee9369941bad69370d0713df75725e0f6ab23334c4f319f95",
+   "pack": "6-short-water-splashes"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "6-short-water-splashes/ezwa-water_splash/ezwa-water_splash/water_splash-05.flac",
+   "bytes": 19473,
+   "sha256": "03047bdb77a52874687beb538548f0dda5797a5a7bbce6d69fcc60cf8851cc7c",
+   "pack": "6-short-water-splashes"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-8",
+   "branch": "main",
+   "path": "medieval-sound-effects-weapon-textures/medieval_sfx_textures_1_of_2/Crossbow Shoot.wav",
+   "bytes": 1821328,
+   "sha256": "d8c68f970540d73ab6fe2db5309166e6dd911876501a16bb4df43498247e19b2",
+   "pack": "medieval-sound-effects-weapon-textures"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-10",
+   "branch": "main",
+   "path": "wind-whoosh-loop/wind woosh loop.ogg",
+   "bytes": 251584,
+   "sha256": "0cfdbd3f21ed449689a9024264edf267d0037a6495813a7010827672ec191dac",
+   "pack": "wind-whoosh-loop"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "fire-crackling/fire-1.wav",
+   "bytes": 253232,
+   "sha256": "26702de8a195bcbafeae72034861d875a1b7917168a25106f4e1957ecdddf7e5",
+   "pack": "fire-crackling"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-11",
+   "branch": "main",
+   "path": "fireball-1/105016__julien-matthey__jm-fx-fireball-01.wav",
+   "bytes": 346694,
+   "sha256": "3992598c814de25c318780e506aeda673a7e410b7b3c4f0793883483ff9766b8",
+   "pack": "fireball-1"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "swishes-sound-pack/swishes/swishes/swish-3.wav",
+   "bytes": 39390,
+   "sha256": "55b100e2c67fa43dad8510e31e85bbd51a68d5ce84a6e0259e21e19030083e24",
+   "pack": "swishes-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-12",
+   "branch": "main",
+   "path": "swishes-sound-pack/swishes/swishes/swish-7.wav",
+   "bytes": 50420,
+   "sha256": "e6de737a34de16afed094d6170d7679149022f149e0a8356d2f029b0e8f4a4d7",
+   "pack": "swishes-sound-pack"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-music-25",
+   "branch": "main",
+   "path": "tension-0/tension_loop.flac",
+   "bytes": 10740113,
+   "sha256": "f56399aea2635b52e3929af8acac08207c53c30aaffec3ac4b296963a1c4ce5d",
+   "pack": "tension-0"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-music-28",
+   "branch": "main",
+   "path": "a-lurking-evil-horror-ambience/evil_0.ogg",
+   "bytes": 687306,
+   "sha256": "00a1dbb05c6d122f1909d2c7c20666b4367b14a4c13469dce86983ad51579c1b",
+   "pack": "a-lurking-evil-horror-ambience"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-music-12",
+   "branch": "main",
+   "path": "basilisk-boss-battle-loop/basilisk_boss_battle_in_game.ogg",
+   "bytes": 657516,
+   "sha256": "3ca99a4fdc962bbb7a2ef314f0eaafd153cae2ff2220aadd32071348bae5d6b2",
+   "pack": "basilisk-boss-battle-loop"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/footstep_grass_000.ogg",
+   "bytes": 8290,
+   "sha256": "9d49497777405d78d7cf7f2888e28277f3a23192300cfd1d79d54876b20f479f",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/footstep_grass_001.ogg",
+   "bytes": 8313,
+   "sha256": "fb28781bd22b2eefdc14077f1adf5c94d7fe9c3a130194633b55f3e0d39d9f04",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/footstep_grass_002.ogg",
+   "bytes": 8278,
+   "sha256": "73a520139f5be716a403bfe9c80e0e94d1e61d8e9de04a354b336392164b53dc",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/footstep_grass_003.ogg",
+   "bytes": 8129,
+   "sha256": "0546e1d8ab2def714425701a18bd34c5ee2794b12e858e5b595aabcf38a34137",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/footstep_grass_004.ogg",
+   "bytes": 7800,
+   "sha256": "086fd4ab3546a507ea5f5c759a9a10e535c95ade13705c238bc0eeffd7d4e8ba",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/footstep_wood_000.ogg",
+   "bytes": 5949,
+   "sha256": "5f1c252942a220d658121bd9417448cd19649ded9fff2ff15f6e50899373ce8e",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/footstep_wood_001.ogg",
+   "bytes": 5929,
+   "sha256": "e4f68e1c9fd55b4dc8ca89ed2bbab6f200171bc54bdc18aa96b80d8e7336f462",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/footstep_wood_002.ogg",
+   "bytes": 5895,
+   "sha256": "9ff095b05cee5eec40b081defe3f0eef7232bb16d4865ce03b9f6dbab875cfdd",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/footstep_wood_003.ogg",
+   "bytes": 6207,
+   "sha256": "2a68a083daa9eda08fed0ea5da5280dfbe0de226196c576be02f95259dd139d9",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_metal_light_000.ogg",
+   "bytes": 7651,
+   "sha256": "33b5e6e37c6e9d54e07bf5a89b12c76e879f40c1ea83cdd82714df1d6f9fec6d",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_metal_light_001.ogg",
+   "bytes": 6967,
+   "sha256": "fba69c467ddd85da7b1d82e259f936b876d9ba6a3d6f1b24bdd10468e46bfe08",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_metal_light_002.ogg",
+   "bytes": 6804,
+   "sha256": "25a96f90a9a1f88a531e824e126f0519504625e5635e65a72e4f31611428db29",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_metal_medium_000.ogg",
+   "bytes": 7117,
+   "sha256": "a96f879fec0864a8938e0c745b6996a6c5679c16a234ce31a01cc995e8401003",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_metal_medium_003.ogg",
+   "bytes": 6964,
+   "sha256": "2a185e2e57211d02c1bdd33b872d6b6a2fe83e6c14f4e56f426a95e717acf08e",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_mining_000.ogg",
+   "bytes": 12035,
+   "sha256": "36b4ea107222d073c67ca64dde26944975609202d5090b2f2021213c1a7e35cd",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_plank_medium_000.ogg",
+   "bytes": 12016,
+   "sha256": "8403cd7a043f0391574c88c55dd205743725b5363d2407f6de145f201690b68f",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_plank_medium_001.ogg",
+   "bytes": 12082,
+   "sha256": "d7c304319f8beac616231b62041fa8da74045b62d7155965516efb9b19303df4",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_plank_medium_002.ogg",
+   "bytes": 12313,
+   "sha256": "f6a14da45994229676b4f29e6a35f504b5c2ec2b8166fb1a3b1aa004bc6911ef",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_plate_heavy_000.ogg",
+   "bytes": 10032,
+   "sha256": "112d4f93ddcc370b410630f971c0f5d991856102da9c76bc5c5540d388e75aaa",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_plate_heavy_001.ogg",
+   "bytes": 8713,
+   "sha256": "142fd6c77f13d25f318265901163f70f8dfe12f87829169a570025be43de7011",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_plate_heavy_002.ogg",
+   "bytes": 10188,
+   "sha256": "b0cab75d1befa32b4cf215d8ee7e1c400a39182e8b105963b8e310f825b198a1",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_punch_heavy_000.ogg",
+   "bytes": 11617,
+   "sha256": "b33a8f14068aec24ec69ba85e5e87fdc41228975f6a1a3e44a6e7d6fc3d9f8d8",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_punch_heavy_001.ogg",
+   "bytes": 10861,
+   "sha256": "f92f5cb6ba4ff2766497292ffd90865654317eeca976f5652e0708dbdcdc0dd9",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_punch_heavy_002.ogg",
+   "bytes": 9025,
+   "sha256": "7993dd4c156b9979ad69f17be5ebe31850b16039a3857f8477141be54dfee1b3",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_punch_heavy_003.ogg",
+   "bytes": 10029,
+   "sha256": "4ab53b26f4ea575120dcc1348526c9e0db2afc6af7a442aa0489bdead2ca80b6",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_punch_medium_000.ogg",
+   "bytes": 8800,
+   "sha256": "486988aa2d6440ffc4c62a0e8ccf3c23673ba84424bd4723378d451b7255eb5c",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_punch_medium_001.ogg",
+   "bytes": 8701,
+   "sha256": "e71d23abcc3f10d9d6bc9615b2a431fff70b12333a5fcdd9964457564ace4349",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_punch_medium_002.ogg",
+   "bytes": 10399,
+   "sha256": "6492f9ccbc8d24dcef607bb1b48790b7870961474561f7fe5601e1c73a3018ef",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_soft_heavy_000.ogg",
+   "bytes": 6570,
+   "sha256": "49e7ca88743fca974bb8676ea138b751cfd8f9033b5e7af8736c2a215d6edbc1",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_soft_heavy_001.ogg",
+   "bytes": 6689,
+   "sha256": "4d0096364ba9e46119d2ff6df493fdc101bd2e1efae061da5e5f77a53b3fdcb6",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_soft_heavy_002.ogg",
+   "bytes": 6749,
+   "sha256": "d130ae541951243d3f6ed963d0057450a445ffe117fbf9a084d34eb1635cb563",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_soft_heavy_003.ogg",
+   "bytes": 6665,
+   "sha256": "d00286a2dc62ee5cb4d42bf56120e7050a855f69e655fc1294410aadd337eba3",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_soft_heavy_004.ogg",
+   "bytes": 6478,
+   "sha256": "e008f0b6b14f62339c8fe9f9b45cbd6317ba4f66604c4899053b8017020a36f0",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_soft_medium_000.ogg",
+   "bytes": 5351,
+   "sha256": "7d3ba0bb5e60a11b5d3e558c141303dcf494256675fbf753c0d252d2cf0481e3",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_soft_medium_001.ogg",
+   "bytes": 5506,
+   "sha256": "7642a4fd43e547afe4f7adfadb3dabb681c0ff512f52c1674bae30a726841faf",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_soft_medium_002.ogg",
+   "bytes": 5358,
+   "sha256": "5069e3571a77d7f7aae9ef71d0364aa245fb7d64a7c8cc9956f221d03088c089",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_soft_medium_003.ogg",
+   "bytes": 5392,
+   "sha256": "5c4a1f35fde7e14046931da7bc3d1b23736541b7190ba107e08a379c4ca43cd6",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_wood_heavy_000.ogg",
+   "bytes": 6233,
+   "sha256": "15ff82332f342c30e469215539e1cc57e11b221aa2cf7e11e811d313a9927f3d",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_wood_heavy_001.ogg",
+   "bytes": 6239,
+   "sha256": "f1b07a53ac10c615fff9ba470511fdeb722b5902e1a8520759fc20ad6f546015",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_wood_medium_000.ogg",
+   "bytes": 6575,
+   "sha256": "1723a9fd25103ed41af06054814e84e65f4a772bac86ab2dc927da93d9592ff5",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_wood_medium_001.ogg",
+   "bytes": 6555,
+   "sha256": "15271dbe8e2872dbb0ff1aeb7b12b2d2b92b7c1951c88532b9ab9158c36dfc73",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-impact-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney impact sounds/impact_wood_medium_002.ogg",
+   "bytes": 6607,
+   "sha256": "3f3f1917428b828f733a963167833c707bf88296ff158e1559c57c5cb813d799",
+   "pack": "kenney-impact-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/cloth_1.ogg",
+   "bytes": 16508,
+   "sha256": "ddb93a3671233f95da0e0b10367f082f7eb42fa6caaddcf776410aa8833c747d",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/cloth_2.ogg",
+   "bytes": 11787,
+   "sha256": "8a7451193c38bc05483aec25dd193e163a15d44cf7fff04ac7912573231b0201",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/cloth_3.ogg",
+   "bytes": 12432,
+   "sha256": "a48632d17a4f1416541d261a32a31612e01267144c407fa3ecab3ff410f0085b",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/cloth_4.ogg",
+   "bytes": 11043,
+   "sha256": "e7ab9a6c4466dea874196c61f59bf1da05cfe58748f42fadd695d441a154a99b",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/cloth_belt.ogg",
+   "bytes": 21491,
+   "sha256": "f29560a2aea95bbfeb643e1e8f56ec2b6f7e32f32ce4e140645a36db81de3253",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/cloth_belt_2.ogg",
+   "bytes": 20013,
+   "sha256": "d545b1d9f20e6188140aaf551a96f1e82fe0d15f7ca066fac8b065e1231e0038",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/creak_3.ogg",
+   "bytes": 10408,
+   "sha256": "f9638787f95004b9d2d06f8eff8e99d4e594c21b51947daf562856fbcec905d1",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/door_close_1.ogg",
+   "bytes": 18564,
+   "sha256": "834d29c60a8a8bfb50b158cdb6b7dfa8f02812a408a1ee9703d038dfab0b1aeb",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/door_close_2.ogg",
+   "bytes": 17598,
+   "sha256": "4aa4fe79836c53cd6d0cb0b22ddc33b9901429463ae1bb75131f072683f63f21",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/door_open_1.ogg",
+   "bytes": 22848,
+   "sha256": "4ab93bab96522d8eb109ff96dc57cb6765deb02448fe14c10472084be5bb2a0b",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/handle_coins.ogg",
+   "bytes": 25394,
+   "sha256": "8a91f969e932df709df80ee124d86a51389eed9b67f22e5e716bc2bbf60d8dab",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/handle_coins_2.ogg",
+   "bytes": 13094,
+   "sha256": "4b857968d64f9ac9336a10ffac6694d7547e1f01566ad6857b30bc8db3ee6c32",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/handle_small_leather.ogg",
+   "bytes": 10492,
+   "sha256": "ae3cbf695aa0a8b98b5a80a835be5a3ccbd5446a24db2235cd4c3cd6fc92ed96",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/handle_small_leather_2.ogg",
+   "bytes": 10028,
+   "sha256": "a66f6db5918ad016c28a9f2768f127a7f39b5fa04481e5a3b4e78ebe2a1c282d",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/metal_click.ogg",
+   "bytes": 13615,
+   "sha256": "9851a69d0c613e13bceef08060ecc4148f098ef487927cbebe270d642398a3b3",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-rpg-audio-for-godot",
+   "branch": "main",
+   "path": "addons/kenney rpg audio/metal_latch.ogg",
+   "bytes": 10208,
+   "sha256": "ba9ba60b172b3ebc131a940f25793cd2e207aca7af73dc80d637277f060f1708",
+   "pack": "kenney-rpg-audio"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-sci-fi-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney sci-fi sounds/explosion_crunch_004.ogg",
+   "bytes": 79250,
+   "sha256": "9c3a1c73cadf0de5d5a578b31a264f20b1ac7cb6ec9bbd34a203f58402ea5390",
+   "pack": "kenney-sci-fi-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-sci-fi-sounds-for-godot",
+   "branch": "main",
+   "path": "addons/kenney sci-fi sounds/low_frequency_explosion_000.ogg",
+   "bytes": 14317,
+   "sha256": "3cb48d86dab63140cfb9aaeea4d4a6846abaca5831d157d8adbec0490da26343",
+   "pack": "kenney-sci-fi-sounds"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-music-jingles-for-godot",
+   "branch": "main",
+   "path": "addons/kenney music jingles/Hit jingles/jingles_hit_0.ogg",
+   "bytes": 8650,
+   "sha256": "e23d8c9e971a4e34484bc834a3ec1d560811ec6f5edd5efa2c61e583c18c504a",
+   "pack": "kenney-music-jingles"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-music-jingles-for-godot",
+   "branch": "main",
+   "path": "addons/kenney music jingles/Hit jingles/jingles_hit_4.ogg",
+   "bytes": 11424,
+   "sha256": "7c20cd8d6b98e583822e1f58abc596900a07ba75ca690ec599efe5ea58981211",
+   "pack": "kenney-music-jingles"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-music-jingles-for-godot",
+   "branch": "main",
+   "path": "addons/kenney music jingles/Steel jingles/jingles_steel_0.ogg",
+   "bytes": 15691,
+   "sha256": "8799eb726d784ae0aa1a9df80648a873ac60015bc00aea12c8e2dd1431a2bd7d",
+   "pack": "kenney-music-jingles"
+  },
+  {
+   "owner": "Boyquotes",
+   "repo": "kenney-music-jingles-for-godot",
+   "branch": "main",
+   "path": "addons/kenney music jingles/Steel jingles/jingles_steel_4.ogg",
+   "bytes": 14951,
+   "sha256": "65be5fe4af66574f4725602e454b7ea8d2613ab536a4a719fcb3810a240fdecf",
+   "pack": "kenney-music-jingles"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/click_001.wav",
+   "bytes": 10190,
+   "sha256": "ea67c9d78750e5a356bf53ef8c2063b52cc3ccdae6ae8afeec87f97f79ae692d",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/confirmation_001.wav",
+   "bytes": 26062,
+   "sha256": "f9d0ef5a5c740c2ac250ac3876db9e4340669044a5bf78ae09192918db3e2ebc",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/error_001.wav",
+   "bytes": 30542,
+   "sha256": "d77546b0baa89f37eca6b86f59b54a654ce5afe3d5a73492d0963168cc4ab5bf",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/error_004.wav",
+   "bytes": 18510,
+   "sha256": "3ac988f34d53623343c77060c950ee5671684eacd9bb382a32d145e011c44984",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/glass_002.wav",
+   "bytes": 11470,
+   "sha256": "bb9f5cc2ac93cd6f810d7642ddb2b825b9b067ffdaedd6197c68135850e9cb5f",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/glass_003.wav",
+   "bytes": 11214,
+   "sha256": "4d0e3e12541fd177b1acb56b1c26fc587f213fea41b15d505b81789fceaa53bc",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/glass_005.wav",
+   "bytes": 11726,
+   "sha256": "1b996d5d334b17fc02bf6c46c8da8f401075ca3d0f605accb7db6de5f6808df9",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/glass_006.wav",
+   "bytes": 11726,
+   "sha256": "12d3de80a48f8dd1a96874b120efc8e7cf35278b303b6fb27a35fbce9f0b37ea",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/maximize_001.wav",
+   "bytes": 23118,
+   "sha256": "c49992256551200a65d77cbdaf9cb691c8a698aaca0a37b56d6be03fef58aa77",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/pluck_001.wav",
+   "bytes": 19790,
+   "sha256": "7d676b0b09b56f7e5964ad274feb7e7307a4e552bed8cd98e1e3cecfb9c10c36",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/pluck_002.wav",
+   "bytes": 32078,
+   "sha256": "f8ad032b27cb79a66aec1d5994c88167e5fa87ccbb9dbab2f1658f8fcb06413e",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/select_001.wav",
+   "bytes": 11086,
+   "sha256": "3d9e86003f8ebd1a3f6f3d8af65b6b682562a46d532ccd204dcba21305b950ff",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/select_003.wav",
+   "bytes": 33998,
+   "sha256": "62004129482c8521549ae3c7c8579f81c3618937bfa25dde125fcf0daa6f066a",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/tick_001.wav",
+   "bytes": 4046,
+   "sha256": "fee217e21731da4be1f0347fd2632296259b8bfdca343c936fe60dc64bce280e",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/tick_002.wav",
+   "bytes": 2126,
+   "sha256": "f94af5d5117af7bc71325c1acb874e7ca485bfd9d37f1b52e68009e54badc67f",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "Calinou",
+   "repo": "kenney-interface-sounds",
+   "branch": "master",
+   "path": "addons/kenney_interface_sounds/tick_004.wav",
+   "bytes": 4942,
+   "sha256": "7cf0ab362d64d3cc2d25a89528662ed21abd5c67a425dc0f4d1013871a481bdd",
+   "pack": "kenney-interface-sounds"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/AR-15/D_10.wav",
+   "bytes": 1331302,
+   "sha256": "4c670afe1df9c1515228d18952d0716a89dd69d46c7ae666448c2aab8830361f",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/AR-15/D_13.wav",
+   "bytes": 2216006,
+   "sha256": "3b004930080fd0a5b7869a6d2b15d41dccedc6b5061d78a0c175b692dbf62882",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/AR-15/D_20.wav",
+   "bytes": 1028846,
+   "sha256": "6f569716de8e616f1381f6a95ff58616fb0539eefbf3b85eae58bd04a6164ff9",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/AR-15/D_4.wav",
+   "bytes": 3248198,
+   "sha256": "9e45a5131b9e40a35e4e91fcd2f87bfabe36740a5cf6c53170149ce9774d517c",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/AR-15/D_9.wav",
+   "bytes": 2461798,
+   "sha256": "033136bf37d3d5927fe41124a503472b7ac9ec2e73d10f6e18d7c9b335e1a5e9",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Nova/O_3.wav",
+   "bytes": 21490798,
+   "sha256": "19fbeec139ea5ed543b80b4d1d4ea21b33f7b62314847e6e7fe422d206854f67",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Nova/O_4.wav",
+   "bytes": 4872694,
+   "sha256": "a6c88bdc8ceca31e673533fad093001acbaca753dcbbb3f3186b22590a073621",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Nova/O_5.wav",
+   "bytes": 4658014,
+   "sha256": "51c1a930f80b4887936dc3b37e9b5c4f66018ec8d2e36db4d7d3a8186bbfb81e",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Nova/O_8.wav",
+   "bytes": 1232822,
+   "sha256": "a1e631d720bc13f3487036c77dbb2ea25a2485ceadf8c517fd46d0dd5ccd9b49",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Tikka/W_13.wav",
+   "bytes": 1893006,
+   "sha256": "8a99e3aa8460c2db6712676448c6777541c2268af6310583f5dc2204efad2f0b",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Tikka/W_18.wav",
+   "bytes": 1241230,
+   "sha256": "ef5f7c9b7e96204cf3a63c7cc5f36569370f3245262e6bdd16495dd2aa095472",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Walther PPQ/X_11.wav",
+   "bytes": 2941006,
+   "sha256": "ecdd5b1755c56ce4e6aa125e9efb723b61820a892609a2b1e6a90d91698983f3",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Walther PPQ/X_14.wav",
+   "bytes": 3149910,
+   "sha256": "56bf8d6a7f45c83ec5ce0c8229884b222912ccb5adadb7d34e0213401be06356",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Walther PPQ/X_18.wav",
+   "bytes": 2547838,
+   "sha256": "5f517606bf41821bc7522bc7b467f76b905f88ba663ec774624db1fe5e4195b0",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Walther PPQ/X_4.wav",
+   "bytes": 5705766,
+   "sha256": "dff1bc49877c11c4168498221aeb280366c963d56704aac43a5565e8022ab4c2",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Walther PPQ/X_5.wav",
+   "bytes": 6971438,
+   "sha256": "6abd03535fe5e194b605b1cb6833d29b2dbe9475346f44b84a8f6d74c03f23d3",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Master Tracks/Walther PPQ/X_8.wav",
+   "bytes": 3051598,
+   "sha256": "ca2c108ef30f987663f14a733f6e9f15185df003b37c4c4f42e81e78d84619d7",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Prepared SFX/AR-15/D_24P.wav",
+   "bytes": 3739958,
+   "sha256": "4c6a54ca0583150bbb32b7f658bc64da9ad9ba42fd3aca769c6120b44af8d3f0",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Prepared SFX/AR-15/D_32P.wav",
+   "bytes": 5889684,
+   "sha256": "acee9d2106b68fe5956225a19d7aedf943d97793817f9bda9d486a2b74b0a812",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Prepared SFX/Carl Gustav M45/G_31P.wav",
+   "bytes": 5294180,
+   "sha256": "5982c6c2fa44545b750ba6217ed57797a6a15c02f5c9943ac0e99e5f3ab2b158",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Prepared SFX/Nova/O_21P.wav",
+   "bytes": 3931936,
+   "sha256": "5661d0625e4634f19e6e316c13693b80c8e28cd9f716cf9c75c465153ae40815",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Prepared SFX/Tikka/W_29P.wav",
+   "bytes": 5593406,
+   "sha256": "b1ffe3c104391bf8ceb8337aa4d5a2ca47938fb88ccbd051cdd2b2e205d9e72b",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "buddingmonkey",
+   "repo": "FreeFirearmsSFXLibrary",
+   "branch": "main",
+   "path": "Prepared SFX/Walther PPQ/X_39P.wav",
+   "bytes": 9069762,
+   "sha256": "d679a3cd87eae2898d984159f83544392932e6b77526045b672e3aaa9c2dda9f",
+   "pack": "free-firearm-sound-library"
+  },
+  {
+   "owner": "zuujis-cc0",
+   "repo": "opengameart-sound-effect-9",
+   "branch": "main",
+   "path": "thruster/space_ship_0.ogg",
+   "bytes": 94876,
+   "sha256": "8548571c7684f7d5cdaa1b9fa39da91b7600db9434b0b09be587584b9d5d45d8",
+   "pack": "thruster"
+  }
+ ]
+}

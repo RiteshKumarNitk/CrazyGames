@@ -9,7 +9,7 @@ import { Platform } from './sdk.js';
 import { Ground, aimAt } from './ground.js';
 import { Player } from './player.js';
 import { Zombie, findSpawn, spawnOk, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx, SLEEP, HELMET_PASS } from './zombies.js';
-import { buildZombieRig, KINDS, zombieWarmer, poolStats } from './zombieModel.js';
+import { buildZombieRig, KINDS, zombieWarmer, poolStats, setZombieGore } from './zombieModel.js';
 import { waveSpec, bossFor, PACK } from './waves.js';
 import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, todayKey, weeklyMutator, initWeekly, finishWeekly, weekKey, WEEKLY_UNLOCK, WEEKLY_GOAL, WEEKLY, CONT_V, savedRun } from './modes.js';
 import { initMissions, track as trackMission, missionText } from './missions.js';
@@ -145,7 +145,7 @@ async function boot() {
   // runs start at the door of the first house, facing out
   const H0 = houses.list[0];
   if (H0) { const p = H0.doorPoint('out', 2.4), c = H0.doorCenter(); home.x = p.x; home.z = p.z; home.yaw = Math.atan2(p.x - c.x, p.z - c.z); }
-  fx = new Effects(scene); fx.blood = save.blood; setZombieFx(fx);
+  fx = new Effects(scene); fx.blood = save.blood; setZombieGore(save.blood); setZombieFx(fx); // Blood off: dust, and zombies without blood stains
   corpses = new Corpses(gfx.corpses); // how many fallen bodies lie around at once
   acid = new Acid(scene);
   dayNight = new DayNight({ scene, sun, hemi, sky: skyInfo, renderer, camera, far: QUALITY.far });
@@ -336,7 +336,7 @@ function settingChanged(key, live = false) {
   if (touch && ['tSize', 'tOpacity', 'tLeft', 'tFloat'].includes(key)) touch.setLayout(touchLayout());
   if (key === 'gfx') toast('Graphics change on the next load', 2.2);
   if (key === 'view') applyView();
-  if (key === 'blood') fx.blood = save.blood;
+  if (key === 'blood') { fx.blood = save.blood; setZombieGore(save.blood); }
   if (key === 'keys') refreshKeys();
   if (key === 'subs' && !save.subs) caps.clear();
   if (key === 'haptics') haptics.on = save.haptics;
@@ -878,7 +878,7 @@ function pickCard(i) {
 // the player is ready: the next wave starts now (N, or Start wave on a phone)
 function startNextWave() {
   if (state !== 'play' || run.phase !== 'break') return;
-  sfx.repair(); startWave(run.wave + 1);
+  sfx.click(); startWave(run.wave + 1);
 }
 const waveKey = () => (touch ? 'tap Start wave' : `press ${K('wave')}`);
 function afterCard() {
@@ -1609,7 +1609,7 @@ function editLayoutCmd(cmd) {
   else if (cmd === 'hide') touch.toggleHide();
   else if (cmd === 'reset') touch.resetPos();
   else if (cmd === 'done') { save.tPos = touch.stopEdit(); $('tEdit').classList.add('hidden'); touch.setLayout(touchLayout()); Platform.save(save); toast('Button layout saved', 1.4); return; }
-  sfx.repair();
+  sfx.click();
 }
 // the player's feet: grass and dirt, the safehouse floor, or water; a jump and a landing
 function playerSteps() {
@@ -1853,7 +1853,7 @@ function bindInput() {
   // the browser only lets sound start after a gesture
   window.addEventListener('pointerdown', () => sfx.init(), { capture: true });
   window.addEventListener('touchend', () => sfx.init(), { capture: true, passive: true }); // iOS lets sound start on the end of a tap
-  $('emotes').addEventListener('click', (e) => { const b = e.target.closest('[data-emote]'); if (b && state === 'title') { player.setEmote(b.dataset.emote); sfx.repair(); } });
+  $('emotes').addEventListener('click', (e) => { const b = e.target.closest('[data-emote]'); if (b && state === 'title') { player.setEmote(b.dataset.emote); sfx.click(); } });
   click('howBack', () => openPanel('home'));
   $('sheetBack').addEventListener('click', () => openPanel('home'));
   click('btnResume', resumeGame);

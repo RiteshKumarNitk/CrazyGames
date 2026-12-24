@@ -109,6 +109,9 @@ npm test                    # runs the real game modules without drawing: ground
                             # and that props stay off safehouses, doorways and water; every sound recipe
                             # (checked against a stand-in for Web Audio), 3D placement, reload sounds lined
                             # up with the animation, voice caps in a crowd, the music, pooled tracers;
+                            # the recordings (one for every recipe, every file there, the bank in budget,
+                            # a failed file keeping its recipe, the recorded score following the mood);
+                            # Blood off repainting every zombie look without blood;
                             # collision (trunks, turned boxes, narrow gaps without jitter, shapes from built
                             # props, the shore), the flow field round the real forest, spawns all over the
                             # island and their fallbacks, a full wave spawning in full and reaching the player,
@@ -180,10 +183,10 @@ banner and Settings name the buttons instead of keys.
 The tool checks the rules from wiki.playgama.com/playgama/game-requirements that a build can show: index.html at the
 root, Latin file names, under 300 MB, the Bridge script first and loaded normally, a valid config, no CrazyGames SDK,
 relative paths, nothing from other sites, the blank page until the Bridge is up, and the Bridge calls in the bundle
-(`game_ready`, `setGameLoadingProgress`, storage, sound and pause events, Bridge ads). **Not met yet: rule 3.3.2** ("Sound
-synthesized in code ... is not accepted"; sound must ship as ogg or mp3 files). Every sound in this game is built in
-code (`src/audio/synth.js`, `src/audio/music.js`), so the tool writes the zip for testing, says NOT READY TO SUBMIT
-and exits with code 2. A draft "Island Outbreak" exists in the Playgama console with the form filled and three covers
+(`game_ready`, `setGameLoadingProgress`, storage, sound and pause events, Bridge ads), every recorded sound file the
+game loads, and rule 3.3.2 ("Sound synthesized in code ... is not accepted"; sound must ship as ogg or mp3 files):
+the sounds and music are now CC0 recordings in `audio/` (see Sound below); the code-built sound is only the fallback
+when a file fails. It notes the size before the first frame (the sounds load after the first tap). A draft "Island Outbreak" exists in the Playgama console with the form filled and three covers
 (made from the running game, kept in `release/playgama-covers/`) and three uploaded test archives; the latest passed the
 Bridge check. Playgama does not offer moderation for this game: review comes through qualification (a public sandbox
 page), which is only started on the owner's yes. The Playgama QA Tool's first run led to the small-screen fixes (640 x
@@ -235,7 +238,10 @@ builds every camp piece at level 3, `&best=8` sets the best wave (unlocks Nights
 the main page camera, and `&panel=camp` opens the Camp panel. `&dead=7` shows the game over screen,
 `&pause=1` the pause screen. `&gun=rifle` starts a run with that gun, `&view=first` or `&view=third`
 picks the camera (first person is the default; Settings > Camera changes it). Settings > Blood off turns
-blood into dust. With `?debug=1`, `window.__dbg` can place zombies (`spawn('brute', 6)`), hit them (`hit(z, 50, true)`),
+blood into dust and paints the zombies without blood: their cloth stains turn to grime, skin wounds to rot and
+bruises, the bloody mouth and open wounds to shadow. Each look is painted both ways when it is built (one random
+number per face for both, so no shape changes) and the switch swaps the colours in place, the zombies already out
+there included (`setZombieGore` in `src/zombieModel.js`). With `?debug=1`, `window.__dbg` can place zombies (`spawn('brute', 6)`), hit them (`hit(z, 50, true)`),
 stop the waves (`calm()`), step time by hand (`step(10)`) and hold a frame (`frozen = true`). For the
 gameplay extras: `melee()`, `roll()`, `build()`, `flare()`, `torch()`, `objDone()`, `gp()` (barricades,
 flares, objective, haptics), `blobs()`, `sfx()`, `tips()`, `state`, `kill()` (dies now) and
@@ -339,10 +345,24 @@ Presentation only: gun damage, fire rate, recoil (the camera kick), ammo, reload
 waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in the ground or a wall calls
 `fx.impact` instead of a plain burst; the same random roll decides when).
 
-- **Sounds**: every sound is original and procedural, made in `src/audio/synth.js` from oscillators,
-  filtered noise, a soft clipper, generated reverb tails and echoes (no samples, nothing to license). 57
-  recipes, 2-5 variations each. After the first tap they are rendered once into buffers with an
-  OfflineAudioContext (about 11 MB at 24 kHz); a sound that is not baked yet runs live. Each gun has its own
+- **Recorded sounds** (`public/audio/`, 191 MP3 files, 2.7 MB): every sound and the music are recordings
+  dedicated to the public domain (CC0): Kenney's impact, interface, RPG, sci-fi and jingle packs, The Free Firearm
+  Sound Library, and CC0 uploads on OpenGameArt; every file's author and page is in `SOUND_CREDITS.md`.
+  `tools/audio/build.mjs` cuts, trims and mixes them (the guns and the explosion get the game's own outdoor reverb
+  tail and echoes), makes the loops seamless, and writes the files, `src/audio/recorded-list.js` and the credits;
+  `tools/audio/sources.json` pins each source file (mirror, path, SHA-256) and `tools/audio/fetch.mjs` downloads them
+  (`node tools/audio/fetch.mjs`, then `FFMPEG=<ffmpeg> node tools/audio/build.mjs`; ffmpeg needs libmp3lame).
+  After the first tap the game fetches and decodes them six at a time, the sounds of the first seconds of play first,
+  at the rate each needs (16-32 kHz), into the bank: about 11.7 MB decoded on a computer, 10.1 MB on a phone (two
+  takes each). This meets Playgama's rule 3.3.2 ("Sound synthesized in code ... is not accepted").
+- **The fallback** (`src/audio/synth.js`): the original procedural recipes stay. A sound plays its recipe live until
+  its recording is in; if a recording is not in within 4 s of the first tap its recipe is baked meanwhile and the file
+  replaces it when it comes; and a sound whose files fail (a blocked download, a decoder that refuses them) keeps its
+  recipe for good. The interface sounds keep their old tones the same way, the wind and the flamethrower their live
+  noise, and the music its generative score (below), so the game never goes silent. The `sound` e2e checks both ways.
+- **Procedural recipes**: made in `src/audio/synth.js` from oscillators, filtered noise, a soft clipper, generated
+  reverb tails and echoes. 61 recipes, 2-5 variations each, rendered into buffers with an OfflineAudioContext
+  (about 11 MB at 24 kHz) when a recording fails. Each gun has its own
   layers: pistol (sharp crack, slide), shotgun (deep boom, long tail, pump after every shot), SMG (tight high
   bark, short tail), rifle (supersonic snap, rolling echoes). Also: magazine out, drop, pouch, in and slap;
   slide pull and release, slide lock on the last round; charging handle; shotgun shells one by one and the
@@ -361,9 +381,14 @@ waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in 
 - **Mix**: master (volume, mute) into a limiter, fed by effects, ambience and music buses. Voices are capped
   per sound (e.g. 5 zombie steps, 4 voices, 4 shots) and 32 overall; the oldest, least important one gives
   way. Indoors the weather is muffled.
-- **Music** (`src/audio/music.js`): an original generative score (drone, pad, A minor progression) that
-  is calm on the main page and between waves, adds a pulse in a wave (more with zombies close), a heavier
-  beat and stabs for the boss, and goes quiet once you are killed.
+- **Music** (`src/audio/music.js`): the recorded score (`Score`) has one CC0 loop per mood: "A Lurking Evil" by
+  congusbongus on the main page and between waves, "Tension" by Tsorthan Grove in a wave (a little louder with
+  zombies close), "Basilisk Boss Battle Loop" by beardalaxy for the boss, and quiet once you are killed. Loops
+  cross-fade and come back where they left off; only the loops in use stay decoded (one on a phone, the file's bytes
+  kept to decode it again), at 22 kHz (16 kHz on phones). A missing wave or boss loop falls back to a calmer one.
+  Until the first loop plays, or for good if the calm loop cannot load, the original generative score plays: drone,
+  pad and an A minor progression, a pulse in a wave (more with zombies close), a heavier beat and stabs for the
+  boss. The levels of the recorded loops, wind and flame are matched by loudness (RMS) to what they replace.
 - **Settings > Audio**: Sound on / Muted, Master volume, Music, Sound effects, Ambience. Saved in the save
   (`vol`, `musicVol`, `sfxVol`, `ambVol`); older saves get the defaults (100%, 60%, 100%, 80%).
 - **Effects** (`src/effects.js`): tracers are glowing streaks that fly to where the bullet stopped (rifle
@@ -423,8 +448,9 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
   built from a shared geometry per type and look. A zombie that is gone hands its rig back to a pool and the
   next one of that look reuses it. Every type and look (6 types, 12 looks) is built before play, one per frame
   on the main page and, if Play comes first, every 3rd frame between waves; the shaders are compiled once.
-- **Sound memory**: phones and tablets keep 2 takes of each sound instead of up to 4 (measured: about 8.2 MB
-  of decoded sound against 10.8 MB on a computer).
+- **Sound memory**: phones and tablets keep 2 takes of each sound instead of up to 5: 10.1 MB of decoded
+  recordings against 11.7 MB on a computer (`npm test` keeps both under budget; the browser check measured 11.7 MB),
+  plus one music loop (at most 4.8 MB at a phone's 16 kHz).
 - **Blob shadows**: soft round shadows under zombies, corpses and (when the preset draws no real shadows)
   the player, all in one instanced draw call.
 - **Far trees**: past 140 m each tree is drawn as a 30-42 triangle stand-in (canopy spindle and trunk, the
@@ -685,7 +711,9 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/modes.js` modes and daily challenge. `src/missions.js` missions. `src/camp.js` camp upgrades and models.
 - `src/ground.js` ground height and water depth (cabin floors included).
   `src/zombieModel.js` zombie models (one look per type, cached per type and variant; knees and elbows).
-- `src/sfx.js` the sound engine (bank, voices, buses, ambience); `src/audio/` sound recipes, 3D placement, reload foley and the music (see above).
+- `src/sfx.js` the sound engine (recordings, the bank, voices, buses, ambience); `src/audio/` the procedural recipes, 3D placement, reload foley and both scores (see above); `src/audio/recorded-list.js` the recordings the game loads (generated).
+- `public/audio/` the recorded sounds (copied to `dist/audio/` by the build); `SOUND_CREDITS.md` their sources, authors and licence (CC0).
+  `tools/audio/build.mjs` makes them from the sources, `tools/audio/lib.mjs` its audio helpers (ffmpeg decoding and MP3 encoding, cuts, filters, the outdoor tail), `tools/audio/sources.json` the pinned source files, `tools/audio/fetch.mjs` downloads them into `.audio-cache/` (git-ignored).
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the portal SDK wrapper (CrazyGames v3 or the Playgama Bridge v2, whichever the page loaded; own save key).
 - `src/buildings.js` the sites, building templates, furniture and search spots. `src/heli.js` the drop-off helicopter.

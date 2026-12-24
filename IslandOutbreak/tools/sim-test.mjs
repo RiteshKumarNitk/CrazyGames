@@ -7,7 +7,7 @@ import { Track, ISLAND1, CAMP } from '../src/island/track.js';
 import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
 import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE, HELMET_PASS, Drops, Corpses } from '../src/zombies.js';
-import { buildZombieRig, KINDS, VARIANTS } from '../src/zombieModel.js';
+import { buildZombieRig, KINDS, VARIANTS, setZombieGore } from '../src/zombieModel.js';
 import { waveSpec, isNight, isBoss, INTRO, bossFor, PACK, alphaChance } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
 import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
@@ -321,6 +321,16 @@ const w = new Weapon('pistol', m); check(w.G.mag > 12 && w.G.dmg > 34 && w.G.rel
 let rigs = 0, rigBad = 0;
 for (const k of KINDS) for (let v = 0; v < VARIANTS; v++) { try { const r = buildZombieRig(v, TYPES[k].scale, k); if (!r.root || !r.head) rigBad++; rigs++; } catch (e) { rigBad++; console.log(`  ${k} ${v}: ${e.message}`); } }
 check(rigBad === 0 && KINDS.every((k) => TYPES[k]), `all ${KINDS.length} zombie types x ${VARIANTS} variants build (${rigs})`);
+{ // Settings > Blood off: every look loses its blood (cloth stains, skin wounds, the bloody mouth) in place, the shapes unchanged
+  const BL = new THREE.Color(0x5c1414), mouth = (a) => { let n = 0; for (let i = 0; i < a.length; i += 3) if (a[i] > 0 && Math.abs(a[i] / a[i + 1] - BL.r / BL.g) < 0.01 && Math.abs(a[i] / a[i + 2] - BL.r / BL.b) < 0.01) n++; return n; };
+  const geo = KINDS.map((k) => buildZombieRig(0, 1, k).mesh.geometry), orig = geo.map((g) => g.attributes.color.array.slice()), pos = geo.map((g) => g.attributes.position.array.slice());
+  const stained = geo.filter((g) => g.userData.gore.idx.length > 0).length, mouthOn = geo.reduce((s, g) => s + mouth(g.attributes.color.array), 0);
+  setZombieGore(false);
+  const off = geo.every((g) => { const U = g.userData.gore, a = g.attributes.color.array; for (let j = 0; j < U.idx.length; j++) for (let t = 0; t < 3; t++) if (a[U.idx[j] * 3 + t] !== U.clean[j * 3 + t]) return false; return !U.on; });
+  const mouthOff = geo.reduce((s, g) => s + mouth(g.attributes.color.array), 0), fresh = buildZombieRig(5, 1, 'walker').mesh.geometry, freshOff = !fresh.userData.gore.on;
+  setZombieGore(true);
+  const back = geo.every((g, i) => g.attributes.color.array.every((v, j) => v === orig[i][j])) && fresh.userData.gore.on, same = geo.every((g, i) => g.attributes.position.array.every((v, j) => v === pos[i][j]));
+  check(stained === KINDS.length && mouthOn > 0 && off && mouthOff === 0 && freshOff && back && same, `Blood off repaints every look without blood, in place (all ${stained} types had some; ${mouthOn} mouth vertices go), a look built then comes clean, Blood on brings it all back, and no shape changes`); }
 // an open field near camp, no houses
 const field = (fn) => { const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0); return fn(p); };
 const approach = (type, secs = 4, start = 30) => field((p) => {
@@ -709,6 +719,52 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
     for (let i = 0; i < 600; i++) { c.currentTime += 1 / 60; M.update(1 / 60); }
     const calmK = M.k; M.setMood('boss'); for (let i = 0; i < 600; i++) { c.currentTime += 1 / 60; M.update(1 / 60); }
     check(M.k > calmK && c.nodes - n0 < 2000 && !bad.length, `the music builds from a wave to the boss without piling up nodes (${c.nodes - n0} short notes in 20 s)`); }
+  // the recorded sounds (public/audio, made by tools/audio/build.mjs): every recipe has its recording, every file is
+  // there, the bank stays in budget, a file that fails leaves its recipe in place, and the recorded score follows the mood
+  { const { REC } = await import('../src/audio/recorded-list.js');
+    const { REC_ORDER, leadIn } = await import('../src/sfx.js');
+    const { Score, TRACKS, TRACK_GAIN } = await import('../src/audio/music.js');
+    const dir = new URL('../public/audio/', import.meta.url), files = fs.readdirSync(dir).filter((f) => f.endsWith('.mp3'));
+    const want = Object.entries(REC).flatMap(([n, r]) => Array.from({ length: r.n }, (_, i) => `${n}_${i + 1}.mp3`));
+    const mp3 = (f) => { const b = fs.readFileSync(new URL(f, dir)); return b.length > 200 && ((b[0] === 0x49 && b[1] === 0x44 && b[2] === 0x33) || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)); };
+    check(Object.keys(RECIPES).every((n) => REC[n]) && want.length === files.length && want.every((f) => files.includes(f) && mp3(f)), `every recipe has a recording, and each of the ${want.length} files is an MP3 in public/audio (none extra)`);
+    const sane = Object.entries(REC).filter(([n, r]) => !(r.d.length === r.n && r.d.every((d) => d > 0) && [16000, 22050, 24000, 32000, 44100].includes(r.sr) && (!r.loop || r.loop < Math.min(...r.d) / 2) && (RECIPES[n] || (r.peak > 0 && r.peak <= 1)))).map(([n]) => n);
+    check(!sane.length, `each recording has its takes' lengths, a decoding rate, a loudness and a loop shorter than half of it${sane.length ? `: ${sane.join(', ')}` : ''}`);
+    const quoted = new Set([...src.matchAll(/'([a-z]+_[a-z_]+)'/g)].map((m) => m[1]).filter((n) => /^ui_|_loop$|^flame_/.test(n))), only = Object.keys(REC).filter((n) => !RECIPES[n]);
+    check([...quoted].every((n) => REC[n]) && only.every((n) => quoted.has(n) || Object.values(TRACKS).includes(n)) && Object.values(TRACKS).every((n) => !n || (REC[n] && TRACK_GAIN[n] > 0)), `every recorded-only sound is used, and every one the engine names exists (${only.length}: interface, beds, music)`);
+    const mb = (lite) => [...BAKE_ORDER, ...REC_ORDER.filter((n) => !RECIPES[n])].reduce((s, n) => { const r = REC[n]; return s + r.d.slice(0, lite ? 2 : r.n).reduce((a, d) => a + (d - (r.loop || 0)) * r.sr * 4, 0); }, 0) / 1048576;
+    const musicMb = Math.max(...Object.keys(REC).filter((n) => n.startsWith('music_')).map((n) => REC[n].d[0] * REC[n].sr * 4)) / 1048576;
+    check(mb(false) < 12 && mb(true) < 11, `the bank of recordings stays small: ${mb(false).toFixed(1)} MB (phones ${mb(true).toFixed(1)} MB), and one music loop of at most ${musicMb.toFixed(1)} MB`);
+    { const z = new Float32Array(200); z[150] = 0.5;
+      check(leadIn(new Float32Array([0, 0, 0.0001, 0.5, -0.2]), 1000) === 3 && leadIn(z, 1000) === 60, 'the silence an MP3 decoder leaves before a sound is skipped, never more than 60 ms'); }
+    // a failed download, with a stand-in for fetch and decoding: the rifle's files all fail, one groan and the coin sound fail
+    const bakeWith = async (missing, lite) => {
+      const S = new Sfx(), c = mkCtx(), urls = []; S.ctx = c; S.lite = lite; for (const b of ['sfx', 'amb', 'music']) S.bus[b] = c.createGain();
+      class OAC { constructor(ch, len, sr) { Object.assign(this, mkCtx()); this.sampleRate = sr; this.length = len; }
+        decodeAudioData() { const n = Math.round(this.sampleRate * 0.3), d = new Float32Array(n); for (let i = 40; i < n; i++) d[i] = Math.sin(i * 0.1) * 0.5; return Promise.resolve({ sampleRate: this.sampleRate, length: n, duration: n / this.sampleRate, getChannelData: () => d }); }
+        startRendering() { return Promise.resolve(this.createBuffer(1, this.length, this.sampleRate)); } }
+      const g = globalThis, had = { window: g.window, fetch: g.fetch };
+      g.window = { OfflineAudioContext: OAC }; g.fetch = async (u) => { urls.push(u); return missing.has(u.split('/').pop().replace('.mp3', '')) ? { ok: false, status: 404 } : { ok: true, arrayBuffer: async () => new ArrayBuffer(8) }; };
+      try { await S.bake(); await Promise.all([...S.recP.values()]); } finally { g.window = had.window; g.fetch = had.fetch; }
+      return { S, urls };
+    };
+    { const { S, urls } = await bakeWith(new Set(['shot_rifle_1', 'shot_rifle_2', 'z_groan_2', 'ui_coin_1', 'ui_coin_2']), false), rifle = S.bank.get('shot_rifle'), groans = S.bank.get('z_groan').length;
+      check(!S.recorded.has('shot_rifle') && rifle && rifle[0].sampleRate === SR && rifle.length === RECIPES.shot_rifle.n && S.bank.get('shot_pistol')[0].sampleRate === REC.shot_pistol.sr && groans === REC.z_groan.n - 1 && S.recorded.size === REC_ORDER.length - 2,
+        `a sound whose files fail keeps its recipe (the rifle is baked at ${SR} Hz), and a missing take leaves the others (${groans} groans)`);
+      check(!S.bank.has('ui_coin') && S.rec('ui_coin') === false && S.rec('ui_click') === true && urls.every((u) => /^audio\/[a-z_]+_\d\.mp3$/.test(u)) && !bad.length, 'an interface sound without its file plays its old tone, and the files load from the relative audio/ folder'); }
+    { const { S } = await bakeWith(new Set(), true);
+      check(S.bank.get('z_groan').length === 2 && S.bank.get('step_grass').length === 2 && S.recorded.size === REC_ORDER.length, 'phones keep two takes of each recording'); }
+    { // the recorded score: a loop per mood, a calmer one when a file fails, nothing for the dead, one loop decoded on phones; without the calm loop it gives up
+      const c = mkCtx(), out = c.createGain();
+      const play = async (fails, keep, moods) => {
+        const Sc = new Score(c, out, (n) => Promise.resolve(fails.includes(n) ? null : { buf: { duration: 60 }, a: 0, b: 60 }), keep), seen = [];
+        for (const m of moods) { Sc.setMood(m, 5); for (let i = 0; i < 5; i++) { c.currentTime += 0.5; Sc.update(); await new Promise((r) => setTimeout(r, 0)); } seen.push(Sc.cur ? Sc.cur.name.slice(6) : '-'); }
+        return { Sc, seen: seen.join(' > ') };
+      };
+      const a = await play([], 3, ['title', 'wave', 'boss', 'calm', 'dead', 'title']), b = await play(['music_boss'], 1, ['title', 'wave', 'boss']), d = await play(['music_calm'], 3, ['title', 'wave']);
+      check(a.seen === 'calm > wave > boss > calm > - > calm' && a.Sc.on && b.seen === 'calm > wave > wave' && b.Sc.loops.size === 1 && d.Sc.dead && !d.Sc.cur && !bad.length,
+        `the recorded score follows the mood (${a.seen}), a missing loop falls back to a calmer one (${b.seen}), phones keep one loop decoded, and without the calm loop it gives up`); }
+  }
   // tracers, impacts and holes: pooled
   { const E = new Effects(scene); E.ground = ground; const hits = []; E.onImpact = (p, wood) => hits.push(wood);
     const n0 = scene.children.length, a = new THREE.Vector3(CAMP.x, 2, CAMP.z), b = new THREE.Vector3(CAMP.x + 40, 1, CAMP.z);
