@@ -224,6 +224,14 @@ export class ViewModel {
     GLOVE.color.setHex(c.glove);
   }
   setAspect(a) { this.cam.aspect = a; this.cam.updateProjectionMatrix(); }
+  // for a shader compile before play: the guns given, with the hands and the muzzle flash, in the scene (the knife and
+  // the smoke are always in it, hidden); returns the function that takes them out again (not the gun in the hand)
+  stage(ids) {
+    const put = [];
+    for (const id of ids) { const m = this.model(id); if (!m.root.parent) { this.holder.add(m.root); put.push(m); } }
+    if (put.length && !this.flash.parent) put[0].M.anchors.muzzle.add(this.flash);
+    return () => { for (const m of put.splice(0)) if (m !== this.cur) { this.holder.remove(m.root); if (this.flash.parent && this.flash.parent === m.M.anchors.muzzle) m.M.anchors.muzzle.remove(this.flash); } };
+  }
   model(id) {
     if (this.models[id]) return this.models[id];
     const M = buildGunModel(id), root = new THREE.Group();

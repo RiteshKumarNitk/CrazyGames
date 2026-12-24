@@ -24,7 +24,8 @@ export const TUTORIAL = [
   { id: 'search', title: 'Search', done: (f, b) => f.searched > b.searched,
     text: (t, k = (a) => MK[a]) => `${t ? 'Hold Use' : `Hold ${k('use')}`} at a cupboard, fridge or crate in a building. The yellow marks on the map show them.` },
 ];
-export const TUT_DONE = (t, k = (a) => MK[a]) => `Ready when you are: ${t ? 'tap Start wave' : `press ${k('wave')}`} to bring the first wave.`;
+// after the last step the first break starts counting down (it waits while the tutorial runs): in, its time ("1:00")
+export const TUT_DONE = (t, k = (a) => MK[a], inT = '1:00') => `Tutorial done. The first wave comes in ${inT}: look round and find a room to hold, or ${t ? 'tap Start wave' : `press ${k('wave')}`} to bring it now.`;
 export class Tutorial {
   constructor(save) { this.save = save; this.base = null; }
   get active() { return this.save.tipsOn !== false && this.save.tut < TUTORIAL.length; }

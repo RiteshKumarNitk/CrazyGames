@@ -10,7 +10,7 @@ import { Ground, aimAt } from './ground.js';
 import { Player } from './player.js';
 import { Zombie, findSpawn, spawnOk, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx, SLEEP, HELMET_PASS } from './zombies.js';
 import { buildZombieRig, KINDS, zombieWarmer, poolStats, setZombieGore } from './zombieModel.js';
-import { waveSpec, bossFor, PACK } from './waves.js';
+import { waveSpec, bossFor, PACK, breakFor, BREAK } from './waves.js';
 import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, todayKey, weeklyMutator, initWeekly, finishWeekly, weekKey, WEEKLY_UNLOCK, WEEKLY_GOAL, WEEKLY, CONT_V, savedRun } from './modes.js';
 import { initMissions, track as trackMission, missionText } from './missions.js';
 import { Camp, initCamp, MED_HPS, TOWER_RANGE } from './camp.js';
@@ -26,6 +26,7 @@ import { Houses } from './houses.js';
 import { cleanAvatar } from './survivorModel.js';
 import { initShop, mods, owns, killCoins, waveBonus, gunMods, MELEES } from './shop.js';
 import { HomeMenu, AvatarEditor, ArmoryPanel, LoadoutPanel, UpgradesPanel, CampPanel, MissionsPanel, DailyPanel, SettingsPanel, RunPanel, UnlocksPanel, missionRows, MODE_NAMES } from './menu.js';
+import { GuidePanel } from './guide.js';
 import { Hud } from './hud.js';
 import { ICON, TOUCH_ICONS } from './icons.js';
 import { TouchControls, lookScale, LAYOUT_DEFAULTS, cleanPos, buttonLabel, NO_HIDE } from './touch.js';
@@ -182,7 +183,7 @@ async function boot() {
   pickups = new Pickups(scene); nades = new Grenades(scene);
   camp = new Camp(scene, ground, houses.list[0]); camp.refresh(save.camp);
   acid.onRock = (p) => { fx.burst(p, 10, 0x8a7a60, { speed: 3, life: 0.6, size: 0.2, grow: 1 }); const d = p.distanceTo(player.pos); if (d < 40) { sfx.rock(0.4 * (1 - d / 40)); shake = Math.max(shake, 0.4 * (1 - d / 15)); } };
-  sfx = new Sfx(); sfx.lite = TOUCH(); // phones bake fewer takes of each sound
+  sfx = new Sfx(); sfx.lite = TOUCH(); sfx.prepare(); // phones bake fewer takes of each sound; the audio device opens now, not at the Play tap
   haptics.setup(TOUCH()); haptics.on = save.haptics;
   env.weather.onThunder = (delay, vol) => sfx.thunder(vol, delay);
   sfx.setPlatformMuted(Platform.muted()); sfx.setMuted(!save.sound); sfx.setVolume(save.vol); sfx.setLevels(save);
@@ -213,6 +214,7 @@ async function boot() {
     settings: new SettingsPanel($('panelSettings'), { save, sfx, onClose, onChange: settingChanged, onEditLayout: () => editLayout() }),
     run: new RunPanel($('panelRun'), { save, sfx, mode: () => home$.mode, onClose, onPlay, onSetting: (k) => settingChanged(k) }),
     unlocks: new UnlocksPanel($('panelUnlocks'), { save, sfx, onClose }),
+    how: new GuidePanel($('panelHow').querySelector('.how'), { sfx, K }),
   };
   panels.pause = new SettingsPanel($('pauseSettings'), { save, sfx, compact: true, onClose: () => {}, onChange: settingChanged, onEditLayout: () => editLayout() });
   $('tEdit').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.te) editLayoutCmd(b.dataset.te); });
@@ -220,6 +222,7 @@ async function boot() {
   $('btnPauseMute').addEventListener('click', toggleMute); muteIcons();
   bindInput();
   window.addEventListener('resize', onResize); onResize();
+  await prewarm();
   $('loading').classList.add('hidden');
   Platform.loadingStop();
   showTitle();
@@ -360,7 +363,11 @@ function showTitle() {
   closeMap();
   openPanel('home');
   show('title');
+  soundBack(); // Save and quit leaves the pause menu: its silence must not follow the player to the main page
 }
+// the sound comes back after a pause (or a background tab) is left by any way but Resume: the main page and a new
+// run always have sound, unless the page is hidden or an ad is still asking for quiet
+function soundBack() { if (!document.hidden && !Platform.adShowing) sfx.suspend(false); }
 const PANELS = ['home', 'avatar', 'armory', 'loadout', 'upgrades', 'camp', 'missions', 'daily', 'settings', 'how', 'run', 'unlocks'];
 function openPanel(id) {
   if (id === 'shop') id = 'armory'; // older links
@@ -392,7 +399,7 @@ function startRun(mode = 'classic', C = null) {
   run.rules = applyDifficulty(rulesFor(mode, todayKey(), mut), C ? C.dif || 'normal' : save.difficulty); run.mut = mut;
   run.cls = C ? (CLASSES[C.cls] ? C.cls : 'none') : DEBUG && CLASSES[params.get('cls')] ? params.get('cls') : save.cls;
   save.lastMode = mode;
-  sfx.init();
+  sfx.init(); soundBack();
   clearMenuZombies();
   for (const z of zombies) z.dispose(); zombies = []; corpses.clear();
   fx.clear(); acid.clear(); pickups.clear(); nades.clear(); barricades.clear(); flares.clear(); objective.clear(); barrels.reset();
@@ -428,6 +435,7 @@ function startRun(mode = 'classic', C = null) {
   run.wave = from - 1;
   }
   const from = run.wave + 1;
+  if (!DEMO) startBreak(from);
   dayNight.set(nightAt(run.rules, from), true); ZOMBIE_MODS.speed = run.rules.zombieSpeed;
   env.setWeather(DEBUG && WEATHER[params.get('weather')] ? params.get('weather') : 'clear', true);
   renderPicks();
@@ -437,10 +445,11 @@ function startRun(mode = 'classic', C = null) {
   show(null);
   lockPointer();
   const R = run.rules;
-  if (C) banner('Welcome back', `${modeName(R)}, wave ${run.wave + 1} is next. ${waveKey()[0].toUpperCase()}${waveKey().slice(1)} when you are ready.`, 3.4);
+  if (C) banner('Welcome back', `${modeName(R)}: ${breakLabel()} in ${clock(run.breakT)}. ${waveKey()[0].toUpperCase()}${waveKey().slice(1)} to start it sooner.`, 3.4);
   else if (run.land && run.land.id !== 'camp') { banner(`Landing: ${run.land.name}`, R.mode === 'classic' ? 'Search the buildings for supplies. Your camp cabin is on the map.' : `${modeName(R)}. Search the buildings for supplies.`, 3.6); if (R.mode === 'daily') setTimeout(() => state === 'play' && toast(dailyMods().map((m) => m.name).join(' + '), 2.6), 3700); }
   else banner(R.mode === 'classic' ? 'Survive the outbreak' : modeName(R), R.mode === 'daily' ? dailyMods().map((m) => m.name).join(' + ') : R.mode === 'nights' ? 'Every wave is a night. Coins x2.' : touch ? 'The cabin behind you is your camp. Use opens the door, Lock locks it.' : `The cabin behind you is your camp. ${K('use')} opens the door, ${K('lock')} locks it.`, 3);
   if (run.mut) setTimeout(() => run.mut && state === 'play' && run.wave <= 1 && toast(`Weekly mutator: ${run.mut.name}. ${run.mut.desc}.`, 3.2), 3200);
+  else if (!C && !DEMO && !(tut && tut.active)) setTimeout(() => state === 'play' && run.phase === 'break' && run.wave === 0 && toast(`The first wave comes in ${clock(run.breakT)}: look round, search, find a room to hold. ${waveKey()[0].toUpperCase()}${waveKey().slice(1)} to bring it sooner.`, 4), 3800);
   if (!C && !DEMO) { const L = run.land || { x: home.x, z: home.z, yaw: home.yaw }; dropShip.start(L, ground.height(L.x, L.z)); sfx.heli && sfx.heli(); player.pitch = 0.3; } // dropped off by helicopter
   { const F = C ? { n: 6, minD: 30 } : sleepersFor(save.landings && save.landings[run.landId]); placeSleepers(F.n, F.minD); } // the dead asleep in the buildings, none right next to the player (fewer where runs often end)
   snapRun();
@@ -457,7 +466,7 @@ function landingStat(id, fn) {
 // a knife does not wake the others.
 const SLEEPERS = { max: 10, maxPhone: 6, kinds: ['walker', 'walker', 'walker', 'runner'] };
 // a long break: after STRAGGLE.after seconds a few of the dead drift in, one every STRAGGLE.every seconds, at most STRAGGLE.max at a time
-const STRAGGLE = { after: 150, every: 18, max: 4 };
+const STRAGGLE = { after: 50, every: 18, max: 4 }; // a quiet minute-long break may see one; gunfire brings them sooner
 const NOISE = { breakK: 0.15 }; // seconds a shot in the break adds to the wait before stragglers, per metre of its noise
 function placeSleepers(n, minD) {
   if (DEMO || !houses.blds.length) return 0;
@@ -787,10 +796,23 @@ function startWave(n) {
   else if (intro) banner(title, `New zombie: ${intro.name}. ${intro.tip}`, 3.6);
   else banner(title, n === 1 ? (touch ? 'Stick to move \u00B7 drag to aim \u00B7 Fire to shoot \u00B7 tap the map to open it' : `${K('up')}${K('left')}${K('down')}${K('right')} move \u00B7 mouse aim \u00B7 click shoot \u00B7 ${K('reload')} reload \u00B7 ${K('map')} map`) : `${run.toSpawn} zombies incoming${W.night ? ' \u00B7 night: they are faster' : ''}`, 2.4);
 }
+// the break before wave n counts down (breakFor in waves.js: a minute before the first wave and before a hard one)
+function startBreak(n) { const B = breakFor(n, run.rules); run.breakT = run.breakLen = B.t; run.breakWhy = B.why; }
+// a new player's first break waits for the tutorial to be done or skipped before it counts
+const breakHeld = () => !!(tut && tut.active && run.wave === 0);
+// what comes after the break, for the countdown: "Wave 4", "BOSS wave", "Horde", "Night wave"
+function breakLabel() { const w = run.breakWhy; return w === 'boss' ? 'BOSS wave' : w === 'horde' ? 'Horde' : w === 'night' || nightAt(run.rules, run.wave + 1) ? 'Night wave' : `Wave ${run.wave + 1}`; }
+const clock = (s) => { const c = Math.max(0, Math.ceil(s)); return `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`; };
+// the countdown called out: a toast at BREAK.warn seconds, a click on each of the last three
+function breakCues(before, now) {
+  if (before > BREAK.warn && now <= BREAK.warn) { toast(`${breakLabel()} in ${BREAK.warn} s${touch ? '' : ` (${K('wave')} to start now)`}`, 2); sfx.click(); }
+  if (Math.ceil(now) !== Math.ceil(before) && Math.ceil(before) <= 4 && now > 0) sfx.click(); // at 3, 2 and 1
+}
 function updateWaves(dt) {
-  if (run.phase === 'break') { // between waves the island is the player's: the next wave starts when they say so (the demo still counts down)
-    if (DEMO) { run.breakT -= dt; if (run.breakT <= 0) startWave(run.wave + 1); }
-    else straggle(dt);
+  if (run.phase === 'break') { // between waves the island is the player's for a while: the next wave comes when the countdown ends, or sooner when they say so
+    if (DEMO) { run.breakT -= dt; if (run.breakT <= 0) startWave(run.wave + 1); return; }
+    if (!breakHeld()) { const b = run.breakT; run.breakT -= dt; breakCues(b, run.breakT); if (run.breakT <= 0) { startWave(run.wave + 1); return; } }
+    straggle(dt);
     return;
   }
   if (run.phase === 'cleared') {
@@ -882,15 +904,23 @@ function startNextWave() {
 }
 const waveKey = () => (touch ? 'tap Start wave' : `press ${K('wave')}`);
 function afterCard() {
-  run.phase = 'break'; run.breakT = 6; run.idleT = 0; run.straggleT = 0; run.straggleMsg = false; snapRun(); Platform.save(save);
+  run.phase = 'break'; if (DEMO) run.breakT = 6; else startBreak(run.wave + 1);
+  run.idleT = 0; run.straggleT = 0; run.straggleMsg = false; snapRun(); Platform.save(save);
   placeSleepers(3, 40); // more of the dead have crawled into the buildings
   for (const L of houses.lootSpots()) if (!L.stock && Math.random() < LOOT_RESTOCK) L.stock = true; // some cupboards have something again
-  setTimeout(() => state === 'play' && run.phase === 'break' && toast(`Take your time: look around, collect, build. ${waveKey()[0].toUpperCase()}${waveKey().slice(1)} when you are ready.`, 3.4), 2400);
-  if (!run.buildHint && barricades.list.length < BARRICADE.max) { run.buildHint = true; setTimeout(() => state === 'play' && run.phase === 'break' && toast(`${touch ? 'Tap Build' : 'B'}: put up a barricade (${buildCost()} coins)`, 2.4), 2200); }
+  const hard = run.breakWhy === 'boss' || run.breakWhy === 'horde' || run.breakWhy === 'night', K1 = `${waveKey()[0].toUpperCase()}${waveKey().slice(1)}`;
+  const build = barricades.list.length < BARRICADE.max ? ` (${touch ? 'Build' : 'B'} boards it up, ${buildCost()} coins)` : '';
+  // a hard wave next: a minute to find a room and board up its doorway; otherwise a short look round
+  setTimeout(() => state === 'play' && run.phase === 'break' && toast(hard ? `${clock(run.breakLen)} before the ${breakLabel()}: find a room and hold its doorway${build}. ${K1} if you are ready sooner.` : `Next wave in ${clock(run.breakLen)}: look around, collect, build. ${K1} to start it sooner.`, hard ? 4.2 : 3.4), 2400);
+  if (!hard && !run.buildHint && barricades.list.length < BARRICADE.max) { run.buildHint = true; setTimeout(() => state === 'play' && run.phase === 'break' && toast(`${touch ? 'Tap Build' : 'B'}: put up a barricade (${buildCost()} coins)`, 2.4), 6200); }
   dropCrate();
   const nextNight = nightAt(run.rules, run.wave + 1), nowNight = run.W && run.W.night;
-  if (nextNight && !nowNight && run.rules.night !== 'always') { dayNight.set(true); sfx.night(); banner('Night is falling', 'Zombies are faster in the dark, but pay 50% more. Find a safehouse?', 3); }
-  else if (!nextNight && nowNight && run.rules.night !== 'always') { dayNight.set(false); sfx.dawn(); banner('Dawn', 'You survived the night', 2.2); }
+  // nightfall and dawn have their own banner; a boss or a horde coming next is said in it too, not hidden by it
+  const comes = run.breakWhy === 'boss' ? 'The BOSS' : run.breakWhy === 'horde' ? 'A horde' : '';
+  if (nextNight && !nowNight && run.rules.night !== 'always') { dayNight.set(true); sfx.night(); banner('Night is falling', `Zombies are faster in the dark, but pay 50% more. ${clock(run.breakLen)} to find a safehouse.${comes ? ` ${comes} comes with it.` : ''}`, 3); }
+  else if (!nextNight && nowNight && run.rules.night !== 'always') { dayNight.set(false); sfx.dawn(); banner('Dawn', comes ? `You survived the night. ${comes} comes next: ${clock(run.breakLen)} to get ready.` : 'You survived the night', comes ? 3.2 : 2.2); }
+  else if (run.breakWhy === 'boss') banner('Boss wave next', `${clock(run.breakLen)} to get ready. Stock up and pick your ground.`, 3);
+  else if (run.breakWhy === 'horde') banner('A horde is coming', `${clock(run.breakLen)} to get ready. Board up a doorway and hold it.`, 3);
 }
 function renderPicks() {
   $('picks').innerHTML = Object.entries(stats.picks).map(([id, n]) => { const c = cardById(id); return `<span title="${c.name}">${c.icon}${n > 1 ? `<small>${n}</small>` : ''}</span>`; }).join('');
@@ -1106,7 +1136,7 @@ function tutFrame() {
   const on = state === 'play' && !DEMO && tut && tut.active && player.hp > 0;
   if (on) {
     const s = tut.update(tutFacts());
-    if (s) { sfx.pickup(); haptics.fire('build'); Platform.save(save); if (!tut.active) toast(run.phase === 'break' ? TUT_DONE(!!touch, K) : 'Tutorial done. Good luck out there.', 4); }
+    if (s) { sfx.pickup(); haptics.fire('build'); Platform.save(save); if (!tut.active) toast(run.phase === 'break' ? TUT_DONE(!!touch, K, clock(run.breakT)) : 'Tutorial done. Good luck out there.', 4); }
   }
   // the card waits while a banner (the landing's name, a wave, nightfall) is up: on a small screen they would overlap
   const show = on && tut.active && !(bannerT > 0), key = show ? `${tut.index}|${!!touch}` : '';
@@ -1511,16 +1541,46 @@ function updateBlobs() {
   for (const z of corpses.list) put(z.pos.x, z.pos.z, ground.height(z.pos.x, z.pos.z), 1.3 * z.size);
   blobs.count = n; blobs.instanceMatrix.needsUpdate = true;
 }
+// Shaders before the main page shows: the island, one zombie of each kind, and the hands with the pistol and the saved
+// gun. Before, they compiled on the first frames of play (0.3-0.45 s stuck on a fast computer) and at the first runner
+// or muzzle flash. compileAsync lets the browser compile them side by side; a slow or lost GPU waits at most 4 s.
+const PREWARM = { capMs: 4000 };
+async function prewarm() {
+  const t0 = performance.now(), offZ = zwarm.stage(scene, camera), offV = vm.stage([...new Set(['pistol', save.primary].filter((id) => id && GUNS[id]))]);
+  try {
+    if (renderer.compileAsync) await Promise.race([Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(vm.scene, vm.cam)]), new Promise((r) => setTimeout(r, PREWARM.capMs))]);
+    else { renderer.compile(scene, camera); renderer.compile(vm.scene, vm.cam); }
+  } catch (e) { console.warn('[prewarm]', e && e.message); } finally { offZ(); offV(); }
+  PREWARM.ms = Math.round(performance.now() - t0);
+  console.log('[prewarm]', JSON.stringify({ ms: PREWARM.ms, programs: renderer.info.programs ? renderer.info.programs.length : -1 }));
+}
+// The zombie looks (12 kinds x 12, src/zombieModel.js) built ahead into the pool, so a zombie that rises takes a ready
+// one. Each build is 3-8 ms on a fast computer and several times that on a phone. On the main page: as many as fit in
+// WARM.titleMs a frame (at least one). In play: only in the break, one every WARM.every frames and never in a frame
+// that is already slow, so walking about between waves does not stutter (it was one build every 3rd frame).
+const WARM = { titleMs: 6, every: 8, slow: 1 / 24 };
+function warmFrame(raw) {
+  if (!zwarm || zwarm.done()) return;
+  if (state === 'play') {
+    if (run.phase !== 'break' || raw > WARM.slow) return;
+    warmFrame.n = (warmFrame.n || 0) + 1; if (warmFrame.n % WARM.every) return;
+    zwarm.step(); return;
+  }
+  const t0 = performance.now();
+  do zwarm.step(); while (!zwarm.done() && performance.now() - t0 < WARM.titleMs);
+}
 function loop(now) {
   requestAnimationFrame(loop);
-  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now;
+  // never below 0: after a card, Resume or Continue, `last` is set from performance.now() in the click, which can be
+  // later than this frame's own time stamp, and a negative step ran the clocks backwards (a 0:30 break showed 0:31)
+  const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
   time += dt;
   adaptRes(Math.min(0.5, raw)); // the real frame time (dt is capped for the game)
   if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive' && state !== 'extract') vm.render(renderer); return; } // debug: hold this moment
   if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1, ts = state === 'play' && !DEMO ? timeScale(dt) : 1, pts = ts < 1 ? playerScale(ts) : 1; for (let i = 0; i < n; i++) update(dt * ts, dt * pts); }
   else if (state === 'title') titleCam(dt);
   if (state !== 'play' && tut) tutFrame(); // paused, cards, the menu: the tutorial card goes away (update() is not running)
-  if (zwarm && !zwarm.compiled && (state !== 'play' || (run.phase === 'break' && (loop.wf = (loop.wf || 0) + 1) % 3 === 0))) { if (zwarm.step() === 0) { zwarm.compiled = true; zwarm.compile(renderer, scene, camera); } } // zombie looks built ahead, one per frame (also between waves, every 3rd frame, if Play came first)
+  warmFrame(raw);
   if (DEMO && state === 'cards') pickCard(Math.floor(Math.random() * offer.length));
   if (dayNight) dayNight.update(dt);
   if (env) {
@@ -1738,7 +1798,8 @@ function update(dt, pdt = dt) {
   hud.grenades(run.grenades, MAX_NADES, touch ? '' : K('grenade'));
   const fight = run.phase === 'fight', night = run.W ? run.W.night && fight : false, nextNight = nightAt(run.rules, run.wave + 1);
   const waveN = fight ? run.wave : run.wave + (run.phase === 'break' ? 1 : 0);
-  hud.wave(waveN, fight ? night : run.phase === 'break' && nextNight, fight ? `${alive + run.toSpawn} zombies left` : run.phase === 'break' ? (DEMO ? `${nextNight ? 'Night wave' : 'Next wave'} in ${Math.ceil(run.breakT)}` : `${nextNight ? 'Night wave' : 'Ready?'} ${waveKey()}`) : 'Wave cleared', fight);
+  const breakLine = DEMO ? `${nextNight ? 'Night wave' : 'Next wave'} in ${Math.ceil(run.breakT)}` : breakHeld() ? `Ready? ${waveKey()}` : `${run.breakWhy ? breakLabel() : nextNight ? 'Night wave' : 'Next wave'} in ${clock(run.breakT)}${touch ? '' : ` \u00B7 ${waveKey()}`}`; // the phone has its Start wave button
+  hud.wave(waveN, fight ? night : run.phase === 'break' && nextNight, fight ? `${alive + run.toSpawn} zombies left` : run.phase === 'break' ? breakLine : 'Wave cleared', fight);
   let crate = null, cd = 1e9;
   for (const c of pickups.crates) { const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z); if (d < cd) { cd = d; crate = c; } }
   if (!crate && objective.cur && !objective.cur.done) { crate = objective.cur; crate.label = crate.kind === 'cache' ? 'Supply cache' : 'Radio'; cd = Math.hypot(crate.x - player.pos.x, crate.z - player.pos.z); } // the bonus is marked like a supply drop

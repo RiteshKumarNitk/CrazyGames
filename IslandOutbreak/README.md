@@ -140,9 +140,10 @@ motion and flying coins on the last kill of a wave, the boss name card), fire (a
 fuel drum going up with its neighbour and setting zombies burning, fire walking from one zombie to the next, a crossbow
 bolt picked up again, a knife killing a sleeper outright with the silent-kill bonus) and the menu on a phone (one screen,
 a locked mode that says what opens it, Run setup, Unlocks that scroll by finger, Settings tabs and a slider dragged by
-finger, the stick coming to a thumb, the player keeping speed in slow motion) and the tutorial (its three steps on a new
-save, Skip tapped over the phone controls, none on a played save, a quiet break counted), each in a
-fresh browser profile.
+finger, the stick coming to a thumb, the player keeping speed in slow motion, the guide's six tabs) and the tutorial
+(its three steps on a new save, Skip tapped over the phone controls, none on a played save, a quiet break counted),
+and the countdown (wave 1 starting by itself after a minute, a 30 s break, a minute before the boss with its banner,
+N still starting it sooner, the sound back after a pause and Save and quit), each in a fresh browser profile.
 `node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
 not frame rates.
 
@@ -345,6 +346,9 @@ Presentation only: gun damage, fire rate, recoil (the camera kick), ammo, reload
 waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in the ground or a wall calls
 `fx.impact` instead of a plain burst; the same random roll decides when).
 
+- **Sound after Save and quit**: the pause menu silences the game (`sfx.suspend(true)`); Save and quit from it now
+  brings the sound back on the main page and at the next run (`soundBack` in main.js). Before, the sound stayed off
+  for the rest of the visit, which showed as "Endless Nights has no sound" when the next run was in that mode.
 - **Recorded sounds** (`public/audio/`, 191 MP3 files, 2.7 MB): every sound and the music are recordings
   dedicated to the public domain (CC0): Kenney's impact, interface, RPG, sci-fi and jingle packs, The Free Firearm
   Sound Library, and CC0 uploads on OpenGameArt; every file's author and page is in `SOUND_CREDITS.md`.
@@ -428,8 +432,11 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
 - **Zombie paths** (`src/nav.js`): one flow field (1 m cells, 144 m across) round the player, or round the
   door of the house the player is in, rebuilt when the goal moves 1.5 m (at most 4 times a second, about
   2 ms). A zombie that sees its goal walks straight at it as before; one whose way is shut by a trunk, a
-  vehicle or water follows the field. A zombie trying to walk but stuck in one place for 8 s more than 20 m
-  away rises again at a fresh spawn point.
+  vehicle, water or a wall follows the field, even right behind the wall (it used to push on a wall within
+  2.5 m of the player). Barricades are not walls in the field but cost `BARRICADE_COST` (24 m) to pass, so a
+  room boarded up from inside still has a way in: the dead come round to the boarded doorway and claw at the
+  planks, not at the walls (before, a sealed room had no route at all, and they piled on the nearest wall). A
+  zombie trying to walk but stuck in one place for 8 s more than 20 m away rises again at a fresh spawn point.
 - **Spawns** (`findSpawn` in `src/zombies.js`): dry, out of houses and solid things, 1.6 m from other
   zombies, joined to the player by the field, preferably out of view. Fallbacks in order: a wider ring, the
   arena's checked spawn points, the nearest free spot. If all fail the zombie stays queued and is tried
@@ -446,8 +453,16 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
   measured: see IOS.md.
 - **Zombie draw calls and pool** (`src/zombieModel.js`): each zombie is one skinned mesh (one draw call),
   built from a shared geometry per type and look. A zombie that is gone hands its rig back to a pool and the
-  next one of that look reuses it. Every type and look (6 types, 12 looks) is built before play, one per frame
-  on the main page and, if Play comes first, every 3rd frame between waves; the shaders are compiled once.
+  next one of that look reuses it. Every type and look (12 types, 12 looks) is built before play, as many as
+  fit in 6 ms a frame on the main page and, if Play comes first, one every 8th frame between waves, never in a
+  frame already slower than 1/24 s (it was one every 3rd frame, a stutter while walking about). A look takes 3-8 ms
+  to build on a fast computer; its vertex key is a number now, not text (25% faster, the looks unchanged).
+- **Shaders before the main page** (`prewarm` in main.js): while the loading screen is up, the island, one zombie
+  of each type and the hands with the pistol and the saved gun are compiled (`compileAsync`, at most 4 s). They
+  used to compile in the first frames of play, 0.3-0.45 s stuck on a fast computer. The audio context is also
+  made while loading (`Sfx.prepare`, silent until the first tap; not on an iPhone or iPad), as opening the audio
+  device took 0.3 s on the Play tap on a Windows computer. A frame's time step is never negative (after a card or
+  Resume the clock could run back a moment).
 - **Sound memory**: phones and tablets keep 2 takes of each sound instead of up to 5: 10.1 MB of decoded
   recordings against 11.7 MB on a computer (`npm test` keeps both under budget; the browser check measured 11.7 MB),
   plus one music loop (at most 4.8 MB at a phone's 16 kHz).
@@ -495,8 +510,8 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   After a run without a class, the results suggest one (once). Settings > Tips turns them off.
 - **First-run tutorial** (`Tutorial` in `src/tips.js`): on a new save the first landing shows a card under the
   wave box with three steps, each done by doing it: walk 5 m (the player's own keys, or "drag the left stick"),
-  fire a shot, search a cupboard (the yellow marks on the map). Then "Ready when you are: press N" (or "tap Start
-  wave"). The card has Skip; only Skip takes a finger on a phone, so a look drag passes through the card. A save
+  fire a shot, search a cupboard (the yellow marks on the map). Then the first wave's minute starts: "The first
+  wave comes in 1:00 ... or press N to bring it now" (or "tap Start wave"). The card has Skip; only Skip takes a finger on a phone, so a look drag passes through the card. A save
   that has played (a run, a kill or a best wave) never sees it, Settings > Tips off skips it, and the other tips
   wait until it is over. `save.tut` counts the steps done.
 - **Second chance** (`REVIVE` in `src/gameplay.js`): once per run, from wave 3, not in the daily challenge.
@@ -666,10 +681,14 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - **Landing**: every new run starts somewhere else: one of the five sites or the camp cabin, never the same place
   twice in a row. A helicopter comes in over the spot, hangs a moment and flies off (looks and sound only).
   `?debug&land=harbour` picks one.
-- **The break is the player's**: after the cards the next wave does not start on a timer. The HUD says "Ready?
-  press N"; on a phone an orange Start wave pill shows under Pause. It can be moved but not hidden in the layout
-  editor, and like Grenade it acts when the finger lifts. Wave 1 waits the same way. The headless demo still
-  counts down.
+- **The break counts down** (`BREAK` and `breakFor` in `src/waves.js`, `startBreak` in main.js): 30 s after the
+  cards, and a full minute before the first wave and before a hard one (a boss, a horde, or the first wave of a
+  night), so there is time to look round, search and board up a room. The HUD counts it ("BOSS wave in 0:42 ·
+  press N"), a toast and a click come at 10 s, a click at 3, 2 and 1, and a banner names a boss or a horde coming
+  (in the Dawn or nightfall banner when it is one of those breaks too). N (on a phone the orange Start wave pill
+  under Pause) still starts the wave sooner; the pill can be moved but not hidden in the layout editor, and like
+  Grenade it acts when the finger lifts. While the first-run tutorial is on, the first break waits for it ("Ready?
+  press N"). The headless demo keeps its short count. (Before, the break waited for N.)
 - **Continue**: at the start of every break the run is written to the save (`save.cont`). It holds the wave, the
   cards, guns and ammo, health, grenades, flares, battery, barricades and where you stand. Pause > Save and quit
   keeps it; quitting mid-wave goes back to the break before that wave. The main page then shows Continue
@@ -686,8 +705,8 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - **Boarding up a doorway**: in the break, stand at a doorway of a building and press B (or Build): the
   barricade (25 coins, counts towards the 3) fits across the opening, so any building can be your fort. The prompt
   shows "Doorway: B board it up". It works like any barricade: zombies claw it down, climbers vault it.
-- **A long break**: the break stays the player's, but after 150 s the dead start to drift in, one every 18 s (at
-  most 4 at once), with a toast. They are not part of the next wave.
+- **Stragglers**: 50 s into a break (so only in the minute-long ones) the dead start to drift in, one every 18 s
+  (at most 4 at once), with a toast; a gunshot brings them sooner. They are not part of the next wave.
 - **The maps**: search spots within 45 m show on the corner map, gold while full and grey once searched; the island
   map (M) says how many are left at each site ("9 of 18 to search", or Searched).
 
@@ -720,6 +739,9 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/alerts.js` danger arrows and subtitles. `src/controls.js` the key list, defaults and rebinding. `tools/crazygames-zip.mjs` the CrazyGames zip and its checks. `tools/playgama-zip.mjs` the Playgama zip and its checks. `tools/zip-lib.mjs` the zip writer both use.
 - `src/gameplay.js` difficulty, classes, aim help, knife (and the melee weapons' numbers), records, flashlight battery, barricades, flares and wave
   objectives, second chance, extraction, midgame ad rules, local counters. `src/haptics.js` vibration. `src/tips.js` one-time tips.
+- `src/guide.js` How to play: six tabs (Basics, Zombies, Guns, Build & hide, Items, Coins) drawn from the game's
+  own tables (zombie types and the wave each first comes in, guns, camp, barricade, upgrades, the break), keys on a
+  computer and button names on a phone.
 - `tools/sim-test.mjs` the Node tests (`npm test`); `tools/e2e.mjs` the browser checks (`npm run e2e`).
 - `tools/version.mjs` the version in step everywhere; `src/version.js` written by it. `tools/android.mjs` the
   Android debug and signed release builds and the upload key.

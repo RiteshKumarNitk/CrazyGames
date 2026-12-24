@@ -53,10 +53,20 @@ export class Sfx {
     this.recorded = new Set(); this.recP = null; this.recFirst = null; this.musicBytes = new Map(); this.score = null; // recordings: in the bank, loading, the music files
     this.L = makeListener(); this._s = {}; this.music = null; this.amb = null; this.beatT = 0; this.weatherLv = [0, 0]; this.nightK = 0; this.indoor = false; // nightK, not night: night() is the nightfall sound
   }
+  // the audio context made while the game loads, silent (suspended) until the first tap: opening the audio device
+  // took 0.3 s on a Windows computer, a stall that landed on the Play tap. Not on an iPhone or iPad, where the
+  // context is made in the tap as before (older iOS starts only a context made or unlocked in a gesture).
+  prepare() {
+    if (this.ctx || this.pre) return;
+    const N = typeof navigator === 'object' ? navigator : {}, apple = /iP(hone|ad|od)/.test(N.userAgent || '') || (/Mac/.test(N.platform || '') && N.maxTouchPoints > 1);
+    if (apple || typeof window === 'undefined') return;
+    try { this.pre = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.pre = null; }
+  }
   init() {
     if (this.ctx) { if (this.ctx.state !== 'running' && this.ctx.state !== 'closed' && !this.paused) this.ctx.resume(); return; } // iOS: 'suspended' or 'interrupted' (a call, the app in the background) until a tap
     try {
-      const c = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const c = this.ctx = this.pre && this.pre.state !== 'closed' ? this.pre : new (window.AudioContext || window.webkitAudioContext)(); this.pre = null;
+      if (c.state !== 'running' && !this.paused) c.resume(); // the one made while loading: started by this tap
       this.limiter = c.createDynamicsCompressor(); // keeps a grenade in a crowd from clipping
       const L = this.limiter; L.threshold.value = -8; L.knee.value = 6; L.ratio.value = 10; L.attack.value = 0.003; L.release.value = 0.25;
       this.master = c.createGain(); this.master.connect(L); L.connect(c.destination);

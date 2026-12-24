@@ -65,14 +65,20 @@ function paint(geo) {
   geo.attributes.color.needsUpdate = true; U.on = GORE;
 }
 
+// a vertex's place to the mm as one number, for finding the vertices that share a place. It replaces a text key
+// (x.toFixed(3) three times), which cost a fifth of every build, and groups exactly as that did: a negative rounds away
+// from zero and keeps its sign even at 0 ("-0.000"), so every look comes out as before. Within 16 m of the origin.
+// A product that lands on a half (1.0005 x 1000 is 1000.5, though 1.0005 is stored a hair under it) asks toFixed.
+const mm = (x) => { const a = Math.abs(x) * 1000; let n = Math.round(a); if (a - Math.floor(a) === 0.5) n = Math.round(+Math.abs(x).toFixed(3) * 1000); return (x < 0 ? -n - 1 : n) + 16384; };
+export const posKey = (x, y, z) => (mm(x) * 32768 + mm(y)) * 32768 + mm(z);
 // jitter shared vertices (no cracks), then give each face its own colour from its centre: color(c, x, y, z, k, clean)
 // with k a random number for the face, once with blood and once clean (the 'clean' attribute)
 function shape(g, { jitter = 0, rand, color }) {
   const p = g.attributes.position;
   if (jitter) {
-    const seen = new Map();
+    const seen = new Map(), A = p.array;
     for (let i = 0; i < p.count; i++) {
-      const k = `${p.getX(i).toFixed(3)},${p.getY(i).toFixed(3)},${p.getZ(i).toFixed(3)}`;
+      const k = posKey(A[i * 3], A[i * 3 + 1], A[i * 3 + 2]);
       let d = seen.get(k); if (!d) { d = [(rand() - 0.5) * jitter, (rand() - 0.5) * jitter, (rand() - 0.5) * jitter]; seen.set(k, d); }
       p.setXYZ(i, p.getX(i) + d[0], p.getY(i) + d[1], p.getZ(i) + d[2]);
     }
@@ -417,12 +423,13 @@ export function zombieWarmer(kinds) {
   return {
     step() { const t = todo.shift(); if (t) { const R = buildZombieRig(t[1], 1, t[0]); poolStats.built++; releaseZombieRig(R); } return todo.length; },
     done: () => !todo.length,
-    // put one of each type in front of the camera for renderer.compile, then take them away
-    compile(renderer, scene, camera) {
+    // put one of each type in the scene for a shader compile; returns the function that takes them away again
+    stage(scene, camera) {
       const rigs = kinds.map((k) => takeZombieRig(0, 1, k));
       rigs.forEach((R, i) => { R.root.position.set(camera.position.x + i, camera.position.y - 50, camera.position.z); scene.add(R.root); });
-      try { renderer.compile(scene, camera); } finally { rigs.forEach(releaseZombieRig); }
+      return () => rigs.splice(0).forEach(releaseZombieRig);
     },
+    compile(renderer, scene, camera) { const off = this.stage(scene, camera); try { renderer.compile(scene, camera); } finally { off(); } },
   };
 }
 // the parts, baked where they stand in the rest pose, with each vertex tied to its part's bone; one geometry

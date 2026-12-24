@@ -331,6 +331,14 @@ kbd{font-family:var(--display);font-stretch:condensed;font-weight:700;font-size:
 /* a key on a computer, the button's name on a phone (no keyboard hints on a phone) */
 .tOnly{display:none}body.touch .tOnly{display:inline}body.touch .kOnly{display:none}body.touch .how .keys{display:none}
 .how b{color:var(--bone)}
+/* the guide: tabs, then rows of a name (with a small line under it) and what it does */
+.gTabs{margin-bottom:1.4vh;position:sticky;top:0;background:#16191b;z-index:1}
+.gList{display:grid;gap:3px;margin:0 0 1.6vh;max-width:78ch}
+.gRow{display:grid;grid-template-columns:minmax(9em,13em) 1fr;gap:.4em 1em;padding:.5em .8em;background:#ffffff0a;align-items:start}
+.gRow>b{font-family:var(--display);font-stretch:condensed;font-size:1.05em;line-height:1.2}
+.gRow>b small{display:block;font-family:inherit;font-weight:400;font-size:.8em;color:var(--orange-hi);letter-spacing:.02em}
+.gRow>span{color:#d6d2c4;font-size:.95em}
+@media (max-width:620px){.gRow{grid-template-columns:1fr}}
 .keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5em,1fr));gap:4px;margin-bottom:1.8vh}
 .keys span{display:flex;justify-content:space-between;gap:.6em;padding:.45em .7em;background:#ffffff0a;font-size:.88em;color:var(--dim)}
 .keys b{font-family:var(--display);font-stretch:condensed;color:var(--orange-hi)}
@@ -873,17 +881,7 @@ body:has(#pause:not(.hidden)) #toast{opacity:0}
     <section id="panelSettings" class="panel hidden"></section>
     <section id="panelHow" class="panel hidden">
       <div class="pHead"><button class="back" id="howBack" aria-label="Back"></button><h2>How to play</h2></div>
-      <div class="how">
-        <div class="keys"><span><b>WASD</b>Move</span><span><b>Mouse</b>Aim</span><span><b>Click</b>Shoot</span><span><b>Right-click</b>Zoom</span><span><b>R</b>Reload</span><span><b>Shift</b>Sprint</span><span><b>Space</b>Jump</span><span><b>M</b>Map</span><span><b>E</b>Door</span><span><b>L</b>Lock</span><span><b>1 / 2 / Q</b>Switch gun</span><span><b>G</b>Grenade</span><span><b>V</b>Knife</span><span><b>C</b>Dodge roll</span><span><b>B</b>Barricade</span><span><b>X</b>Flare</span><span><b>F</b>Flashlight</span><span><b>P</b>Pause</span></div>
-        <p class="touchOnly"><b>On a phone</b>: the stick moves you, and comes to your thumb if you touch away from it. Drag anywhere else to look; the buttons on the right fire, aim, reload and jump. Settings &gt; Controls has look sensitivity, button size and your own button layout.</p>
-        <p>Zombies come in <b>waves</b>. Clear a wave for bonus coins. Every kill pays too, and headshots pay more.</p>
-        <p>Cabins around the island are <b>safehouses</b>. Walk in, <span class="kOnly">press</span><span class="tOnly">tap</span> <b class="kOnly">E</b><b class="tOnly">Use</b> to shut the door and <b class="kOnly">L</b><b class="tOnly">Lock</b> to lock it. Zombies push unlocked doors open and bash locked ones until they break. Hold <b class="kOnly">E</b><b class="tOnly">Use</b> at a broken door to repair it.</p>
-        <p><b>Armor</b> is the extra health from Tough Skin upgrades and Vitality cards. It sits on top of your health and goes first when you are hit.</p>
-        <p>After every wave a <b>supply drop</b> parachutes in. Follow the beam for a free gun and grenades. Zombies drop ammo, medkits and grenades.</p>
-        <p>Between waves, <b class="kOnly">B</b><b class="tOnly">Build</b> puts up a <b>barricade</b> (25 coins, up to 3). Zombies walk round it or tear it down. Hold <b class="kOnly">E</b><b class="tOnly">Use</b> next to one to take it down and get up to half back. <b class="kOnly">V</b><b class="tOnly">Melee</b> slashes with the knife and knocks them back; <b class="kOnly">C</b><b class="tOnly">Roll</b> rolls out of harm's way. Night waves bring a <b>flare</b>: throw it with <b class="kOnly">X</b><b class="tOnly">Flare</b> to draw the dead away for 12 s. Some waves hide a <b>bonus</b>: open a supply cache or guard a radio for extra coins.</p>
-        <p>Every 10th wave a <b>boss</b> rises. Aim for its head, and jump or run when it raises its arms.</p>
-        <p><b>Missions</b> pay coins and come back harder. <b>Camp</b> upgrades build a turret, a med station and more at your first cabin. <b>Endless Nights</b> unlocks at wave 6 in Classic, and the <b>Daily</b> challenge changes every day. The line under Play shows the next unlock; tap it for everything still to earn.</p>
-      </div>
+      <div class="how"></div><!-- the guide's tabs (src/guide.js), drawn when the panel opens -->
     </section>
   </div>
   <div class="sheetBack hidden" id="sheetBack"></div><section id="panelArmory" class="panel sheet hidden"></section>

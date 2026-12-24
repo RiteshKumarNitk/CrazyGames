@@ -8,7 +8,7 @@ import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
 import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE, HELMET_PASS, Drops, Corpses } from '../src/zombies.js';
 import { buildZombieRig, KINDS, VARIANTS, setZombieGore } from '../src/zombieModel.js';
-import { waveSpec, isNight, isBoss, INTRO, bossFor, PACK, alphaChance } from '../src/waves.js';
+import { waveSpec, isNight, isBoss, INTRO, bossFor, PACK, alphaChance, breakFor, BREAK } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
 import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
 import { Pickups, Grenades, FUSE } from '../src/pickups.js';
@@ -47,7 +47,7 @@ import { makeMaterials } from '../src/island/util.js';
 import { stickVector, lookScale, TouchControls, LAYOUT_DEFAULTS, SAFE, SLOP, cleanPos, NO_HIDE, STICK } from '../src/touch.js';
 import { modeCards, unlockList, nextUnlock, SETTING_TABS } from '../src/menu.js';
 import { KEY_ACTIONS, initKeys, bindKey, keyLookup, keyName, defaultKeys } from '../src/controls.js';
-import { takeZombieRig, releaseZombieRig, poolStats, zombieWarmer } from '../src/zombieModel.js';
+import { takeZombieRig, releaseZombieRig, poolStats, zombieWarmer, posKey } from '../src/zombieModel.js';
 import { makePlants } from '../src/island/trees.js';
 import { getTrail } from '../src/island/course.js';
 import { DIFFICULTY, applyDifficulty, CLASSES, aimTarget, assistStep, MELEE, meleeTargets, BATTERY, batteryStep, torchLevel, BARRICADE, barricadeRefund, Barricades, FLARE, lureFor, objectiveWave, objectiveKind, objectiveReward } from '../src/gameplay.js';
@@ -656,6 +656,11 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
     C.destination = node();
     return C;
   };
+  // the audio context made while loading (Sfx.prepare) is the one the first tap starts: no second context, resumed then
+  { const S = new Sfx(), c = mkCtx(); let resumed = 0, made = 0; c.state = 'suspended'; c.resume = () => { resumed++; c.state = 'running'; return Promise.resolve(); };
+    S.pre = c; const had = globalThis.window; globalThis.window = { AudioContext: class { constructor() { made++; } } };
+    let err = ''; try { S.init(); } catch (e) { err = e.message; } globalThis.window = had; if (had === undefined) delete globalThis.window;
+    check(!err && S.ctx === c && !S.pre && resumed === 1 && made === 0, `sound: the context made while loading is started by the first tap, not a new one (${err || `resumed ${resumed}, new ${made}`})`); }
   let most = 0, live = 0;
   for (const [name, D] of Object.entries(RECIPES)) for (let i = 0; i < D.n; i++) { const c = mkCtx(); D.fn(c, c.createGain(), 0, i); most = Math.max(most, c.nodes); live++; }
   check(!bad.length, `all ${Object.keys(RECIPES).length} sound recipes (${live} variations) schedule valid values${bad.length ? `: ${bad.slice(0, 3).join(', ')}` : ''}`);
@@ -945,6 +950,17 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   releaseZombieRig(b);
   const W = zombieWarmer(['walker']); let steps = 0; while (W.step()) steps++;
   check(W.done() && steps === VARIANTS - 1, 'the warm-up builds the walker looks one per frame before play (' + (steps + 1) + ' steps)');
+  // the shader compile while loading puts one zombie of each kind in the scene and takes them away again
+  { const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(), off = zombieWarmer(KINDS).stage(sc, cam), n1 = sc.children.length; off();
+    check(n1 === KINDS.length && sc.children.length === 0, `the shader warm-up stages one zombie of each of the ${KINDS.length} kinds and takes them away (${n1} staged, ${sc.children.length} left)`); }
+  // the shared-vertex key (a number, for speed) groups vertices exactly as the text key before it, so no look changed
+  // (values on the mm grid, a hair off it and on the half-mm ties, of both signs: 1.0005 is stored a hair under 1.0005)
+  const vals = [0, -0, 1e-5, -1e-5, 0.0004, -0.0004, 0.0005, -0.0005, 0.0015, -0.0015, 0.0625, -0.0625, 1.0005, -1.0005, 1, -1, 1.001, 2.4999, 15.999];
+  let sd = 12345; const rnd = () => (sd = (sd * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let i = 0; i < 40000; i++) { const g = Math.round((rnd() - 0.5) * 16000) / 1000, r = rnd(); vals.push(r < 0.3 ? g : r < 0.6 ? g + (rnd() < 0.5 ? 0.0005 : -0.0005) : g + (rnd() - 0.5) * 2e-3); }
+  const byText = new Map(), byKey = new Map(), txt = (x, y, z) => `${x.toFixed(3)},${y.toFixed(3)},${z.toFixed(3)}`; let differ = 0;
+  for (const v of vals) { const t = txt(v, 0.5, -v), k = posKey(v, 0.5, -v); if (byText.has(t) && byText.get(t) !== k) differ++; if (byKey.has(k) && byKey.get(k) !== t) differ++; byText.set(t, k); byKey.set(k, t); }
+  check(differ === 0, `the zombie builder's vertex key groups vertices exactly as the old text key did (${vals.length} places, ${differ} grouped differently)`);
 }
 {
   const P = makePlants(); let ok = true, worst = '';
@@ -1453,7 +1469,12 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   const C = { v: CONT_V, mode: 'classic', wave: 4, guns: [{ id: 'pistol', ammo: 5, reserve: -1 }, null] };
   check(savedRun({ cont: C }) === C && !savedRun({}) && !savedRun({ cont: { ...C, v: 0 } }) && !savedRun({ cont: { ...C, mode: 'nope' } }), 'a saved run is kept only when it is whole and of a known mode');
   check(!savedRun({ cont: { ...C, mode: 'daily', day: '2020-01-01' } }, '2020-01-02') && !!savedRun({ cont: { ...C, mode: 'daily', day: '2020-01-02' } }, '2020-01-02'), "a daily run can be continued only on its own day");
-  check(KEY_ACTIONS.some((a) => a.id === 'wave' && a.def === 'KeyN'), 'the next wave has its own key (N), and waits for it');
+  check(KEY_ACTIONS.some((a) => a.id === 'wave' && a.def === 'KeyN'), 'the next wave has its own key (N), which starts it before its countdown ends');
+  // the break counts down by itself: a minute before the first wave and before a boss, a horde or nightfall, half that otherwise
+  { const C = rulesFor('classic'), Nn = rulesFor('nights'), b = (n, R = C) => breakFor(n, R);
+    check(b(1).t === BREAK.first && b(1).why === 'first' && b(2).t === BREAK.normal && !b(2).why && b(10).why === 'boss' && b(15).why === 'horde' && b(3).why === 'night' && b(4).t === BREAK.normal && [3, 5, 6, 9, 10].every((n) => b(n).t === BREAK.hard),
+      `the break before a wave: ${BREAK.first} s before the first, ${BREAK.hard} s before a boss, a horde or nightfall (3: ${b(3).why}, 5: ${b(5).why}, 10: ${b(10).why}), ${BREAK.normal} s otherwise`);
+    check(!b(3, Nn).why && b(3, Nn).t === BREAK.normal && b(10, Nn).why === 'boss' && BREAK.hard >= 60 && BREAK.warn < BREAK.normal, 'Endless Nights has no nightfall (every wave is a night), but still a minute before its bosses and hordes'); }
 
   // ---- a doorway boarded up: the barricade fits across the opening, and a Walker inside cannot get out through it
   const front = hb.ops.find((o) => o.k === 'd' && o.ext), out = Math.sign(front.fixed) || 1;
@@ -1468,7 +1489,26 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   let dBite = 0, crossed = false;
   for (let i = 0; i < 60 * 3; i++) { gB.nav.setGoal(PD.pos.x, PD.pos.z); zd.update(dt, PD, [zd], gB, () => { dBite++; }, houses, null, null); const [, lz] = hb.toLocal(zd.pos.x, zd.pos.z), [lx2] = hb.toLocal(zd.pos.x, zd.pos.z); if ((front.horiz ? lz : lx2) * out > Math.abs(front.fixed) + 0.3 && Math.hypot(zd.pos.x - dcx, zd.pos.z - dcz) < 1.5) crossed = true; }
   check(!dBite && !crossed && bar.mesh.position.y === hb.floorY, `a boarded doorway keeps a Walker inside from getting through it (${dBite} bites)`);
-  gB.solids.remove(bar.id); zd.dispose();
+  gB.solids.remove(bar.id); zd.dispose(); gB.nav.invalidate(bar.x, bar.z, 3);
+
+  // ---- the way in is by the doorways, never through a wall
+  { const free = (lx, lz) => { const [x, z] = hb.toWorld(lx, lz); return gB.solids.free(x, z, 0.4, null, 1.5); };
+    const walk = (P, z, secs, bars = []) => { let bite = 0, minBar = 1e9, wall = 0; for (let i = 0; i < 60 * secs && !bite; i++) { gB.nav.setGoal(P.pos.x, P.pos.z); P.update(dt, { mx: 0, mz: 0 }); z.update(dt, P, [z], gB, () => { bite++; }, houses, null, null); for (const b of bars) minBar = Math.min(minBar, BB.gap(b, z.pos.x, z.pos.z, 0.4)); if (z.stuckT > 0.05 && !bars.some((b) => BB.gap(b, z.pos.x, z.pos.z, 0.4) < 0.3)) wall++; } return { bite, minBar, wall }; };
+    // the player just inside the back wall, a Walker just outside it (2 m apart through the wall): it goes round to a doorway
+    const pin = free(-1.5, -3.75), zout = free(-1.5, -5.6), P1 = new Player(scene, gB, houses); P1.spawn(pin.x, pin.z, 0); P1.maxHp = P1.hp = 1e9;
+    const z1 = new Zombie('walker', scene); z1.place(zout.x, zout.z, gB); z1.rise = 0; z1.speedMul = 1;
+    const near = Math.hypot(pin.x - zout.x, pin.z - zout.z), r1 = walk(P1, z1, 45);
+    check(near < 2.5 && r1.bite > 0, `a Walker ${near.toFixed(1)} m from the player with a wall between walks round by a doorway and reaches him (${r1.wall} frames pushing a wall)`);
+    z1.dispose();
+    // every way into the house boarded up: the Walker goes to the planks (to tear them down), not to the wall nearest the player
+    const bars = [];
+    for (const o of hb.ops.filter((q) => q.k === 'd' && q.ext)) { const sgn = Math.sign(o.fixed) || 1, [ex, ez] = o.horiz ? hb.toWorld(o.c, o.fixed + sgn * 1.5) : hb.toWorld(o.fixed + sgn * 1.5, o.c), D = houses.doorwayNear({ x: ex, z: ez }, null); if (D) bars.push(BB.add({ x: D.x, z: D.z, yaw: D.yaw, y: hb.floorY }, gB)); }
+    const P2 = new Player(scene, gB, houses); P2.spawn(pin.x, pin.z, 0); P2.maxHp = P2.hp = 1e9;
+    const z2 = new Zombie('walker', scene); z2.place(zout.x, zout.z, gB); z2.rise = 0; z2.speedMul = 1;
+    gB.nav.setGoal(P2.pos.x, P2.pos.z, true); const [fx, fz] = [zout.x, zout.z], reach = gB.nav.cost(fx, fz);
+    const r2 = walk(P2, z2, 40, bars);
+    check(bars.length >= 2 && reach > 0 && r2.minBar < 0.35 && r2.bite === 0, `with every doorway boarded up the field still leads in, by a barricade (cost ${reach} from outside), and the Walker goes to the planks (${r2.minBar.toFixed(2)} m from one, ${r2.wall} frames pushing a wall, ${bars.length} doorways boarded)`);
+    z2.dispose(); for (const b of bars) BB.remove(b); }
 
   // ---- sleepers: lying on the floor, they get up when the player comes close or in sight, when hurt, or die where they lie
   const site = S[0], open = (dx, dz) => ({ pos: new THREE.Vector3(site.land.x + dx, gB.height(site.land.x + dx, site.land.z + dz), site.land.z + dz), hp: 100 });

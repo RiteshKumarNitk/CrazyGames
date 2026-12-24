@@ -11,6 +11,16 @@ export const isBoss = (n) => n > 0 && n % 10 === 0;
 export const bossFor = (n) => (n % 20 === 0 ? 'howler' : 'boss'); // which boss a boss wave brings
 export const isHorde = (n) => n > 0 && n % 5 === 0 && !isBoss(n);
 
+// The break before wave n counts down by itself (Start wave or N brings the wave sooner). Before the first wave of a
+// run (a random landing to look round) and before a hard wave (a boss, a horde, nightfall) it lasts a minute: time
+// to find a room, board up its doorway and get ready. warn: seconds left when the countdown is called out.
+// R: the mode rules (night 'always': every wave is a night, so no nightfall). Returns { t, why }.
+export const BREAK = { normal: 30, hard: 60, first: 60, warn: 10 };
+export function breakFor(n, R = null) {
+  const why = n <= 1 ? 'first' : isBoss(n) ? 'boss' : isHorde(n) ? 'horde' : !(R && R.night === 'always') && isNight(n) && !isNight(n - 1) ? 'night' : null;
+  return { t: why === 'first' ? BREAK.first : why ? BREAK.hard : BREAK.normal, why };
+}
+
 function weighted(mix, r) {
   let sum = 0; for (const k in mix) sum += mix[k];
   let x = r() * sum;

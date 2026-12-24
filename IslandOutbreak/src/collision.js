@@ -150,6 +150,13 @@ export class Colliders {
     for (let i = 0; i < ids.length; i++) { const S = this.S[ids[i]]; if (low && shapeTop(S) <= low) continue; if (this._pen(S, x, z, r, o) && o.d > 1e-3) return true; }
     return false;
   }
+  // like blocked(), for the zombie flow field: 0 room, 1 something solid, 2 only a barricade (planks that can be torn down)
+  blockedKind(x, z, r = 0.4) {
+    if (!this.S.length) return 0;
+    const ids = this.near(x, z, r + 0.1), o = _o; let bar = false;
+    for (let i = 0; i < ids.length; i++) { const S = this.S[ids[i]]; if (this._pen(S, x, z, r, o) && o.d > 1e-3) { if (S.tag !== 'barricade') return 1; bar = true; } }
+    return bar ? 2 : 0;
+  }
   // the top of the tallest low shape (<= low) a circle at (x, z) stands in, or 0: how high a climber is lifted
   lowUnder(x, z, r, low = CLIMB_TOP) {
     if (!this.S.length) return 0;

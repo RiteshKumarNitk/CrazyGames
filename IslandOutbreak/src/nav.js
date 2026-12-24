@@ -6,12 +6,18 @@
 // Cells are tested once and kept (the island does not change), in 16 x 16 chunks, only where a field has been.
 // The field is rebuilt when the goal moves a couple of metres, at most a few times a second, with Dial's
 // algorithm (integer costs 2 straight and 3 diagonal, a close match for 1 and 1.41) in linear time.
+//
+// A barricade is not a wall: its cells can be crossed at a price (BARRICADE_COST, about BARRICADE_COST / 2 metres
+// of walking). A zombie walks round one when an open way is not much longer, and when the player has boarded up
+// every way in, the field still leads to the planks (to tear them down) instead of to the wall nearest the player.
 
 import { W as HW, D as HD } from './houses.js';
 
 const CH = 16; // chunk size in cells
 const INF = 0xffff;
 const DIRS = [[1, 0, 2], [-1, 0, 2], [0, 1, 2], [0, -1, 2], [1, 1, 3], [1, -1, 3], [-1, 1, 3], [-1, -1, 3]];
+export const BARRICADE_COST = 24; // extra cost to step into a barricade's cell (an open way up to 12 m longer is taken instead)
+const RING = 32; // Dial's buckets: more than the largest step (3 + BARRICADE_COST)
 
 export class NavField {
   // size: the field's width in cells (metres); bodyR: how much room a zombie needs
@@ -20,27 +26,30 @@ export class NavField {
     this.chunks = new Map();
     this.dist = new Uint16Array(size * size).fill(INF);
     this.ox = 0; this.oz = 0; this.gx = NaN; this.gz = NaN; this.ready = false; this.age = 0; this.builds = 0; this.cellsTested = 0;
-    this.buckets = [[], [], [], []];
+    this.buckets = Array.from({ length: RING }, () => []);
   }
+  // a chunk's cells: 1 free, 2 blocked, 3 a barricade (crossed at a price)
   _chunk(cx, cz) {
     const key = cx * 65536 + cz; let c = this.chunks.get(key);
     if (!c) {
       c = new Uint8Array(CH * CH);
-      for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) c[j * CH + i] = this.test(cx * CH + i + 0.5, cz * CH + j + 0.5) ? 1 : 2;
+      for (let j = 0; j < CH; j++) for (let i = 0; i < CH; i++) { const t = this.test(cx * CH + i + 0.5, cz * CH + j + 0.5); c[j * CH + i] = t === 1 ? 1 : t === 2 ? 3 : 2; }
       this.chunks.set(key, c); this.cellsTested += CH * CH;
     }
     return c;
   }
   // can a zombie stand in world cell (ix, iz) (the 1 m cell whose corner is there)? cached per chunk
   free(ix, iz) { const cx = Math.floor(ix / CH), cz = Math.floor(iz / CH); return this._chunk(cx, cz)[(iz - cz * CH) * CH + (ix - cx * CH)] === 1; }
+  // 1: a zombie fits at (x, z); 2: only a barricade is in the way; 0: no
   test(x, z) {
     const G = this.ground;
-    if (!G.walkable(x, z)) return false;
-    if (G.solids && G.solids.blocked(x, z, this.bodyR)) return false;
+    if (!G.walkable(x, z)) return 0;
+    const k = G.solids ? (G.solids.blockedKind ? G.solids.blockedKind(x, z, this.bodyR) : G.solids.blocked(x, z, this.bodyR) ? 1 : 0) : 0;
+    if (k === 1) return 0;
     if (this.houses) for (const h of this.houses.list) { // the walls of every house (the way in is by its door)
-      const [lx, lz] = h.toLocal(x, z); if (Math.abs(lx) < HW / 2 + 0.3 && Math.abs(lz) < HD / 2 + 0.3) return false;
+      const [lx, lz] = h.toLocal(x, z); if (Math.abs(lx) < HW / 2 + 0.3 && Math.abs(lz) < HD / 2 + 0.3) return 0;
     }
-    return true;
+    return k === 2 ? 2 : 1;
   }
   // something solid was put down or taken away around (x, z) (a barricade): forget those chunks and rebuild next time
   invalidate(x, z, r = 3) {
@@ -55,12 +64,13 @@ export class NavField {
   build() {
     const N = this.N, D = this.dist, M = this.mask || (this.mask = new Uint8Array(N * N)); D.fill(INF);
     const ox = (this.ox = Math.floor(this.gx) - (N >> 1)), oz = (this.oz = Math.floor(this.gz) - (N >> 1));
-    // the window's free cells, copied chunk by chunk; the outer ring stays blocked so no step leaves the window
+    // the window's cells, copied chunk by chunk (1 free, 2 a barricade, 0 blocked); the outer ring stays blocked so
+    // no step leaves the window
     for (let cz = Math.floor(oz / CH); cz * CH < oz + N; cz++) for (let cx = Math.floor(ox / CH); cx * CH < ox + N; cx++) {
       const c = this._chunk(cx, cz);
       for (let j = 0; j < CH; j++) {
         const wj = cz * CH + j - oz; if (wj < 0 || wj >= N) continue;
-        for (let i = 0; i < CH; i++) { const wi = cx * CH + i - ox; if (wi >= 0 && wi < N) M[wj * N + wi] = c[j * CH + i] === 1 && wi > 0 && wj > 0 && wi < N - 1 && wj < N - 1 ? 1 : 0; }
+        for (let i = 0; i < CH; i++) { const wi = cx * CH + i - ox; if (wi >= 0 && wi < N) { const v = c[j * CH + i]; M[wj * N + wi] = wi > 0 && wj > 0 && wi < N - 1 && wj < N - 1 ? (v === 1 ? 1 : v === 3 ? 2 : 0) : 0; } }
       }
     }
     const B = this.buckets; for (const b of B) b.length = 0;
@@ -68,24 +78,26 @@ export class NavField {
     const gi = Math.floor(this.gx) - ox, gj = Math.floor(this.gz) - oz;
     for (let r = 0; r <= 3 && !B[0].length; r++) for (let j = gj - r; j <= gj + r; j++) for (let i = gi - r; i <= gi + r; i++) {
       if (Math.max(Math.abs(i - gi), Math.abs(j - gj)) !== r || i < 1 || j < 1 || i >= N - 1 || j >= N - 1) continue;
-      if (M[j * N + i]) { D[j * N + i] = 0; B[0].push(j * N + i); }
+      if (M[j * N + i] === 1) { D[j * N + i] = 0; B[0].push(j * N + i); }
     }
-    // Dial's algorithm: four buckets in a ring (the largest step costs 3); diagonals may not cut a corner
-    const O = this.offs || (this.offs = [1, -1, N, -N]);
+    // Dial's algorithm: RING buckets in a ring (the largest step costs 3 + BARRICADE_COST); diagonals may not cut a
+    // corner; stepping into a barricade's cell costs BARRICADE_COST more
+    const O = this.offs || (this.offs = [1, -1, N, -N]), P = BARRICADE_COST, R1 = RING - 1;
+    const relax = (nid, c) => { if (M[nid] === 2) c += P; if (c < D[nid]) { D[nid] = c; B[c & R1].push(nid); } };
     let cur = 0, empty = 0;
-    while (empty < 4) {
-      const list = B[cur & 3];
+    while (empty < RING) {
+      const list = B[cur & R1];
       if (!list.length) { empty++; cur++; continue; }
       empty = 0;
-      const n2 = cur + 2, n3 = cur + 3, b2 = B[n2 & 3], b3 = B[n3 & 3];
+      const n2 = cur + 2, n3 = cur + 3;
       for (let q = 0; q < list.length; q++) {
         const id = list[q]; if (D[id] !== cur) continue; // a stale entry (found shorter since)
-        for (let k = 0; k < 4; k++) { const nid = id + O[k]; if (M[nid] && n2 < D[nid]) { D[nid] = n2; b2.push(nid); } }
+        for (let k = 0; k < 4; k++) { const nid = id + O[k]; if (M[nid]) relax(nid, n2); }
         const e = M[id + 1], w = M[id - 1], sN = M[id + N], nN = M[id - N];
-        if (e && sN && M[id + N + 1] && n3 < D[id + N + 1]) { D[id + N + 1] = n3; b3.push(id + N + 1); }
-        if (w && sN && M[id + N - 1] && n3 < D[id + N - 1]) { D[id + N - 1] = n3; b3.push(id + N - 1); }
-        if (e && nN && M[id - N + 1] && n3 < D[id - N + 1]) { D[id - N + 1] = n3; b3.push(id - N + 1); }
-        if (w && nN && M[id - N - 1] && n3 < D[id - N - 1]) { D[id - N - 1] = n3; b3.push(id - N - 1); }
+        if (e && sN && M[id + N + 1]) relax(id + N + 1, n3);
+        if (w && sN && M[id + N - 1]) relax(id + N - 1, n3);
+        if (e && nN && M[id - N + 1]) relax(id - N + 1, n3);
+        if (w && nN && M[id - N - 1]) relax(id - N - 1, n3);
       }
       list.length = 0; cur++;
     }

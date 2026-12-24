@@ -321,7 +321,7 @@ const scenarios = {
     check(/Pine Hollow/.test(land.title) && land.inside, `sites: the run lands at a site (${land.title.slice(0, 40)})`);
     await page.evaluate(() => { for (let i = 0; i < 30; i++) window.__dbg.step(30); }); // 30 s
     const idle = await page.evaluate(() => ({ phase: window.__dbg.run.phase, wave: window.__dbg.run.wave, left: document.getElementById('leftT').textContent }));
-    check(idle.phase === 'break' && idle.wave === 0 && /press N/.test(idle.left), `sites: the first wave waits for the player (${idle.left})`);
+    check(idle.phase === 'break' && idle.wave === 0 && /press N/.test(idle.left) && /in 0:[23]\d/.test(idle.left), `sites: after 30 s the first wave is still counting down (${idle.left})`);
     // walk up to a cupboard and hold Use
     const got = await page.evaluate(() => {
       const D = window.__dbg, H = D.houses, L = [...H.lootSpots()].find((q) => q.b.site && q.b.site.id === 'hollow');
@@ -379,10 +379,11 @@ const scenarios = {
     await page.keyboard.down('KeyE'); await page.evaluate(() => { for (let i = 0; i < 40; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyE');
     const u2 = await page.evaluate(() => ({ toast: document.getElementById('toast').textContent, coins: window.__dbg.save.coins, n: window.__dbg.gp().barricades.list.length, m: window.__dbg.save.metrics.unbuilt }));
     check(/hold E to take it down \(\+12 coins\)/.test(u.prompt) && u.n === 1 && u2.n === 0 && u2.coins === u.coins + 12 && /Barricade taken down/.test(u2.toast) && u2.m === 1, `dangers: from inside, holding E by the boarded doorway takes it down and gives 12 coins back (${u.prompt} / ${u2.toast})`);
-    // a long break: the dead drift in, and they are not part of a wave (the player is kept alive: standing still for
-    // three minutes, the first stragglers can bite them to death, and then wave 7 below never comes)
-    const st = await page.evaluate(() => { const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; for (let i = 0; i < 175; i++) D.step(30); return { n: D.zombies.filter((z) => z.alive && z.extra && !z.sleep).length, phase: D.run.phase, wave: D.run.wave }; });
-    check(st.n >= 1 && st.phase === 'break' && st.wave === 0, `dangers: after a long break a few stragglers drift in (${st.n}), and the wave still waits`);
+    // a long break: the dead drift in, and they are not part of a wave (the player is kept alive: standing still, the
+    // first stragglers can bite them to death, and then wave 7 below never comes). The break's countdown is held off
+    // here (it would start wave 1 at the minute) to see the stragglers come in a break of their own.
+    const st = await page.evaluate(() => { const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; D.run.breakT = 1e9; for (let i = 0; i < 90; i++) D.step(30); return { n: D.zombies.filter((z) => z.alive && z.extra && !z.sleep).length, phase: D.run.phase, wave: D.run.wave }; });
+    check(st.n >= 1 && st.phase === 'break' && st.wave === 0, `dangers: in a long break a few stragglers drift in (${st.n}), and they are not a wave`);
     // wave 7: a hound pack
     const h = await page.evaluate(() => { const D = window.__dbg; for (const z of D.zombies) z.alive = false; D.step(2); D.wave(7); let n = 0; for (let i = 0; i < 400 && n < 3; i++) { D.step(1); n = D.zombies.filter((z) => z.type === 'hound').length; } const hs = D.zombies.filter((z) => z.type === 'hound'); let far = 0; for (const a of hs) for (const c of hs) far = Math.max(far, a.pos.distanceTo(c.pos)); return { n, far: far.toFixed(1), banner: document.getElementById('banner').textContent }; });
     check(h.n >= 3 && +h.far < 8 && /Hound/.test(h.banner), `dangers: wave 7 brings a pack of hounds that rise together (${h.n}, ${h.far} m apart)`);
@@ -393,6 +394,44 @@ const scenarios = {
     const rec = await page.evaluate(() => document.querySelector('#panel, .panel.show, body').innerText);
     check(/Pine Hollow/.test(rec) && /Doorways boarded up/.test(rec), 'dangers: Records show where the player landed and what they did there');
     check(!errs.length, `dangers: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
+  // the break counts down by itself (the owner: "timer shuru kar do"; a minute before a hard wave "room ko secure karne
+  // ka time do"): the first wave after 1:00, an ordinary break 0:30, a boss wave 1:00 with a banner; N still brings it
+  // sooner. Then the sound after a pause and Save and quit (it stayed off for the rest of the visit: "Endless wala mode on
+  // kiya or sound chala gya").
+  async countdown() {
+    const tap = async (page, id) => { const [x, y] = await page.evaluate((i) => { const r = document.getElementById(i).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, id); await page.mouse.click(x, y); }; // a real click: the browser lets sound start
+    const { page, errs } = await open({ save: { best: 12, coins: 0 } });
+    await tap(page, 'btnPlay'); await sleep(1200);
+    // (each read steps a frame first: the HUD is written in the frame, and headless Chrome draws only a few a second)
+    const a = await page.evaluate(() => { const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; D.step(1); return { t: D.run.breakT, phase: D.run.phase, hud: document.getElementById('leftT').textContent }; });
+    check(a.phase === 'break' && a.t > 50 && a.t <= 60 && /Wave 1 in (1:00|0:5\d)/.test(a.hud) && /press N/.test(a.hud), `countdown: the first wave comes in a minute, counted down on the HUD (${a.hud})`);
+    const b = await page.evaluate(() => { const D = window.__dbg; for (let i = 0; i < 70 && D.run.phase === 'break'; i++) D.step(30); return { phase: D.run.phase, wave: D.run.wave }; });
+    check(b.phase === 'fight' && b.wave === 1, `countdown: with no key pressed, wave 1 starts when the minute is up (${b.phase}, wave ${b.wave})`);
+    await clearWave(page); await sleep(200);
+    await page.evaluate(() => document.querySelector('#cardRow .ucard').click()); await sleep(300);
+    const c = await page.evaluate(() => { window.__dbg.step(1); return { t: window.__dbg.run.breakT, why: window.__dbg.run.breakWhy, hud: document.getElementById('leftT').textContent }; });
+    check(!c.why && c.t > 20 && c.t <= 30 && /Next wave in 0:[123]\d/.test(c.hud), `countdown: an ordinary break is half a minute (${c.hud}, ${c.t.toFixed(1)} s)`);
+    // the break before the boss wave: a minute, with a banner (wave 9 played to its end here)
+    await page.evaluate(() => window.__dbg.wave(9)); await clearWave(page); await sleep(200);
+    await page.evaluate(() => document.querySelector('#cardRow .ucard').click()); await sleep(300);
+    const d = await page.evaluate(() => { window.__dbg.step(1); return { t: window.__dbg.run.breakT, why: window.__dbg.run.breakWhy, hud: document.getElementById('leftT').textContent, banner: document.getElementById('banner').textContent }; });
+    // wave 9 is a night wave, so this break is also dawn: its banner says the boss comes next
+    check(d.why === 'boss' && d.t > 50 && /BOSS wave in (1:00|0:5\d)/.test(d.hud) && /BOSS comes next|Boss wave next/.test(d.banner), `countdown: before the boss wave there is a minute to find a room, and the banner says so (${d.hud} / ${d.banner.slice(0, 60)})`);
+    await page.keyboard.press('KeyN'); await sleep(200);
+    const e = await page.evaluate(() => ({ phase: window.__dbg.run.phase, wave: window.__dbg.run.wave }));
+    check(e.phase === 'fight' && e.wave === 10, `countdown: N still starts it sooner (${e.phase}, wave ${e.wave})`);
+    // pause, Save and quit, then a new run: the sound is back on
+    const s0 = await page.evaluate(() => ({ ctx: window.__dbg.sfx().ctx && window.__dbg.sfx().ctx.state }));
+    await page.keyboard.press('KeyP'); await sleep(300);
+    const s1 = await page.evaluate(() => ({ paused: window.__dbg.sfx().paused, state: window.__dbg.state }));
+    await page.evaluate(() => document.getElementById('btnQuit').click()); await sleep(800);
+    const s2 = await page.evaluate(() => ({ paused: window.__dbg.sfx().paused, state: window.__dbg.state }));
+    await tap(page, 'btnPlay'); await sleep(1500);
+    const s3 = await page.evaluate(() => ({ paused: window.__dbg.sfx().paused, ctx: window.__dbg.sfx().ctx && window.__dbg.sfx().ctx.state, state: window.__dbg.state }));
+    check(s0.ctx === 'running' && s1.state === 'pause' && s1.paused && s2.state === 'title' && !s2.paused && s3.state === 'play' && !s3.paused && s3.ctx === 'running', `countdown: after a pause and Save and quit the sound is on again, on the main page and in the next run (${JSON.stringify([s0, s1, s2, s3])})`);
+    check(!errs.length, `countdown: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
   // the new dangers: a sleeping dog pack, the firefighter's helmet, and the Alpha that leads a pack
@@ -622,10 +661,19 @@ const scenarios = {
     // How to play on a phone: the buttons' names, no keyboard keys
     const how = await page.evaluate(async () => {
       document.querySelector('[data-panel="how"]').click(); await new Promise((r) => setTimeout(r, 300));
-      const t = document.querySelector('#panelHow .how').innerText; document.getElementById('howBack').click(); await new Promise((r) => setTimeout(r, 300));
-      return { keys: /WASD|press E|\bB\b puts|Esc/.test(t), tap: /tap Use/.test(t) && /Build puts up/.test(t) };
+      const t = document.querySelector('#panelHow .how').innerText, tabs = document.querySelectorAll('#panelHow [data-gtab]').length;
+      // the guide's other tabs: what every zombie and gun does
+      document.querySelector('#panelHow [data-gtab="zombies"]').click(); await new Promise((r) => setTimeout(r, 200));
+      const z = document.querySelector('#panelHow .how').innerText;
+      document.querySelector('#panelHow [data-gtab="guns"]').click(); await new Promise((r) => setTimeout(r, 200));
+      const g = document.querySelector('#panelHow .how').innerText;
+      document.querySelector('#panelHow [data-gtab="build"]').click(); await new Promise((r) => setTimeout(r, 200));
+      const b = document.querySelector('#panelHow .how').innerText;
+      document.getElementById('howBack').click(); await new Promise((r) => setTimeout(r, 300));
+      return { keys: /WASD|press E|\bB\b puts|Esc/.test(t + z + g + b), tap: /tap Use/.test(t) && /Build puts up/.test(t), tabs, zombies: /Walker/.test(z) && /Runner/.test(z) && /From wave/.test(z), guns: /Shotgun/.test(g) && /Crossbow/.test(g), build: /Barricade/.test(b) && /Hold Use/.test(b) };
     });
     check(!how.keys && how.tap, 'menu: How to play on a phone names the buttons and shows no keyboard keys');
+    check(how.tabs === 6 && how.zombies && how.guns && how.build, `menu: the guide has six tabs that tell every zombie (with its first wave), gun and barricade (${how.tabs} tabs)`);
     const cdp = await page.target().createCDPSession();
     const drag = async (x0, y0, dx, dy) => {
       const tp = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y) }] });

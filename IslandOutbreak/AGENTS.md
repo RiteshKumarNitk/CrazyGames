@@ -178,6 +178,10 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
   `src/waves.js` and the tests. A body that is not a person's shape brings its own joint layout (`lay`, as the
   hound's `HOUND`) and its own animate and death code (`T.quad`). A part that can be knocked off (the firefighter's helmet) is its own mesh on a bone
   (`rig.helmet`), kept out of the glow slot, and is restored when the rig goes back to the pool.
+- **Shaders and lights.** `prewarm` in main.js compiles every material in the scene (hidden ones too) and the
+  first-person hands while the loading screen is up. Every light is made at start (the flashes, fires, lamps and the
+  flashlight at intensity 0) and only dimmed or brightened after: a light added or removed later changes the light count, and then every lit shader compiles
+  again in the middle of play. A new zombie kind is staged by `zombieWarmer(KINDS).stage`.
 - **Two clocks.** `update(dt, pdt)` in main.js: `dt` is world time (slowed by slow motion and the hit-stop),
   `pdt` is the player's (never below 80%, never stopped). The player, the gun, the first-person view and the
   camera use `pdt`; everything else uses `dt`.
@@ -211,6 +215,28 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
   localStorage): `src/sdk.js`.
 
 ## State at handoff
+
+On the branch `feat/wave-timer-doors-guide` (from `feat/recorded-sound-and-clean-zombies` at `fbbab16`, not merged),
+after the owner played the LAN build and asked (2026-12-24): fix the lag "khi khi", the sound gone in Endless, a guide
+"kise kya banta hai", a wave timer instead of only N, a minute before a hard wave "room ko secure karne ka time do",
+and zombies at the doorway "na ki diwaro par":
+- **Countdown breaks** (`BREAK`, `breakFor` in `src/waves.js`; `startBreak`, `breakCues`, `breakLabel`, `clock` in
+  main.js): 30 s, a minute before wave 1 and before a boss, a horde or a nightfall; held while the tutorial is on.
+  Stragglers now come after 50 s of a break (`STRAGGLE.after`). **Trap**: an e2e check that steps a long break must
+  hold the countdown (`D.run.breakT = 1e9`, or `__dbg.calm()`), or the wave starts under it.
+- **Sound after Save and quit** (`soundBack` in `showTitle` and `startRun`): the pause menu's `sfx.suspend(true)` used
+  to stay for the whole visit (the bug is on `main` too).
+- **Zombies to the doorway, not the walls**: barricades cost `BARRICADE_COST` in the NavField instead of being solid
+  (`blockedKind` in `src/collision.js`), and a zombie follows the field when a wall is in its way even close by
+  (`viaField` in `src/zombies.js`). Sim-test checks both with a sealed bungalow (both failed on the old code).
+- **Guide** (`src/guide.js`, `GuidePanel`): How to play has six tabs built from the game's tables.
+- **Lag**: shaders compiled during loading (`prewarm`), the audio context made during loading (`Sfx.prepare`), the look
+  warm-up on a time budget (`warmFrame`, `WARM`), a faster vertex key in `shape()` (`posKey`, the 144 looks hashed
+  identical before and after), and a frame step that is never negative. Measured in headless Chrome with the GPU on a
+  fast Windows computer: the 0.25-0.45 s shader stall at the start of play and the 0.3 s audio-device stall at the Play
+  tap are gone from the profile. Not measured on a phone.
+- The Dawn and nightfall banners now say when a boss or a horde comes next (they used to hide its banner).
+- Not uploaded to Playgama; not committed until the owner says so.
 
 On the branch `feat/recorded-sound-and-clean-zombies` (from `main` at `4ce872a`; the owner asked for a new branch so
 the game on `main` stays as it is: "but new branch mai karo", "exiting game khrab nhi hona chaiye"), after the owner's

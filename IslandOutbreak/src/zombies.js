@@ -278,7 +278,11 @@ export class Zombie {
       if (this.losT <= 0) {
         this.losT = 0.3 + Math.random() * 0.15;
         const tx = this.pos.x + gx, tz = this.pos.z + gz;
-        _tg.x = tx; _tg.z = tz; this.viaField = Math.hypot(gx, gz) > 2.5 && Math.hypot(tx - NV.gx, tz - NV.gz) < 4 && wayBlocked(ground, this.pos, _tg, zr, T.climb ? CLIMB_TOP : 0);
+        _tg.x = tx; _tg.z = tz;
+        // close by, it walks straight at its goal, unless a wall stands between (the player just inside a building):
+        // then it goes round by the doorway instead of pressing against the wall
+        const far = Math.hypot(gx, gz) > 2.5 || !!(houses && houses.segBlocked(this.pos, _tg));
+        this.viaField = far && Math.hypot(tx - NV.gx, tz - NV.gz) < 4 && wayBlocked(ground, this.pos, _tg, zr, T.climb ? CLIMB_TOP : 0);
       }
       if (this.viaField) { const f = NV.dir(this.pos.x, this.pos.z, _fl); if (f) { const L = Math.hypot(gx, gz); gx = f.x * L; gz = f.z * L; } }
     }
