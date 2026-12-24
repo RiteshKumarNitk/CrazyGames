@@ -30,10 +30,13 @@ export const Platform = {
   _playing: false,
   _prefs: null, _nativeRaw: null, // the native store and what it held at start
   _bridgeRaw: null, _ready: false, _adCb: null, _adType: '', _listening: false, _saving: false, _pending: null,
-  adShowing: false, // a full-screen ad is open (the platform's own pause events are ignored meanwhile)
+  adShowing: false, // a Playgama ad was asked for and is not over (the platform's own pause events are ignored meanwhile)
   // Playgama: the game must not use Esc (rule 1.5.2), and the Bridge alone spaces interstitials (no timer of our own)
   get noEsc() { return this.kind === 'playgama'; },
   get ownAdTimer() { return this.kind !== 'playgama'; },
+  // Settings > Blood for a player who never chose: off on Playgama, whose QA files blood as sensitive content (the
+  // game can then be hidden from children's catalogs and strict partner sites); on elsewhere, as before
+  get bloodDefault() { return this.kind !== 'playgama'; },
   async init() {
     this._prefs = nativePrefs();
     if (this._prefs) { // read once at start (async); load() is synchronous after this
@@ -100,9 +103,11 @@ export const Platform = {
   gameplayStop() { if (!this._playing) return; this._playing = false; this.call(s => s.game.gameplayStop()); },
   happytime() { this.call(s => s.game.happytime()); },
   // Video ads: resolves true only when the ad was watched to the end.
-  // The caller pauses and mutes the game from request until adFinished, adError or timeout.
-  ad(type, onStart, onEnd) {
-    if (this.kind === 'playgama') return this._bridgeAd(type, onStart, onEnd);
+  // quiet(true) runs at the request and quiet(false) once it is over (finished, stopped, failed or timed out): the
+  // game is silent from the moment it asks, as a platform may show its ad window before it reports the ad as started
+  // (Playgama's QA Tool did, for an ad closed early). Nothing runs when no ad is asked for at all.
+  ad(type, quiet) {
+    if (this.kind === 'playgama') return this._bridgeAd(type, quiet);
     return new Promise((resolve) => {
       if (!this.ok || this.adsOff || (type === 'rewarded' && this.adblock)) { resolve(false); return; }
       let started = false, settled = false, timer = 0;
@@ -110,12 +115,13 @@ export const Platform = {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        if (started) onEnd && onEnd();
+        quiet && quiet(false);
         this.lastAdStarted = started; // false: no ad came; true with no reward: the player stopped it early
         if (err === 'adsDisabled') this.adsOff = true;
         if (err === 'adblock') this.adblock = true;
         resolve(ok);
       };
+      quiet && quiet(true);
       timer = setTimeout(() => done(false, 'timeout'), 15000); // the ad request was never answered
       try {
         window.CrazyGames.SDK.ad.requestAd(type, {
@@ -126,7 +132,6 @@ export const Platform = {
             // so restart the timer as a backstop for an ad that never ends
             clearTimeout(timer);
             timer = setTimeout(() => done(false, 'timeout'), 180000);
-            onStart && onStart();
           },
           adFinished: () => done(true),
           adError: (e) => done(false, typeof e === 'string' ? e : e && e.code),
@@ -137,7 +142,7 @@ export const Platform = {
   // Playgama ads: an interstitial ('midgame') or a rewarded video. The Bridge reports states (loading, opened,
   // rewarded, closed, failed) through one event per kind; the docs give no way to unsubscribe, so one listener per
   // kind is added once and passes the states to the ad in progress. A reward counts only after 'rewarded' (2.2.5).
-  _bridgeAd(type, onStart, onEnd) {
+  _bridgeAd(type, quiet) {
     return new Promise((resolve) => {
       const B = window.bridge, A = B && B.advertisement, rewarded = type === 'rewarded';
       if (!this.ok || !A || this._adCb || !(rewarded ? A.isRewardedSupported : A.isInterstitialSupported)) { resolve(false); return; }
@@ -145,12 +150,14 @@ export const Platform = {
       const done = (ok) => {
         if (settled) return;
         settled = true; clearTimeout(timer); this._adCb = null; this.adShowing = false; this.lastAdStarted = started;
-        if (started) onEnd && onEnd();
+        quiet && quiet(false);
         resolve(ok);
       };
       this._adType = rewarded ? 'rewarded' : 'midgame';
+      // from the request on, the platform's own pause and sound events must not bring the game's sound back
+      this.adShowing = true; quiet && quiet(true);
       this._adCb = (state) => {
-        if (state === 'opened' && !started) { started = true; this.adShowing = true; clearTimeout(timer); timer = setTimeout(() => done(false), 180000); onStart && onStart(); }
+        if (state === 'opened' && !started) { started = true; clearTimeout(timer); timer = setTimeout(() => done(false), 180000); }
         else if (state === 'rewarded') got = true;
         else if (state === 'closed') done(rewarded ? got : started);
         else if (state === 'failed') done(false); // also an interstitial asked for before the Bridge's minimum delay

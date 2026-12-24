@@ -289,7 +289,7 @@ function initSettings(S) {
   S.touchSens = num(S.touchSens, 0.3, 2.5, 1); S.tSize = num(S.tSize, 0.8, 1.3, LAYOUT_DEFAULTS.size); S.tOpacity = num(S.tOpacity, 0.3, 1, LAYOUT_DEFAULTS.opacity);
   S.tLeft = S.tLeft === true; S.tFloat = S.tFloat === true;
   S.musicVol = num(S.musicVol, 0, 1, LEVELS.musicVol); S.sfxVol = num(S.sfxVol, 0, 1, LEVELS.sfxVol); S.ambVol = num(S.ambVol, 0, 1, LEVELS.ambVol);
-  S.gfx = ['auto', 'high', 'medium', 'low'].includes(S.gfx) ? S.gfx : 'auto'; S.blood = S.blood !== false; S.perf = S.perf === true; S.weather = S.weather !== false;
+  S.gfx = ['auto', 'high', 'medium', 'low'].includes(S.gfx) ? S.gfx : 'auto'; S.blood = typeof S.blood === 'boolean' ? S.blood : Platform.bloodDefault; S.perf = S.perf === true; S.weather = S.weather !== false;
   S.view = ['first', 'third'].includes(S.view) ? S.view : 'first';
   // gameplay options: every default keeps the game as it was (Normal, no class, no cover, no battery); phones get aim help and haptics
   S.gunSkin = GUN_SKINS.some((k) => k.id === S.gunSkin) && skinUnlocked(S, S.gunSkin) ? S.gunSkin : 'standard';
@@ -634,8 +634,8 @@ function reviveButtons(on) { for (const id of ['btnRevAd', 'btnRevNo']) $(id).di
 async function reviveAd() {
   if (reviveBusy || state !== 'revive') return;
   reviveBusy = true; reviveButtons(false); $('revMsg').textContent = 'Loading the ad...';
-  // the game is already still behind the card; the sound goes quiet only while the ad plays
-  const ok = await Platform.ad('rewarded', () => sfx.suspend(true), () => sfx.suspend(false));
+  // the game is already still behind the card; the sound is off from the request until the ad is over
+  const ok = await Platform.ad('rewarded', (on) => sfx.suspend(on));
   reviveBusy = false;
   if (state !== 'revive') return;
   if (ok) { run.adWatched = true; save.metrics.revAd++; doRevive(); return; } // no reward unless the ad played to the end
@@ -650,13 +650,13 @@ function reviveCoins() {
 }
 function reviveDecline() { if (reviveBusy || state !== 'revive') return; save.metrics.revNo++; finishRun(0); }
 // Retry: a midgame ad first when the run was long enough and no rewarded ad played in it (CrazyGames rules);
-// the game waits, the sound is off while the ad plays, and the run starts whatever the ad did
+// the game waits, the sound is off from the request until the ad is over, and the run starts whatever the ad did
 async function retryRun() {
   if (retryBusy || state !== 'dead') return;
   const mode = run.rules.mode;
   if (midgameOk({ sdk: Platform.ok, adWatched: run.adWatched, playT: run.playT, own: Platform.ownAdTimer })) {
     retryBusy = true; for (const id of ['btnRetry', 'btnDeadShop', 'btnHome']) $(id).disabled = true;
-    const ok = await Platform.ad('midgame', () => sfx.suspend(true), () => sfx.suspend(false));
+    const ok = await Platform.ad('midgame', (on) => sfx.suspend(on));
     if (ok) { save.metrics.midAds++; Platform.save(save); }
     retryBusy = false; for (const id of ['btnRetry', 'btnDeadShop', 'btnHome']) $(id).disabled = false;
     if (state !== 'dead') return;
@@ -1536,9 +1536,12 @@ function loop(now) {
   cullVeg(dt, camera.position);
   renderer.render(scene, camera);
   if (player && player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive' && state !== 'extract') vm.render(renderer); // hands and gun on top (not once killed: the view falls to the ground)
-  if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) $('banner').classList.remove('show'); }
-  if (bossCardT > 0) { bossCardT -= dt; if (bossCardT <= 0 || state !== 'play') { bossCardT = 0; $('bossCard').classList.remove('show'); } }
-  if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
+  // messages count real seconds (dt is capped at 0.05 s a frame, so at 5 fps a 4.5 s banner would stay 18 s and keep
+  // the tutorial card waiting behind it); a frame after a long stall counts at most half a second
+  const msgDt = Math.min(0.5, raw);
+  if (bannerT > 0) { bannerT -= msgDt; if (bannerT <= 0) $('banner').classList.remove('show'); }
+  if (bossCardT > 0) { bossCardT -= msgDt; if (bossCardT <= 0 || state !== 'play') { bossCardT = 0; $('bossCard').classList.remove('show'); } }
+  if (toastT > 0) { toastT -= msgDt; if (toastT <= 0) $('toast').classList.remove('show'); }
   if (!DEBUG && !save.perf && $('fps').textContent) $('fps').textContent = '';
   if (DEBUG || save.perf) { loop.n = (loop.n || 0) + 1; loop.t = (loop.t || 0) + dt; if (loop.t > 1) { $('fps').textContent = `${Math.round(loop.n / loop.t)} fps \u00B7 ${zombies.length} z \u00B7 ${renderer.info.render.calls} calls \u00B7 res ${renderer.getPixelRatio()}`; loop.n = 0; loop.t = 0; } }
 }

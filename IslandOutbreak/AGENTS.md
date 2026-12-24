@@ -50,7 +50,8 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   (`release/playgama-covers/`, git-ignored; remade by a headless Chrome script, not kept in the repo). The owner then
   said to upload and fix what comes up ("agar issue aaya toh hum ye issue thik karke upload kar denge"). Archives:
   `island-outbreak-1.0.0-b1` (`cmy0h7t1m081dlh0hdwv41a8t`, build check PASSED, Bridge 2.5.3) and, after its QA run,
-  `island-outbreak-1.0.0-b1-qa-fixes` (`cmy0jpmbc00hwpq0h9j03lvym`). Moderation is not offered for this game
+  `island-outbreak-1.0.0-b1-qa-fixes` (`cmy0jpmbc00hwpq0h9j03lvym`), then after the second QA run
+  `island-outbreak-1.0.0-b1-qa2-fixes` (`cmy0ynji1151ppq0htx7qqqrk`, PASSED; no QA run on it yet). Moderation is not offered for this game
   (`get_submission_state`: MODERATION_UNAVAILABLE, "publish it to the sandbox instead"): the only way to review is
   `publish_for_qualification`, a public page, then review once the qualification targets are met.
 - The first QA Tool run (agent mode, 53 of 53) failed on: sensitive content (blood is on by default; answered
@@ -59,6 +60,14 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   its side). The layout ones are fixed and covered by the `smallScreens` e2e. It also caught `sfx.night()` throwing
   at every nightfall (a `night` field hid the method; now `nightK`, with a sim-test check). Pause, mute, storage,
   interstitial and all four rewarded scenarios passed.
+- The second QA run (2026-12-24, on `-qa-fixes`, 53 of 53, owner's "haan QA dobara chalao") failed only on sensitive
+  content (blood on by default); all eight scale checks, pause, both mutes, storage, interstitial and all four
+  rewarded scenarios passed, with no page error. Two things it showed that no check failed on: the banner timer
+  runs on the capped frame `dt`, so on a very slow device the landing banner (and the tutorial card behind it) lasts
+  far longer than 4.5 s; and the game goes quiet only on the ad's `opened` state, so during the simulated early-close
+  rewarded ad the game's sound kept playing, and an interstitial has a ~0.3 s tail. Both are fixed since (see "From
+  the second Playgama QA run"), and Blood now starts off on Playgama. Run the QA browser with the GPU (software GL
+  gives under 1 fps).
 - Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
   one question. Only the owner submits to moderation, in the console.
 
@@ -215,6 +224,14 @@ come down?"):
   list under 520 px; Pause opens scrolled to the top; the second chance card names the ad only when one is offered and
   says when an ad was closed early (`Platform.lastAdStarted`). Checks: sim-test (field hiding a method, early close),
   the `smallScreens` e2e, the `tutorial` e2e waits for the landing banner.
+- **From the second Playgama QA run** (owner: "sab fix kar do"): `Platform.ad(type, quiet)` takes one callback,
+  `quiet(true)` at the request and `quiet(false)` when the ad is over, also when it fails (before, the sound went off
+  only on `opened` / `adStarted`); a Playgama request also sets `adShowing` at once. `lastAdStarted` still means the
+  ad really opened. The banner, boss card and toast timers count real seconds (`msgDt`, at most 0.5 s a frame), not
+  the capped `dt`. Settings > Blood starts off on Playgama for a save that never chose (`Platform.bloodDefault`);
+  CrazyGames and the apps keep it on. The zombies' own dark cloth stains are part of their models and stay. Checks:
+  sim-test (quiet from the request on both SDKs, the Blood default), the `playgama` e2e (quiet before `loading`,
+  sound back after `closed`, Blood off).
 
 In `7230b7d` (the owner said "implement them all and push the code" and "it is the first version"):
 - **Version 1.0.0, build 1** in one place (`package.json`; `tools/version.mjs`, `src/version.js`, Settings > Game shows

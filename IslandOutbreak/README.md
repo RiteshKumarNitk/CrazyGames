@@ -171,7 +171,9 @@ the Bridge by itself (`src/sdk.js`, `Platform.kind === 'playgama'`) and then:
 - starts muted when the platform says sound is off, follows its sound and pause events, and pauses the run when the
   platform pauses it;
 - shows Bridge ads only: an interstitial on Retry (no minimum play time of its own there: the Bridge spaces them,
-  60 s by default), a rewarded ad for the second chance that pays only on the `rewarded` state;
+  60 s by default), a rewarded ad for the second chance that pays only on the `rewarded` state; the game's sound is
+  off from the ad request until the ad is over (on CrazyGames too);
+- starts with Settings > Blood off for a player who never chose (Playgama's QA files blood as sensitive content);
 - does not use Esc (in the menus, and the key-change prompt is cancelled by clicking its button again).
 Everywhere, a mute button sits on the main page and in the pause menu, and on a phone How to play, the first wave's
 banner and Settings name the buttons instead of keys.
@@ -182,10 +184,12 @@ relative paths, nothing from other sites, the blank page until the Bridge is up,
 synthesized in code ... is not accepted"; sound must ship as ogg or mp3 files). Every sound in this game is built in
 code (`src/audio/synth.js`, `src/audio/music.js`), so the tool writes the zip for testing, says NOT READY TO SUBMIT
 and exits with code 2. A draft "Island Outbreak" exists in the Playgama console with the form filled and three covers
-(made from the running game, kept in `release/playgama-covers/`) and two uploaded test archives; the latest passed the
+(made from the running game, kept in `release/playgama-covers/`) and three uploaded test archives; the latest passed the
 Bridge check. Playgama does not offer moderation for this game: review comes through qualification (a public sandbox
 page), which is only started on the owner's yes. The Playgama QA Tool's first run led to the small-screen fixes (640 x
-640 and 844 x 390, checked by the `smallScreens` e2e) and the nightfall sound fix.
+640 and 844 x 390, checked by the `smallScreens` e2e) and the nightfall sound fix; its second run passed every check
+but sensitive content (blood), and led to the quiet-from-the-request ads, banners timed in real seconds and Blood off
+by default there.
 
 ## Versions and Android releases (`tools/version.mjs`, `tools/android.mjs`)
 The version lives in one place, `package.json`: `"version"` (what players see, major.minor.patch; the first is

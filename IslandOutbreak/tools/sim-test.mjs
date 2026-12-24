@@ -1199,16 +1199,28 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   let pausedTo = null, mute = null; Platform.onPause((p) => { pausedTo = p; }); Platform.onSettings((s) => { mute = s.muteAudio; });
   H.p(true); H.a(true);
   check(pausedTo === true && mute === false, 'Playgama: the platform\'s pause and sound events reach the game');
-  const ad = async (type, states) => { let st = 0, en = 0; const p = Platform.ad(type, () => st++, () => en++); for (const s of states) H[type === 'rewarded' ? 'r' : 'i'](s); return [await p, st, en]; };
-  const [r1, s1, e1] = await ad('rewarded', ['loading', 'opened', 'closed']), early = Platform.lastAdStarted, [r2, , e2] = await ad('rewarded', ['loading', 'opened', 'rewarded', 'closed']);
-  const [r3, , e3] = await ad('rewarded', ['failed']), none = Platform.lastAdStarted, [i1] = await ad('midgame', ['opened', 'closed']), [i2] = await ad('midgame', ['failed']);
+  // q: what the game was told (quiet / sound); atAsk and showing: the same right at the request, before any state
+  const ad = async (type, states) => { const q = []; const p = Platform.ad(type, (on) => q.push(on ? 'quiet' : 'sound')); const atAsk = q.join(), showing = Platform.adShowing; for (const s of states) H[type === 'rewarded' ? 'r' : 'i'](s); return [await p, q.join(), atAsk, showing]; };
+  const [r1, q1, a1, sh1] = await ad('rewarded', ['loading', 'opened', 'closed']), early = Platform.lastAdStarted, [r2, q2] = await ad('rewarded', ['loading', 'opened', 'rewarded', 'closed']);
+  const [r3, q3] = await ad('rewarded', ['loading', 'failed']), none = Platform.lastAdStarted, [i1, qi] = await ad('midgame', ['opened', 'closed']), [i2] = await ad('midgame', ['failed']);
   check(early === true && none === false, 'Playgama: the game can tell an ad stopped early from no ad at all (the second chance card says which)');
-  check(!r1 && s1 === 1 && e1 === 1 && r2 && e2 === 1 && !r3 && e3 === 0 && i1 && !i2 && shows.join() === 'r,r,r,i,i', 'Playgama: a rewarded ad pays only after \'rewarded\' (closed early or failed: nothing); the game hears when an ad starts and ends');
-  B.advertisement.isRewardedSupported = false; const [r4] = await ad('rewarded', []);
-  check(!r4 && !Platform.rewardedOk() && shows.length === 5, 'Playgama: no rewarded ad is asked for where the platform has none');
+  check(!r1 && r2 && !r3 && i1 && !i2 && shows.join() === 'r,r,r,i,i', 'Playgama: a rewarded ad pays only after \'rewarded\' (closed early or failed: nothing)');
+  check(a1 === 'quiet' && sh1 && [q1, q2, q3, qi].every((q) => q === 'quiet,sound') && !Platform.adShowing, 'Playgama: the game goes quiet as it asks for an ad (before the platform says it opened) and its sound comes back once the ad is over, also when it fails');
+  B.advertisement.isRewardedSupported = false; const [r4, q4] = await ad('rewarded', []);
+  check(!r4 && !Platform.rewardedOk() && shows.length === 5 && q4 === '', 'Playgama: no rewarded ad is asked for where the platform has none (and the sound is left alone)');
   check(midgameOk({ sdk: true, adWatched: false, playT: 5, own: false }) && !midgameOk({ sdk: true, adWatched: false, playT: 5 }) && !midgameOk({ sdk: true, adWatched: true, playT: 5, own: false }), 'Playgama: the Bridge spaces interstitials (no minimum play time of ours there); never right after a rewarded one');
+  check(Platform.bloodDefault === false, 'Playgama: Blood starts off for a player who never chose (its QA files blood as sensitive content)');
   delete globalThis.window;
   Object.assign(Platform, { kind: 'off', ok: false, env: 'off', device: 'desktop', user: null, _bridgeRaw: null, _ready: false, _adCb: null, _listening: false, _saving: false, _pending: null, adShowing: false });
+  check(Platform.bloodDefault === true, 'off Playgama, Blood still starts on');
+  // CrazyGames: the same quiet from the request to the end, whether the ad plays, is stopped or never comes
+  let cb = null; globalThis.window = { CrazyGames: { SDK: { ad: { requestAd: (t, c) => { cb = c; } } } } };
+  Object.assign(Platform, { kind: 'crazygames', ok: true, adsOff: false, adblock: false });
+  const cgAd = async (run) => { const q = []; const p = Platform.ad('rewarded', (on) => q.push(on ? 'quiet' : 'sound')); const atAsk = q.join(); run(cb); return [await p, q.join(), atAsk, Platform.lastAdStarted]; };
+  const [c1, cq1, ca1, cs1] = await cgAd((c) => { c.adStarted(); c.adFinished(); }), [c2, cq2, ca2, cs2] = await cgAd((c) => c.adError('other'));
+  check(c1 && cs1 && !c2 && !cs2 && ca1 === 'quiet' && ca2 === 'quiet' && cq1 === 'quiet,sound' && cq2 === 'quiet,sound', 'CrazyGames: the game goes quiet as it asks for an ad and gets its sound back when the ad ends or fails');
+  delete globalThis.window;
+  Object.assign(Platform, { kind: 'off', ok: false, adsOff: false, adblock: false });
   // the Playgama page: the Bridge script first in <head>, the CrazyGames SDK out, the config valid
   const page = playgamaHtml(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')), head = page.slice(page.indexOf('<head>'), page.indexOf('</head>'));
   check(head.match(/<script\b[^>]*>/)[0] === `<script src="${BRIDGE}">` && !/crazygames-sdk/.test(page) && BRIDGE.includes('/v2/'), 'the Playgama page loads the Bridge v2 script first in <head>, and no CrazyGames SDK');

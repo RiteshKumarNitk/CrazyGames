@@ -146,9 +146,10 @@ const scenarios = {
   // mute and pause, the mute button, no Esc, a reward only for 'rewarded', and no interstitial timer of our own
   async playgama() {
     const { page, errs } = await open({ pre: { fn: PG_MOCK, arg: JSON.stringify({ coins: 900, best: 6 }) } });
-    const s0 = await page.evaluate(() => ({ msgs: window.__pg.msgs, coins: window.__dbg.save.coins, pm: window.__dbg.sfx().platformMuted }));
+    const s0 = await page.evaluate(() => ({ msgs: window.__pg.msgs, coins: window.__dbg.save.coins, pm: window.__dbg.sfx().platformMuted, blood: window.__dbg.save.blood }));
     check(s0.msgs.length === 1 && s0.msgs[0][0] === 'game_ready' && s0.msgs[0][1], `playgama: game_ready is sent once, after the loading screen is gone (${JSON.stringify(s0.msgs)})`);
     check(s0.coins === 900, `playgama: the save comes from Bridge storage (${s0.coins} coins)`);
+    check(s0.blood === false, 'playgama: Blood starts off for a save that never chose (Playgama files blood as sensitive content)');
     const boot = await page.evaluate(() => ({ log: window.__pg.log.slice(0, window.__pg.log.indexOf('game_ready') + 1), shown: !document.documentElement.classList.contains('pgWait') }));
     const nums = boot.log.filter((x) => typeof x === 'number'), at = (x) => boot.log.indexOf(x);
     check(boot.log[0] === 'init:true' && at('inited:true') === 1 && boot.shown, `playgama: the page stays blank (no canvas) until the Bridge is initialised, then shows (${boot.log.slice(0, 3).join(', ')})`);
@@ -178,12 +179,13 @@ const scenarios = {
     const die = () => page.evaluate(async () => { const D = window.__dbg; D.calm(); D.run.wave = 5; D.player.maxHp = 100; D.kill(); await new Promise((r) => setTimeout(r, 1300)); return D.state; });
     const st = await die();
     const r1 = await page.evaluate(async () => {
-      const D = window.__dbg, pg = window.__pg; document.getElementById('btnRevAd').click(); await new Promise((r) => setTimeout(r, 100));
-      const asked = pg.shows.slice(); pg.emit('rewarded_state_changed', 'loading'); pg.emit('rewarded_state_changed', 'opened'); const quiet = !D.sfx().ctx || D.sfx().paused;
+      const D = window.__dbg, pg = window.__pg, quietNow = () => !D.sfx().ctx || D.sfx().paused; document.getElementById('btnRevAd').click(); await new Promise((r) => setTimeout(r, 100));
+      const asked = pg.shows.slice(), quietAsk = quietNow(); pg.emit('rewarded_state_changed', 'loading'); pg.emit('rewarded_state_changed', 'opened'); const quiet = quietNow();
       pg.emit('rewarded_state_changed', 'closed'); await new Promise((r) => setTimeout(r, 200));
-      return { asked, quiet, state: D.state, adHidden: document.getElementById('btnRevAd').classList.contains('hidden'), msg: document.getElementById('revMsg').textContent };
+      return { asked, quietAsk, quiet, back: !D.sfx().ctx || !D.sfx().paused, state: D.state, adHidden: document.getElementById('btnRevAd').classList.contains('hidden'), msg: document.getElementById('revMsg').textContent };
     });
     check(st === 'revive' && r1.asked.join() === 'rewarded' && r1.quiet && r1.state === 'revive' && r1.adHidden, `playgama: a rewarded ad closed before 'rewarded' revives nobody (${r1.msg})`);
+    check(r1.quietAsk && r1.back, `playgama: the sound is off from the ad request (before the platform says the ad opened) and back once it closes (${JSON.stringify({ ask: r1.quietAsk, back: r1.back })})`);
     // give up, then Retry: an interstitial first, even this early in the run (the Bridge spaces them, not the game)
     const r2 = await page.evaluate(async () => {
       const D = window.__dbg, pg = window.__pg; document.getElementById('btnRevNo').click(); await new Promise((r) => setTimeout(r, 1500));
