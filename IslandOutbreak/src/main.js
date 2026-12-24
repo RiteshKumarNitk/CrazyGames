@@ -38,7 +38,7 @@ import { syncUnlocks, GUN_SKINS, skinUnlocked } from './shop.js';
 import { resolveGfx, GFX } from './env/quality.js';
 import { Environment } from './env/index.js';
 import { WEATHER } from './env/weather.js';
-import { emberRate, sleepersFor, DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, meleeStats, batteryStep, torchLevel, BARRICADE, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, extractOffered, extractBonus, midgameOk, initMetrics, initRecords, recordRun } from './gameplay.js';
+import { emberRate, sleepersFor, DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, meleeStats, batteryStep, torchLevel, BARRICADE, barricadeRefund, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, extractOffered, extractBonus, midgameOk, initMetrics, initRecords, recordRun } from './gameplay.js';
 import { DropShip } from './heli.js';
 import { Haptics } from './haptics.js';
 import { Tips, initTips, Tutorial, TUTORIAL, TUT_DONE } from './tips.js';
@@ -96,9 +96,12 @@ const menuCam = { spin: 0, drag: null, base: MENU_ANGLE };
 // ------------------------------------------------------------------ boot
 async function boot() {
   const bar = $('loadFill');
-  const progress = (p) => { bar.style.width = `${Math.round(p * 100)}%`; };
+  const progress = (p) => { bar.style.width = `${Math.round(p * 100)}%`; Platform.loadingProgress(p); };
   progress(0.02);
   await Platform.init();
+  // the Playgama page stays blank until the Bridge is up (its required startup order); see tools/playgama-zip.mjs
+  document.documentElement.classList.remove('pgWait');
+  progress(0.04);
   Platform.loadingStart();
   save = Platform.load();
   save.best = save.best || 0; save.kills = save.kills || 0;
@@ -185,12 +188,14 @@ async function boot() {
   sfx.setPlatformMuted(Platform.muted()); sfx.setMuted(!save.sound); sfx.setVolume(save.vol); sfx.setLevels(save);
   fx.onImpact = (p, wood) => sfx.impact(p, wood); // a bullet hitting the ground or a wall
   Platform.onSettings((s) => { if (s && 'muteAudio' in s) sfx.setPlatformMuted(!!s.muteAudio); });
+  // the portal pauses the game (Playgama: another tab, its own overlay); its ads are handled where they are shown
+  Platform.onPause((p) => { if (Platform.adShowing) return; if (p) { if (state === 'play' && !DEMO) pauseGame(); sfx.suspend(true); } else if (state !== 'pause' && !document.hidden) sfx.suspend(false); });
   hud = new Hud();
   const store = () => Platform.save(save);
   const onSave = () => { store(); refreshCoins(); };
   const onClose = () => openPanel('home');
   const onPlay = (mode) => startRun(mode);
-  const onPanel = (id) => openPanel(id);
+  const onPanel = (id) => (id === 'mute' ? toggleMute() : openPanel(id));
   const onWear = (slot, value) => { save.avatar[slot] = value; player.setAvatar(save.avatar); };
   home$ = new HomeMenu({ save, sfx, toast, onPlay, onPanel, onContinue: () => continueRun() });
   tips = new Tips(save); tips.key = K; refreshKeys();
@@ -212,6 +217,7 @@ async function boot() {
   panels.pause = new SettingsPanel($('pauseSettings'), { save, sfx, compact: true, onClose: () => {}, onChange: settingChanged, onEditLayout: () => editLayout() });
   $('tEdit').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && b.dataset.te) editLayoutCmd(b.dataset.te); });
   $('howBack').innerHTML = ICON.back;
+  $('btnPauseMute').addEventListener('click', toggleMute); muteIcons();
   bindInput();
   window.addEventListener('resize', onResize); onResize();
   $('loading').classList.add('hidden');
@@ -310,9 +316,21 @@ function setScope(scoped, ads) {
   if (scoped !== scopedOn) { scopedOn = scoped; document.body.classList.toggle('scoped', scoped); }
   if (ads !== adsOn) { adsOn = ads; document.body.classList.toggle('ads', ads); }
 }
+// one tap mutes or unmutes, on the main page and in the pause menu (Settings > Sound says the same)
+function toggleMute() {
+  save.sound = !save.sound; settingChanged('sound'); Platform.save(save);
+  if (state === 'pause' && panels.pause && panels.pause.render) panels.pause.render();
+  toast(save.sound ? 'Sound on' : 'Sound off', 1.2);
+}
+function muteIcons() {
+  for (const b of document.querySelectorAll('[data-mute]')) {
+    const t = save.sound ? 'Mute sound' : 'Turn sound on';
+    b.innerHTML = ICON[save.sound ? 'sound' : 'muted']; b.setAttribute('aria-label', t); b.title = t; b.setAttribute('aria-pressed', String(!save.sound));
+  }
+}
 // live: a slider is still moving (save when it lets go)
 function settingChanged(key, live = false) {
-  if (key === 'sound') sfx.setMuted(!save.sound);
+  if (key === 'sound') { sfx.setMuted(!save.sound); muteIcons(); }
   if (key === 'vol') sfx.setVolume(save.vol);
   if (key === 'musicVol' || key === 'sfxVol' || key === 'ambVol') sfx.setLevels(save);
   if (touch && ['tSize', 'tOpacity', 'tLeft', 'tFloat'].includes(key)) touch.setLayout(touchLayout());
@@ -401,7 +419,7 @@ function startRun(mode = 'classic', C = null) {
     run.grenades = C.grenades ?? run.grenades; run.flares = C.flares || 0; run.battery = C.battery ?? 1;
     player.hp = Math.max(1, Math.min(player.maxHp, C.hp || player.maxHp));
     if (C.wave > 0) run.W = waveSpec(C.wave, Math.random, run.rules);
-    for (const b of C.bars || []) { const nb = barricades.add({ ...b, y: houses.floorAt(b.x, b.z) }, ground, classOf(run.cls).buildHp || 1); nb.hp = Math.min(nb.max, b.hp || nb.max); }
+    for (const b of C.bars || []) { const nb = barricades.add({ ...b, y: houses.floorAt(b.x, b.z) }, ground, classOf(run.cls).buildHp || 1); nb.hp = Math.min(nb.max, b.hp || nb.max); if (b.paid >= 0) nb.paid = b.paid; }
   } else {
   save.metrics.runs++;
   run.landId = run.land ? run.land.id : 'camp'; landingStat(run.landId, (L) => { L.runs++; });
@@ -496,7 +514,7 @@ function snapRun() {
     guns: arsenal.slots.map((w) => w && { id: w.id, ammo: w.ammo, reserve: w.reserve === Infinity ? -1 : w.reserve }),
     land: run.landId, hp: Math.round(player.hp), grenades: run.grenades, flares: run.flares, battery: run.battery,
     at: { x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2), yaw: +player.yaw.toFixed(3) },
-    bars: barricades.list.map((b) => ({ x: b.x, z: b.z, yaw: b.yaw, hp: Math.round(b.hp) })),
+    bars: barricades.list.map((b) => ({ x: b.x, z: b.z, yaw: b.yaw, hp: Math.round(b.hp), paid: b.paid })),
     r: { coins: run.coins, kills: run.kills, heads: run.heads, shots: run.shots, hits: run.hits, playT: Math.round(run.playT), bosses: run.bosses, knife: run.knife, bestStreak: run.bestStreak, revived: run.revived, adWatched: run.adWatched },
   };
 }
@@ -527,7 +545,7 @@ function pauseGame() {
   closeMap();
   $('pauseLine').innerHTML = `<span>Wave <b>${Math.max(1, run.wave)}</b></span><span>Kills <b>${run.kills}</b></span><span>Coins <b>${run.coins}</b></span>`;
   panels.pause.open();
-  show('pause');
+  show('pause'); $('pause').querySelector('.box').scrollTop = 0; // Resume in sight, even if the box was left scrolled to Save and quit
   sfx.suspend(true);
   Platform.gameplayStop();
 }
@@ -606,7 +624,7 @@ function showRevive(o) {
   save.metrics.revOffer++;
   state = 'revive'; reviveBusy = false; toastT = 0; $('toast').classList.remove('show'); // nothing over the card
   $('revCost').textContent = o.cost;
-  $('btnRevAd').classList.toggle('hidden', !o.ad);
+  $('btnRevAd').classList.toggle('hidden', !o.ad); $('revHow').textContent = o.ad ? 'watch an ad or pay coins' : 'pay coins'; // no ad offered: no ad named
   $('btnRevCoins').disabled = !o.coins;
   $('revMsg').textContent = o.coins ? '' : `You need ${o.cost} coins to revive without an ad.`;
   reviveButtons(true);
@@ -621,8 +639,9 @@ async function reviveAd() {
   reviveBusy = false;
   if (state !== 'revive') return;
   if (ok) { run.adWatched = true; save.metrics.revAd++; doRevive(); return; } // no reward unless the ad played to the end
-  $('btnRevAd').classList.add('hidden'); reviveButtons(true);
-  $('revMsg').textContent = save.coins >= +$('revCost').textContent ? 'No ad is available right now. You can still revive with coins.' : 'No ad is available right now. Try again in a later run.';
+  $('btnRevAd').classList.add('hidden'); $('revHow').textContent = 'pay coins'; reviveButtons(true);
+  const why = Platform.lastAdStarted ? 'The ad was closed before the end, so no revive from it.' : 'No ad is available right now.';
+  $('revMsg').textContent = `${why} ${save.coins >= +$('revCost').textContent ? 'You can still revive with coins.' : 'Try again in a later run.'}`;
 }
 function reviveCoins() {
   if (reviveBusy || state !== 'revive') return;
@@ -635,7 +654,7 @@ function reviveDecline() { if (reviveBusy || state !== 'revive') return; save.me
 async function retryRun() {
   if (retryBusy || state !== 'dead') return;
   const mode = run.rules.mode;
-  if (midgameOk({ sdk: Platform.ok, adWatched: run.adWatched, playT: run.playT })) {
+  if (midgameOk({ sdk: Platform.ok, adWatched: run.adWatched, playT: run.playT, own: Platform.ownAdTimer })) {
     retryBusy = true; for (const id of ['btnRetry', 'btnDeadShop', 'btnHome']) $(id).disabled = true;
     const ok = await Platform.ad('midgame', () => sfx.suspend(true), () => sfx.suspend(false));
     if (ok) { save.metrics.midAds++; Platform.save(save); }
@@ -766,7 +785,7 @@ function startWave(n) {
   const title = `Wave ${n}${W.horde ? ' \u00B7 Horde!' : W.boss ? ' \u00B7 BOSS' : ''}`;
   if (W.boss) { const B = TYPES[W.bossKind || bossFor(n)]; banner(title, `${B.name} rises. ${B.tip}`, 4); sfx.roar(0.5); }
   else if (intro) banner(title, `New zombie: ${intro.name}. ${intro.tip}`, 3.6);
-  else banner(title, n === 1 ? 'WASD move \u00B7 mouse aim \u00B7 click shoot \u00B7 R reload \u00B7 M map' : `${run.toSpawn} zombies incoming${W.night ? ' \u00B7 night: they are faster' : ''}`, 2.4);
+  else banner(title, n === 1 ? (touch ? 'Stick to move \u00B7 drag to aim \u00B7 Fire to shoot \u00B7 tap the map to open it' : `${K('up')}${K('left')}${K('down')}${K('right')} move \u00B7 mouse aim \u00B7 click shoot \u00B7 ${K('reload')} reload \u00B7 ${K('map')} map`) : `${run.toSpawn} zombies incoming${W.night ? ' \u00B7 night: they are faster' : ''}`, 2.4);
 }
 function updateWaves(dt) {
   if (run.phase === 'break') { // between waves the island is the player's: the next wave starts when they say so (the demo still counts down)
@@ -1089,7 +1108,8 @@ function tutFrame() {
     const s = tut.update(tutFacts());
     if (s) { sfx.pickup(); haptics.fire('build'); Platform.save(save); if (!tut.active) toast(run.phase === 'break' ? TUT_DONE(!!touch, K) : 'Tutorial done. Good luck out there.', 4); }
   }
-  const show = on && tut.active, key = show ? `${tut.index}|${!!touch}` : '';
+  // the card waits while a banner (the landing's name, a wave, nightfall) is up: on a small screen they would overlap
+  const show = on && tut.active && !(bannerT > 0), key = show ? `${tut.index}|${!!touch}` : '';
   if (key === tutFrame.key) return;
   tutFrame.key = key; $('tut').classList.toggle('show', show); if (!show) return;
   const s = tut.step; $('tutN').textContent = `Tutorial ${tut.index + 1}/${TUTORIAL.length}`; $('tutT').textContent = s.title; $('tutS').textContent = s.text(!!touch, K);
@@ -1247,8 +1267,8 @@ function lockDoor() {
   H.locked = !H.locked; sfx.lock(H.locked); toast(H.locked ? 'Door locked' : 'Door unlocked', 1.2);
 }
 function updateDoorPrompt(dt) {
-  const H = houses.doorNear(player.pos), el = $('prompt'), O = objective.cur;
-  if (touch) touch.setContext(H, (O && O.near && O.kind === 'cache' && !O.done) || (!H && !!houses.lootNear(player.pos)), { wave: run.phase === 'break' && state === 'play', build: run.phase === 'break' && barricades.list.length < BARRICADE.max, flare: run.flares > 0 && dayNight.night, light: save.battery && dayNight.night });
+  const H = houses.doorNear(player.pos), el = $('prompt'), O = objective.cur, B = !H && state === 'play' ? barricades.nearest(player.pos.x, player.pos.z) : null;
+  if (touch) touch.setContext(H, (O && O.near && O.kind === 'cache' && !O.done) || (!H && !!houses.lootNear(player.pos)) || !!B, { wave: run.phase === 'break' && state === 'play', build: run.phase === 'break' && barricades.list.length < BARRICADE.max, flare: run.flares > 0 && dayNight.night, light: save.battery && dayNight.night });
   if (!H && O && O.near && !O.done) {
     el.innerHTML = O.kind === 'cache' ? `<b>Supply cache</b> \u00B7 hold <kbd>${touch ? 'Use' : K('use')}</kbd> to open <span class="bar"><i style="width:${objective.progress * 100}%"></i></span>` : `<b>Guarding the radio</b> <span class="bar"><i style="width:${objective.progress * 100}%"></i></span>`;
     el.classList.add('show'); return;
@@ -1258,6 +1278,15 @@ function updateDoorPrompt(dt) {
     if (useHeld()) { L.t = (L.t || 0) + dt * (classOf(run.cls).repair || 1); if (L.t >= SEARCH_T) { L.t = 0; L.stock = false; lootFound(L); } }
     else L.t = Math.max(0, (L.t || 0) - dt * 2);
     el.innerHTML = `<b>${LOOT_NAME[L.kind] || 'Search'}</b> \u00B7 hold <kbd>${touch ? 'Use' : K('use')}</kbd> to search <span class="bar"><i style="width:${((L.t || 0) / SEARCH_T) * 100}%"></i></span>`;
+    el.classList.add('show'); return;
+  }
+  if (B) { // next to a barricade: hold Use to take it down (any time, so a doorway boarded from inside never shuts you in)
+    const back = barricadeRefund(B.paid ?? buildCost(), B), t0 = B.downT || 0;
+    if (useHeld()) {
+      B.downT = t0 + dt; if (Math.floor(t0 * 4) !== Math.floor(B.downT * 4)) sfx.repair();
+      if (B.downT >= BARRICADE.takeDown) { takeDownBarricade(B, back); el.classList.remove('show'); return; }
+    } else B.downT = Math.max(0, t0 - dt * 2);
+    el.innerHTML = `<b>Barricade</b> \u00B7 hold <kbd>${touch ? 'Use' : K('use')}</kbd> to take it down${back ? ` (+${back} coins)` : ''} <span class="bar"><i style="width:${((B.downT || 0) / BARRICADE.takeDown) * 100}%"></i></span>`;
     el.classList.add('show'); return;
   }
   const D = !H && run.phase === 'break' && state === 'play' && barricades.list.length < BARRICADE.max ? freeDoorway() : null;
@@ -1353,9 +1382,16 @@ function buildBarricade() {
   if (!at) { sfx.deny(); toast('No room for a barricade here', 1.4); return; }
   if (D && zombies.some((z) => z.alive && Math.hypot(z.pos.x - D.x, z.pos.z - D.z) < 1.3)) { sfx.deny(); toast('Something is in the doorway', 1.4); return; }
   if (D) save.metrics.boarded = (save.metrics.boarded || 0) + 1;
-  save.coins -= cost; barricades.add(at, ground, classOf(run.cls).buildHp || 1);
+  save.coins -= cost; barricades.add(at, ground, classOf(run.cls).buildHp || 1).paid = cost;
   sfx.buy(); sfx.thud(0.5); haptics.fire('build'); refreshCoins(); Platform.save(save);
   toast(`${D ? 'Doorway boarded up' : 'Barricade up'} (-${cost} coins) ${barricades.list.length}/${BARRICADE.max}`, 1.6);
+}
+// held Use next to a barricade: it comes down, some coins come back, and its slot is free for another
+function takeDownBarricade(b, back) {
+  barricades.remove(b); save.coins += back; save.metrics.unbuilt = (save.metrics.unbuilt || 0) + 1;
+  sfx.thud(0.6); haptics.fire('build'); refreshCoins(); Platform.save(save);
+  fx.burst(new THREE.Vector3(b.x, b.mesh.position.y + 0.7, b.z), 12, 0x8c6a42, { speed: 3, life: 0.6, size: 0.14, up: 1.5, grav: 12 });
+  toast(`Barricade taken down${back ? ` (+${back} coins)` : ''} ${barricades.list.length}/${BARRICADE.max}`, 1.6);
 }
 // a doorway of a site building in front of the player with no barricade in it yet, or null
 function freeDoorway() { const D = houses.doorwayNear(player.pos, player.yaw); return D && !barricades.near(D.x, D.z, 1) ? D : null; }
@@ -1784,7 +1820,7 @@ function bindInput() {
       if (A === 'jump' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     } else if (state === 'pause' && (keyMap.get(e.code) === 'pause' || e.code === 'Enter')) resumeGame();
     else if (state === 'cards' && /^Digit[1-3]$/.test(e.code)) pickCard(+e.code.slice(5) - 1);
-    else if (state === 'title') { if (e.code === 'Enter' && panel === 'home' && !(e.target && e.target.closest && e.target.closest('button'))) startRun(home$.mode); if (e.code === 'Escape' && panel !== 'home') { if (panel === 'avatar') panels.avatar.click({ dataset: { act: 'back' } }); else openPanel('home'); } }
+    else if (state === 'title') { if (e.code === 'Enter' && panel === 'home' && !(e.target && e.target.closest && e.target.closest('button'))) startRun(home$.mode); if (e.code === 'Escape' && !Platform.noEsc && panel !== 'home') { if (panel === 'avatar') panels.avatar.click({ dataset: { act: 'back' } }); else openPanel('home'); } }
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; fireHeld = false; aiming = false; if (state === 'play' && !DEMO) pauseGame(); });

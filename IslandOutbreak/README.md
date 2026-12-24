@@ -157,6 +157,36 @@ under 20 MB (mobile home page; 50 MB initial and 250 MB total are the hard limit
 the page loads is inside, the SDK v3 script, text selection off, and no requests to other sites. Today: 2 files,
 about 0.3 MB zipped. Uploading it in the Developer Portal and running their QA tool stays a manual step.
 
+Playgama build: `npm run playgama` builds and writes `release/island-outbreak-playgama.zip` from the same `dist/`:
+index.html gets the Playgama Bridge v2 script (`https://bridge.playgama.com/v2/stable/playgama-bridge.js`) as the first
+thing in `<head>` in place of the CrazyGames SDK, and `playgama-bridge-config.json` goes next to it. The game finds
+the Bridge by itself (`src/sdk.js`, `Platform.kind === 'playgama'`) and then:
+- keeps to the Bridge's startup order for JS games: the Playgama page starts as `<html class="pgWait">` (a style in
+  `<head>` hides the body), so no loading screen or canvas shows until `bridge.initialize()` is done; `boot()` then
+  takes the class off and reports the loading progress with `bridge.setGameLoadingProgress` (0-100,
+  `Platform.loadingProgress`), reaching 100 just before `game_ready`;
+- sends `game_ready` once the main page is on screen, and reads the device type and the player's name from the Bridge
+  (no picture: it would be a file from another site);
+- saves only to Bridge storage, never localStorage (one write at a time; saves made meanwhile fold into one);
+- starts muted when the platform says sound is off, follows its sound and pause events, and pauses the run when the
+  platform pauses it;
+- shows Bridge ads only: an interstitial on Retry (no minimum play time of its own there: the Bridge spaces them,
+  60 s by default), a rewarded ad for the second chance that pays only on the `rewarded` state;
+- does not use Esc (in the menus, and the key-change prompt is cancelled by clicking its button again).
+Everywhere, a mute button sits on the main page and in the pause menu, and on a phone How to play, the first wave's
+banner and Settings name the buttons instead of keys.
+The tool checks the rules from wiki.playgama.com/playgama/game-requirements that a build can show: index.html at the
+root, Latin file names, under 300 MB, the Bridge script first and loaded normally, a valid config, no CrazyGames SDK,
+relative paths, nothing from other sites, the blank page until the Bridge is up, and the Bridge calls in the bundle
+(`game_ready`, `setGameLoadingProgress`, storage, sound and pause events, Bridge ads). **Not met yet: rule 3.3.2** ("Sound
+synthesized in code ... is not accepted"; sound must ship as ogg or mp3 files). Every sound in this game is built in
+code (`src/audio/synth.js`, `src/audio/music.js`), so the tool writes the zip for testing, says NOT READY TO SUBMIT
+and exits with code 2. A draft "Island Outbreak" exists in the Playgama console with the form filled and three covers
+(made from the running game, kept in `release/playgama-covers/`) and two uploaded test archives; the latest passed the
+Bridge check. Playgama does not offer moderation for this game: review comes through qualification (a public sandbox
+page), which is only started on the owner's yes. The Playgama QA Tool's first run led to the small-screen fixes (640 x
+640 and 844 x 390, checked by the `smallScreens` e2e) and the nightfall sound fix.
+
 ## Versions and Android releases (`tools/version.mjs`, `tools/android.mjs`)
 The version lives in one place, `package.json`: `"version"` (what players see, major.minor.patch; the first is
 1.0.0) and `"buildNumber"` (a whole number that only goes up: Android's versionCode, iOS's
@@ -466,7 +496,9 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - **Dodge roll** (C or left Ctrl, or the roll button): a quick roll the way you are moving, with a short window
   where bites miss; every 1.2 s. A long fall while running ends in a landing roll.
 - **Barricades** (B between waves, 25 coins, up to 3): a plank wall in front of you. It is solid, zombies path
-  round it or claw through it, and blasts damage it.
+  round it or claw through it, and blasts damage it. Standing next to one (either side), hold Use (E, or the Use
+  button) for a second to take it down, at any time: half its price comes back, less if it is worn, and its slot is
+  free again. So a doorway boarded up from inside never shuts you in.
 - **Night**: one flare (X) per night wave, up to 3; a burning flare draws zombies near it away from you for
   12 s. With Flashlight battery on, the flashlight (F) runs down at night and charges in a house or between
   waves; it dims and flickers when low.
@@ -651,9 +683,9 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   `src/zombieModel.js` zombie models (one look per type, cached per type and variant; knees and elbows).
 - `src/sfx.js` the sound engine (bank, voices, buses, ambience); `src/audio/` sound recipes, 3D placement, reload foley and the music (see above).
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
-- `src/sdk.js` the CrazyGames SDK wrapper copied from Island Rush (own save key).
+- `src/sdk.js` the portal SDK wrapper (CrazyGames v3 or the Playgama Bridge v2, whichever the page loaded; own save key).
 - `src/buildings.js` the sites, building templates, furniture and search spots. `src/heli.js` the drop-off helicopter.
-- `src/alerts.js` danger arrows and subtitles. `src/controls.js` the key list, defaults and rebinding. `tools/crazygames-zip.mjs` the CrazyGames zip and its checks.
+- `src/alerts.js` danger arrows and subtitles. `src/controls.js` the key list, defaults and rebinding. `tools/crazygames-zip.mjs` the CrazyGames zip and its checks. `tools/playgama-zip.mjs` the Playgama zip and its checks. `tools/zip-lib.mjs` the zip writer both use.
 - `src/gameplay.js` difficulty, classes, aim help, knife (and the melee weapons' numbers), records, flashlight battery, barricades, flares and wave
   objectives, second chance, extraction, midgame ad rules, local counters. `src/haptics.js` vibration. `src/tips.js` one-time tips.
 - `tools/sim-test.mjs` the Node tests (`npm test`); `tools/e2e.mjs` the browser checks (`npm run e2e`).

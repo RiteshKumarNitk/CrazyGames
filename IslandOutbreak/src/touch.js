@@ -144,6 +144,7 @@ export class TouchControls {
     if (L && L.pos) this.pos = cleanPos(L.pos);
     this.applyPos();
     const s = this.root.style; s.setProperty('--tk', this.layout.size); s.setProperty('--to', this.layout.opacity);
+    if (typeof document !== 'undefined' && document.body) document.body.style.setProperty('--tk', this.layout.size); // the prompt above the Use row sizes with the buttons
     this.root.classList.toggle('lefty', !!this.layout.left); this.root.classList.toggle('floating', !!this.layout.floating);
   }
   // the player's own places, sizes and hidden buttons (save.tPos) over the built-in layout

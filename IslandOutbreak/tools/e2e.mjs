@@ -33,12 +33,14 @@ const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new'
 
 // a fresh page in its own browser context (its own storage, so no save leaks from one scenario to the next):
 // viewport, optional save, ?debug (and ?touch); waits for the main page. page.close() closes the context too.
-async function open({ w = 1280, h = 720, touch = false, save = null, q = '' } = {}) {
+// pre: { fn, arg } runs in the page before any of its scripts (a stand-in for a portal's SDK)
+async function open({ w = 1280, h = 720, touch = false, save = null, q = '', pre = null } = {}) {
   const ctx = await browser.createBrowserContext(), page = await ctx.newPage();
   const close = page.close.bind(page); page.close = async () => { await close(); await ctx.close(); };
   await page.setViewport({ width: w, height: h, isMobile: touch, hasTouch: touch, deviceScaleFactor: 1 });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   if (save) await page.evaluateOnNewDocument((s) => localStorage.setItem('islandOutbreak.save', s), JSON.stringify(save));
+  if (pre) await page.evaluateOnNewDocument(pre.fn, pre.arg);
   await page.goto(`${URL}?debug${touch ? '&touch' : ''}${q}`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.getElementById('loading')?.classList.contains('hidden'), { timeout: 180000 });
   return { page, errs };
@@ -46,6 +48,25 @@ async function open({ w = 1280, h = 720, touch = false, save = null, q = '' } = 
 const play = async (page) => { await page.evaluate(() => document.getElementById('btnPlay').click()); await sleep(1200); };
 // clears the current wave by hand (hits every risen zombie) until the state changes or the wave ends
 const clearWave = (page) => page.evaluate(() => { const D = window.__dbg; for (let i = 0; i < 4000 && D.state === 'play' && D.run.phase === 'fight'; i++) { for (const z of D.zombies) if (z.alive && z.rise === 0) D.hit(z, 1e7, true); D.step(1); } for (let i = 0; i < 200 && D.state === 'play' && D.run.phase === 'cleared'; i++) D.step(1); return D.state; });
+
+// a stand-in for the Playgama Bridge v2 (wiki.playgama.com/playgama/bridge-sdk): it records what the game sends and
+// lets a test fire the platform's events; store is the save held in Bridge storage
+const PG_MOCK = (store) => {
+  const H = {}, pg = (window.__pg = { msgs: [], sets: [], shows: [], store, log: [], emit: (e, v) => H[e] && H[e](v) });
+  const E = { AUDIO_STATE_CHANGED: 'audio_state_changed', PAUSE_STATE_CHANGED: 'pause_state_changed', INTERSTITIAL_STATE_CHANGED: 'interstitial_state_changed', REWARDED_STATE_CHANGED: 'rewarded_state_changed' };
+  // the Playgama page starts as <html class="pgWait"> (tools/playgama-zip.mjs); the stand-in puts the class on as the
+  // game calls initialize, and logs whether the page was still blank then and whether a canvas was already there
+  const blank = () => document.documentElement.classList.contains('pgWait') && !document.querySelector('#game canvas');
+  window.bridge = {
+    EVENT_NAME: E, device: { type: 'desktop' },
+    initialize: () => { document.documentElement.classList.add('pgWait'); pg.log.push(`init:${blank()}`); return new Promise((r) => setTimeout(() => { pg.log.push(`inited:${blank()}`); r(); }, 50)); },
+    setGameLoadingProgress: (p) => pg.log.push(p),
+    player: { isAuthorized: true, name: 'Tester', photos: ['https://example.com/a.png'] },
+    platform: { id: 'playgama', isAudioEnabled: false, sendMessage: (m) => { pg.log.push(m); pg.msgs.push([m, !!document.getElementById('loading')?.classList.contains('hidden')]); }, on: (e, h) => { H[e] = h; } },
+    storage: { get: () => Promise.resolve([pg.store]), set: (k, v) => { pg.sets.push(v[0]); pg.store = v[0]; return Promise.resolve(); } },
+    advertisement: { isInterstitialSupported: true, isRewardedSupported: true, on: (e, h) => { H[e] = h; }, showInterstitial: () => pg.shows.push('interstitial'), showRewarded: () => pg.shows.push('rewarded') },
+  };
+};
 
 const scenarios = {
   async desktopWave() {
@@ -121,6 +142,67 @@ const scenarios = {
     check(!errs.length, `second chance: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
+  // the Playgama build's side of the Bridge: game_ready after loading, the save in Bridge storage only, the platform's
+  // mute and pause, the mute button, no Esc, a reward only for 'rewarded', and no interstitial timer of our own
+  async playgama() {
+    const { page, errs } = await open({ pre: { fn: PG_MOCK, arg: JSON.stringify({ coins: 900, best: 6 }) } });
+    const s0 = await page.evaluate(() => ({ msgs: window.__pg.msgs, coins: window.__dbg.save.coins, pm: window.__dbg.sfx().platformMuted }));
+    check(s0.msgs.length === 1 && s0.msgs[0][0] === 'game_ready' && s0.msgs[0][1], `playgama: game_ready is sent once, after the loading screen is gone (${JSON.stringify(s0.msgs)})`);
+    check(s0.coins === 900, `playgama: the save comes from Bridge storage (${s0.coins} coins)`);
+    const boot = await page.evaluate(() => ({ log: window.__pg.log.slice(0, window.__pg.log.indexOf('game_ready') + 1), shown: !document.documentElement.classList.contains('pgWait') }));
+    const nums = boot.log.filter((x) => typeof x === 'number'), at = (x) => boot.log.indexOf(x);
+    check(boot.log[0] === 'init:true' && at('inited:true') === 1 && boot.shown, `playgama: the page stays blank (no canvas) until the Bridge is initialised, then shows (${boot.log.slice(0, 3).join(', ')})`);
+    check(nums.length >= 5 && nums.every((n, i) => i === 0 || n >= nums[i - 1]) && nums[nums.length - 1] === 100 && boot.log[boot.log.length - 1] === 'game_ready' && at(nums[0]) > at('inited:true'), `playgama: the loading progress goes to the Bridge after it is initialised, rising to 100 before game_ready (${nums.join(' ')})`);
+    const s1 = await page.evaluate(async () => { const pg = window.__pg, D = window.__dbg, was = D.sfx().platformMuted; pg.emit('audio_state_changed', true); const on = D.sfx().platformMuted; pg.emit('audio_state_changed', false); return { was, on, off: D.sfx().platformMuted }; });
+    check(s1.was === true && s1.on === false && s1.off === true, 'playgama: sound starts off when the platform says so, and follows it on and off');
+    const m = await page.evaluate(async () => {
+      const b = document.querySelector('[data-panel="mute"]'), D = window.__dbg, n = window.__pg.sets.length; b.click(); await new Promise((r) => setTimeout(r, 200));
+      const off = { sound: D.save.sound, pressed: b.getAttribute('aria-pressed'), saved: window.__pg.sets.length > n }; b.click();
+      return { off, on: D.save.sound, local: localStorage.getItem('islandOutbreak.save') };
+    });
+    check(m.off.sound === false && m.off.pressed === 'true' && m.off.saved && m.on === true, 'playgama: the mute button on the main page mutes in one tap, and the save goes to Bridge storage');
+    check(m.local === null, 'playgama: nothing is written to localStorage');
+    await page.evaluate(() => document.querySelector('[data-panel="settings"]').click()); await sleep(300);
+    await page.keyboard.press('Escape'); await sleep(300);
+    check(await page.evaluate(() => !document.getElementById('panelSettings').classList.contains('hidden')), 'playgama: Esc does nothing (the game may not use it there)');
+    await page.evaluate(() => document.querySelector('#panelSettings .back')?.click()); await sleep(300);
+    await play(page);
+    const p = await page.evaluate(async () => {
+      const D = window.__dbg, pg = window.__pg; pg.emit('pause_state_changed', true); await new Promise((r) => setTimeout(r, 200));
+      const paused = D.state, quiet = !D.sfx().ctx || D.sfx().paused; pg.emit('pause_state_changed', false); await new Promise((r) => setTimeout(r, 200));
+      const after = D.state; document.getElementById('btnResume').click(); await new Promise((r) => setTimeout(r, 200));
+      return { paused, quiet, after, back: D.state };
+    });
+    check(p.paused === 'pause' && p.quiet && p.after === 'pause' && p.back === 'play', `playgama: the platform's pause pauses the run and the sound; the player resumes (${JSON.stringify(p)})`);
+    // the second chance: an ad closed without 'rewarded' gives nothing
+    const die = () => page.evaluate(async () => { const D = window.__dbg; D.calm(); D.run.wave = 5; D.player.maxHp = 100; D.kill(); await new Promise((r) => setTimeout(r, 1300)); return D.state; });
+    const st = await die();
+    const r1 = await page.evaluate(async () => {
+      const D = window.__dbg, pg = window.__pg; document.getElementById('btnRevAd').click(); await new Promise((r) => setTimeout(r, 100));
+      const asked = pg.shows.slice(); pg.emit('rewarded_state_changed', 'loading'); pg.emit('rewarded_state_changed', 'opened'); const quiet = !D.sfx().ctx || D.sfx().paused;
+      pg.emit('rewarded_state_changed', 'closed'); await new Promise((r) => setTimeout(r, 200));
+      return { asked, quiet, state: D.state, adHidden: document.getElementById('btnRevAd').classList.contains('hidden'), msg: document.getElementById('revMsg').textContent };
+    });
+    check(st === 'revive' && r1.asked.join() === 'rewarded' && r1.quiet && r1.state === 'revive' && r1.adHidden, `playgama: a rewarded ad closed before 'rewarded' revives nobody (${r1.msg})`);
+    // give up, then Retry: an interstitial first, even this early in the run (the Bridge spaces them, not the game)
+    const r2 = await page.evaluate(async () => {
+      const D = window.__dbg, pg = window.__pg; document.getElementById('btnRevNo').click(); await new Promise((r) => setTimeout(r, 1500));
+      const dead = D.state, playT = D.run.playT; document.getElementById('btnRetry').click(); await new Promise((r) => setTimeout(r, 100));
+      const asked = pg.shows.slice(1); pg.emit('interstitial_state_changed', 'opened'); pg.emit('interstitial_state_changed', 'closed'); await new Promise((r) => setTimeout(r, 1500));
+      return { dead, playT, asked, state: D.state };
+    });
+    check(r2.dead === 'dead' && r2.playT < 90 && r2.asked.join() === 'interstitial' && r2.state === 'play', `playgama: Retry shows an interstitial with no timer of the game's own (${Math.round(r2.playT)} s played), then the run starts`);
+    // the next death: watched to 'rewarded', the player is back
+    const st2 = await die();
+    const r3 = await page.evaluate(async () => {
+      const D = window.__dbg, pg = window.__pg; document.getElementById('btnRevAd').click(); await new Promise((r) => setTimeout(r, 100));
+      for (const s of ['loading', 'opened', 'rewarded', 'closed']) pg.emit('rewarded_state_changed', s); await new Promise((r) => setTimeout(r, 300));
+      return { state: D.state, n: D.save.metrics.revAd, local: localStorage.getItem('islandOutbreak.save') };
+    });
+    check(st2 === 'revive' && r3.state === 'play' && r3.n === 1 && r3.local === null, `playgama: a rewarded ad watched to 'rewarded' revives the player (${r3.state})`);
+    check(!errs.length, `playgama: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
   async extraction() {
     const { page, errs } = await open({ save: { coins: 100, best: 12 } });
     await play(page);
@@ -166,6 +248,32 @@ const scenarios = {
       await page.close();
     }
   },
+  // the Playgama QA sizes: in a 640 x 640 window the landing banner clears the minimap and the tutorial card waits for
+  // it, and the main menu with Continue keeps its last row of tiles in the window; on a phone on its side (844 x 390)
+  // the results keep Retry, Armory and Main menu in sight without scrolling
+  async smallScreens() {
+    { const { page, errs } = await open({ w: 640, h: 640, q: '&land=hollow' });
+      await play(page); await page.evaluate(() => window.__dbg.step(2));
+      const lay = await page.evaluate(() => {
+        const text = (id) => { const g = document.createRange(); g.selectNodeContents(document.getElementById(id)); return g.getBoundingClientRect(); };
+        const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom, b = text('bannerT'), m = document.getElementById('miniWrap').getBoundingClientRect();
+        return { banner: document.getElementById('banner').classList.contains('show'), tut: document.getElementById('tut').classList.contains('show'), mini: hit(b, m), inside: b.left >= 0 && b.right <= innerWidth };
+      });
+      check(lay.banner && !lay.tut && !lay.mini && lay.inside, `small screens: at 640x640 the landing banner fits, clears the minimap, and the tutorial card waits for it (${JSON.stringify(lay)})`);
+      await page.keyboard.press('KeyP'); await sleep(200); await page.evaluate(() => document.getElementById('btnQuit').click()); await sleep(800);
+      const home = await page.evaluate(() => { const d = document.querySelector('.dock'), t = [...document.querySelectorAll('#panelHome .tile')].map((e) => e.getBoundingClientRect().bottom);
+        return { cont: !document.getElementById('btnContinue').classList.contains('hidden') && document.getElementById('btnContinue').getClientRects().length > 0, low: Math.round(Math.max(...t)), over: d.scrollHeight - d.clientHeight }; });
+      check(home.cont && home.low <= 640 && home.over <= 1, `small screens: at 640x640 the main menu with Continue keeps every tile in the window (lowest at ${home.low} px, ${home.over} px to scroll)`);
+      check(!errs.length, `small screens (640x640): no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+      await page.close(); }
+    { const { page, errs } = await open({ w: 844, h: 390, touch: true });
+      await play(page); await page.evaluate(() => window.__dbg.kill()); await sleep(2400);
+      const r = await page.evaluate(() => { const box = document.querySelector('#dead .box'), b = ['btnRetry', 'btnDeadShop', 'btnHome'].map((id) => document.getElementById(id).getBoundingClientRect());
+        return { shown: !document.getElementById('dead').classList.contains('hidden'), low: Math.round(Math.max(...b.map((q) => q.bottom))), over: box.scrollHeight - box.clientHeight }; });
+      check(r.shown && r.low <= 390 && r.over <= 1, `small screens: on a phone on its side the results keep Retry, Armory and Main menu in sight (lowest at ${r.low} px, ${r.over} px to scroll)`);
+      check(!errs.length, `small screens (844x390): no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+      await page.close(); }
+  },
   async oldSave() {
     const { page, errs } = await open({ save: { coins: 201, best: 0, sens: 1, vol: 1, primary: null } });
     const r = await page.evaluate(() => { const S = window.__dbg.save; return { coins: S.coins, cls: S.cls, dif: S.difficulty, tips: S.tipsOn, metrics: !!S.metrics, extra: S.subs === false && S.threatArrows === true && S.mutOn === false && S.melee === 'knife' && S.gunMods.length === 0 && !!S.records }; });
@@ -187,9 +295,13 @@ const scenarios = {
       let boss = null; for (let i = 0; i < 30 * 30 && !boss; i++) { D.step(1); boss = D.zombies.find((z) => z.type === 'howler' && z.alive) || null; }
       const bar = document.getElementById('bossName').textContent;
       for (const z of D.zombies) z.alive = false;
-      const w = D.spawn('walker', -3); w.rise = 0; w.T = { ...w.T, speed: 0.0001, reach: 0, dmg: 0 }; w.groanT = 0; D.step(2);
+      // the walker groans until it is heard: a groan waits out the last one (0.6 s) and the same subtitle its gap (3.5 s),
+      // and a wave 20 walker that groaned just before would hide this one (it made this check fail now and then)
+      const w = D.spawn('walker', -3); w.rise = 0; w.T = { ...w.T, speed: 0.0001, reach: 0, dmg: 0 };
+      const capText = () => [...document.querySelectorAll('#caps .cap.on')].map((c) => c.textContent).join();
+      for (let i = 0; i < 150 && !/behind you/.test(capText()); i++) { for (const z of D.zombies) if (z !== w) z.alive = false; w.groanT = 0; D.step(1); }
       const arrows = [...document.querySelectorAll('#threat i')].filter((i) => +i.style.opacity > 0).length;
-      return { mut: D.run.rules.mutator, boss: !!boss, bar, arrows, cap: [...document.querySelectorAll('#caps .cap.on')].map((c) => c.textContent).join() };
+      return { mut: D.run.rules.mutator, boss: !!boss, bar, arrows, cap: capText() };
     });
     check(!!r.mut, `new: the weekly mutator is on in the run (${r.mut})`);
     check(r.boss && r.bar === 'The Howler', 'new: wave 20 brings the Howler with its boss bar');
@@ -254,6 +366,15 @@ const scenarios = {
     await page.keyboard.press('KeyB'); await sleep(200);
     const b2 = await page.evaluate(() => ({ toast: document.getElementById('toast').textContent, n: window.__dbg.save.metrics.boarded }));
     check(/Doorway/.test(b.prompt) && /Doorway boarded up/.test(b2.toast) && b2.n === 1, `dangers: B at a doorway boards it up (${b.prompt})`);
+    // and taken down again from inside: step through to the inner side, hold E for a second
+    const u = await page.evaluate(() => {
+      const D = window.__dbg, bar = D.gp().barricades.list[0], P = D.player.pos, dx = bar.x - P.x, dz = bar.z - P.z, d = Math.hypot(dx, dz);
+      D.player.spawn(bar.x + (dx / d) * 1.1, bar.z + (dz / d) * 1.1, Math.atan2(-dx, -dz)); D.step(3);
+      return { prompt: document.getElementById('prompt').textContent, coins: D.save.coins, n: D.gp().barricades.list.length };
+    });
+    await page.keyboard.down('KeyE'); await page.evaluate(() => { for (let i = 0; i < 40; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyE');
+    const u2 = await page.evaluate(() => ({ toast: document.getElementById('toast').textContent, coins: window.__dbg.save.coins, n: window.__dbg.gp().barricades.list.length, m: window.__dbg.save.metrics.unbuilt }));
+    check(/hold E to take it down \(\+12 coins\)/.test(u.prompt) && u.n === 1 && u2.n === 0 && u2.coins === u.coins + 12 && /Barricade taken down/.test(u2.toast) && u2.m === 1, `dangers: from inside, holding E by the boarded doorway takes it down and gives 12 coins back (${u.prompt} / ${u2.toast})`);
     // a long break: the dead drift in, and they are not part of a wave (the player is kept alive: standing still for
     // three minutes, the first stragglers can bite them to death, and then wave 7 below never comes)
     const st = await page.evaluate(() => { const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; for (let i = 0; i < 175; i++) D.step(30); return { n: D.zombies.filter((z) => z.alive && z.extra && !z.sleep).length, phase: D.run.phase, wave: D.run.wave }; });
@@ -384,11 +505,14 @@ const scenarios = {
   // the wave key; on a phone Skip can be tapped over the controls; a played save never sees it; a break spent
   // searching without a shot counts for the quiet-break mission
   async tutorial() {
+    const bannerGone = async (page) => { await page.waitForFunction(() => !document.getElementById('banner').classList.contains('show'), { timeout: 120000 }); await page.evaluate(() => window.__dbg.step(2)); };
     const tutCard = (page) => page.evaluate(() => { const e = document.getElementById('tut'); return { show: e.classList.contains('show'), text: e.innerText.replace(/\s+/g, ' '), tut: window.__dbg.save.tut }; });
     { const { page, errs } = await open({ q: '&land=hollow' });
       await play(page); await page.evaluate(() => window.__dbg.step(2));
+      const c0 = await tutCard(page), b0 = await page.evaluate(() => document.getElementById('banner').classList.contains('show'));
+      await bannerGone(page); // the landing banner (3.6 s of real time) goes first
       const c1 = await tutCard(page);
-      check(c1.show && /Tutorial 1\/3/.test(c1.text) && /Move/.test(c1.text) && /W A S D/.test(c1.text), `tutorial: a new save's first run shows step 1 (${c1.text})`);
+      check(b0 && !c0.show && c1.show && /Tutorial 1\/3/.test(c1.text) && /Move/.test(c1.text) && /W A S D/.test(c1.text), `tutorial: a new save's first run shows step 1 once the landing banner is gone, never under it (${c1.text})`);
       await page.keyboard.down('KeyW'); await page.evaluate(() => { for (let i = 0; i < 75; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyW');
       const c2 = await tutCard(page); const walked = await page.evaluate(() => window.__dbg.run.walked);
       check(c2.show && /2\/3/.test(c2.text) && /Shoot/.test(c2.text), `tutorial: walking 5 m moves it on to shooting (${walked.toFixed(1)} m: ${c2.text.slice(0, 30)})`);
@@ -402,7 +526,7 @@ const scenarios = {
       check(!errs.length, `tutorial: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
       await page.close(); }
     { const { page, errs } = await open({ w: 844, h: 390, touch: true, q: '&land=hollow' });
-      await play(page); await page.evaluate(() => window.__dbg.step(2)); await sleep(300);
+      await play(page); await bannerGone(page); await sleep(300);
       const c = await tutCard(page), r = await page.evaluate(() => { const b = document.getElementById('tutSkip').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
       const top = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, r);
       await page.touchscreen.tap(r.x, r.y); await sleep(300); await page.evaluate(() => window.__dbg.step(2));
@@ -491,6 +615,13 @@ const scenarios = {
   // it, and slow motion and a hit-stop slow the world, not the player
   async menu() {
     const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 4, coins: 640, primary: null } });
+    // How to play on a phone: the buttons' names, no keyboard keys
+    const how = await page.evaluate(async () => {
+      document.querySelector('[data-panel="how"]').click(); await new Promise((r) => setTimeout(r, 300));
+      const t = document.querySelector('#panelHow .how').innerText; document.getElementById('howBack').click(); await new Promise((r) => setTimeout(r, 300));
+      return { keys: /WASD|press E|\bB\b puts|Esc/.test(t), tap: /tap Use/.test(t) && /Build puts up/.test(t) };
+    });
+    check(!how.keys && how.tap, 'menu: How to play on a phone names the buttons and shows no keyboard keys');
     const cdp = await page.target().createCDPSession();
     const drag = async (x0, y0, dx, dy) => {
       const tp = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: Math.round(x), y: Math.round(y) }] });

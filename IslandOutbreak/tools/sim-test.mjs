@@ -35,7 +35,8 @@ import { buildProps } from '../src/env/props.js';
 import { DayNight } from '../src/daynight.js';
 import { rng } from '../src/island/util.js';
 import { Colliders, TREE_R, BAND } from '../src/collision.js';
-import { Platform, nativePrefs, pickSave } from '../src/sdk.js';
+import { Platform, nativePrefs, pickSave, detectSdk, bridgeRaw } from '../src/sdk.js';
+import { playgamaHtml, BRIDGE, CONFIG as PG_CONFIG, WAIT_CSS as PG_WAIT_CSS } from './playgama-zip.mjs';
 import { threats, viewAngle, sideOf, Captions, CAP_GAP, CAP_TIME, initAlerts, THREAT } from '../src/alerts.js';
 import { NavField } from '../src/nav.js';
 import { SITES } from '../src/buildings.js';
@@ -49,7 +50,7 @@ import { KEY_ACTIONS, initKeys, bindKey, keyLookup, keyName, defaultKeys } from 
 import { takeZombieRig, releaseZombieRig, poolStats, zombieWarmer } from '../src/zombieModel.js';
 import { makePlants } from '../src/island/trees.js';
 import { getTrail } from '../src/island/course.js';
-import { DIFFICULTY, applyDifficulty, CLASSES, aimTarget, assistStep, MELEE, meleeTargets, BATTERY, batteryStep, torchLevel, BARRICADE, Barricades, FLARE, lureFor, objectiveWave, objectiveKind, objectiveReward } from '../src/gameplay.js';
+import { DIFFICULTY, applyDifficulty, CLASSES, aimTarget, assistStep, MELEE, meleeTargets, BATTERY, batteryStep, torchLevel, BARRICADE, barricadeRefund, Barricades, FLARE, lureFor, objectiveWave, objectiveKind, objectiveReward } from '../src/gameplay.js';
 import { Haptics } from '../src/haptics.js';
 import { syncUnlocks, missionsCompleted, GUN_SKINS, skinUnlocked } from '../src/shop.js';
 import { setGunSkin, gunMaterials } from '../src/gunModels.js';
@@ -699,6 +700,11 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
     const per = (k) => S.voices.filter((v) => v.key === k).length;
     check(S.voices.length <= 32 && per('zstep') <= 5 && per('zvox') <= 4 && per('shot') <= 4, `voices stay capped in a crowd (${S.voices.length} playing: ${per('zstep')} steps, ${per('zvox')} voices, ${per('shot')} shots)`);
     check(S.play('z_groan', { pos: { x: 0, y: 1, z: 200 } }) === null && !bad.length, 'a zombie out of earshot makes no voice at all');
+    { // a field with a method's name hides it: sfx.night() threw every nightfall while a night level was kept as this.night
+      const calls = new Set(); for (const f of ['main.js', 'menu.js', 'touch.js']) for (const m of fs.readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8').matchAll(/\bsfx\.([a-zA-Z_]+)\(/g)) calls.add(m[1]);
+      S.update(1 / 60, { m: c3.matrixWorld.elements, x: 0, y: 1.6, z: 0, mood: 'wave', near: 0, lowHp: false, night: 1, indoor: false });
+      const hidden = Object.keys(S).filter((k) => typeof Sfx.prototype[k] === 'function'), missing = [...calls].filter((k) => typeof S[k] !== 'function');
+      check(calls.has('night') && !hidden.length && !missing.length, `every sound the game asks for is a method of the engine, none hidden by a field (${calls.size} calls${hidden.length ? `; hidden: ${hidden}` : ''}${missing.length ? `; missing: ${missing}` : ''})`); }
     const M = new Music(c, S.bus.music); let n0 = c.nodes; M.setMood('wave', 12);
     for (let i = 0; i < 600; i++) { c.currentTime += 1 / 60; M.update(1 / 60); }
     const calmK = M.k; M.setMood('boss'); for (let i = 0; i < 600; i++) { c.currentTime += 1 / 60; M.update(1 / 60); }
@@ -966,6 +972,14 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   let broke = false; for (let i = 0; i < 100 && !broke; i++) broke = Bs.hit(b, 10);
   nav.setGoal(x, z + 6, true);
   check(broke && Bs.list.length === 0 && !gN.solids.blocked(x, z, 0.3) && nav.cost(x, z - 3) === before, `after ${BARRICADE.hp / 10} walker-sized blows it breaks and the way is open again`);
+  // taking one down: the player within reach of the planks on either side finds it, one a step further does not;
+  // half the price comes back, less as it wears; removed, the way is open again
+  const t = Bs.add({ x, z, yaw: 0 }, gN), r = BARRICADE.hz + 0.35 + BARRICADE.reach;
+  check(Bs.nearest(x, z - r + 0.1) === t && Bs.nearest(x + 0.5, z + r - 0.1) === t && Bs.nearest(x, z - r - 0.1) === null && Bs.nearest(x + BARRICADE.hx + 1.4, z) === null, `standing within ${BARRICADE.reach} m of a barricade's planks (either side) finds it to take down; further away nothing`);
+  const full = barricadeRefund(25, t); t.hp = t.max / 4; const worn = barricadeRefund(25, t); t.hp = 0;
+  check(full === 12 && worn === 3 && barricadeRefund(25, t) === 0 && barricadeRefund(13, { hp: 600, max: 630 }) === 6, `taking it down gives back half its price (${full} of 25), less when worn (${worn} at a quarter), none when broken`);
+  t.hp = t.max; Bs.remove(t); nav.setGoal(x, z + 6, true);
+  check(Bs.list.length === 0 && !gN.solids.blocked(x, z, 0.3) && nav.cost(x, z - 3) === before && Bs.nearest(x, z - 0.8) === null, 'a barricade taken down leaves the way open');
   const H = new Barricades(scene, gN.solids, nav), spot = H.spot(x, z, 0, gN, null, []);
   check(spot && Math.abs(Math.hypot(spot.x - x, spot.z - z) - BARRICADE.dist) < 1e-6 && H.spot(0, 790, 0, gN, null, []) === null, 'a barricade goes 2.4 m ahead on dry land, never out at sea');
 }
@@ -1152,6 +1166,55 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   globalThis.window = mkWin(); Platform._nativeRaw = null; await Platform.init();
   check(Platform.load().coins === 90 && sets.length === 2, 'every save also goes to the native store, so a cleared web view loses nothing');
   delete globalThis.window; Platform._prefs = null; Platform._nativeRaw = null;
+}
+
+// ---------------------------------------------------------------- Playgama Bridge (src/sdk.js, tools/playgama-zip.mjs)
+{
+  check(detectSdk(null) === 'off' && detectSdk({ CrazyGames: { SDK: {} } }) === 'crazygames' && detectSdk({ bridge: { initialize() {} }, CrazyGames: { SDK: {} } }) === 'playgama', 'the Playgama Bridge on the page is found (and wins over a CrazyGames script)');
+  check(bridgeRaw('{"a":1}') === '{"a":1}' && bridgeRaw({ a: 1 }) === '{"a":1}' && bridgeRaw(null) === null && bridgeRaw('') === null, 'a save from Bridge storage reads as text or as parsed JSON');
+  const H = {}, sets = [], shows = [], sent = [], local = {}, prog = [], order = []; let hold = null;
+  const B = {
+    EVENT_NAME: { AUDIO_STATE_CHANGED: 'a', PAUSE_STATE_CHANGED: 'p', INTERSTITIAL_STATE_CHANGED: 'i', REWARDED_STATE_CHANGED: 'r' },
+    initialize: async () => {}, device: { type: 'tablet' }, player: { isAuthorized: true, name: 'Tester', photos: ['https://example.com/a.png'] },
+    setGameLoadingProgress: (p) => { prog.push(p); order.push('progress'); },
+    platform: { isAudioEnabled: false, sendMessage: (m) => { sent.push(m); order.push(m); }, on: (e, h) => { H[e] = h; } },
+    storage: { get: async () => [JSON.stringify({ coins: 40 })], set: (k, v) => { sets.push(v[0]); return new Promise((res) => { hold = res; }); } },
+    advertisement: { isInterstitialSupported: true, isRewardedSupported: true, on: (e, h) => { H[e] = h; }, showRewarded: () => shows.push('r'), showInterstitial: () => shows.push('i') },
+  };
+  globalThis.window = { bridge: B, localStorage: { getItem: (k) => local[k] ?? null, setItem: (k, v) => { local[k] = v; } }, matchMedia: () => ({ matches: false }) };
+  Platform.loadingProgress(0.02); // before the Bridge is initialised: no SDK call yet
+  await Platform.init();
+  Platform.loadingProgress(0.456); Platform.loadingProgress(1.7);
+  check(Platform.kind === 'playgama' && Platform.ok && Platform.device === 'tablet' && Platform.user.name === 'Tester' && Platform.user.pic === '' && Platform.noEsc && !Platform.ownAdTimer, 'Playgama: the Bridge starts first; device and player name come from it (no picture from another site), no Esc, no ad timer of our own');
+  check(Platform.load().coins === 40 && Platform.muted(), 'Playgama: the save is read from Bridge storage, and the platform\'s sound state at start is kept');
+  Platform.loadingStop(); Platform.loadingStop();
+  check(sent.join() === 'game_ready', 'Playgama: game_ready is sent once, when loading stops');
+  Platform.loadingProgress(0.5); // after game_ready: nothing more
+  check(prog.join() === '46,100,100' && order.join() === 'progress,progress,progress,game_ready', `Playgama: the loading progress goes to the Bridge as 0-100, only after it is initialised, reaches 100 before game_ready and stops after it (${prog.join()})`);
+  Platform.save({ coins: 41 }); Platform.save({ coins: 42 }); Platform.save({ coins: 43 });
+  check(sets.length === 1 && !Object.keys(local).length, 'Playgama: one Bridge write at a time, and never localStorage');
+  hold(); await new Promise((r) => setTimeout(r, 0));
+  check(sets.length === 2 && JSON.parse(sets[1]).coins === 43, 'Playgama: saves made during a write fold into one write of the newest state');
+  hold(); await new Promise((r) => setTimeout(r, 0));
+  let pausedTo = null, mute = null; Platform.onPause((p) => { pausedTo = p; }); Platform.onSettings((s) => { mute = s.muteAudio; });
+  H.p(true); H.a(true);
+  check(pausedTo === true && mute === false, 'Playgama: the platform\'s pause and sound events reach the game');
+  const ad = async (type, states) => { let st = 0, en = 0; const p = Platform.ad(type, () => st++, () => en++); for (const s of states) H[type === 'rewarded' ? 'r' : 'i'](s); return [await p, st, en]; };
+  const [r1, s1, e1] = await ad('rewarded', ['loading', 'opened', 'closed']), early = Platform.lastAdStarted, [r2, , e2] = await ad('rewarded', ['loading', 'opened', 'rewarded', 'closed']);
+  const [r3, , e3] = await ad('rewarded', ['failed']), none = Platform.lastAdStarted, [i1] = await ad('midgame', ['opened', 'closed']), [i2] = await ad('midgame', ['failed']);
+  check(early === true && none === false, 'Playgama: the game can tell an ad stopped early from no ad at all (the second chance card says which)');
+  check(!r1 && s1 === 1 && e1 === 1 && r2 && e2 === 1 && !r3 && e3 === 0 && i1 && !i2 && shows.join() === 'r,r,r,i,i', 'Playgama: a rewarded ad pays only after \'rewarded\' (closed early or failed: nothing); the game hears when an ad starts and ends');
+  B.advertisement.isRewardedSupported = false; const [r4] = await ad('rewarded', []);
+  check(!r4 && !Platform.rewardedOk() && shows.length === 5, 'Playgama: no rewarded ad is asked for where the platform has none');
+  check(midgameOk({ sdk: true, adWatched: false, playT: 5, own: false }) && !midgameOk({ sdk: true, adWatched: false, playT: 5 }) && !midgameOk({ sdk: true, adWatched: true, playT: 5, own: false }), 'Playgama: the Bridge spaces interstitials (no minimum play time of ours there); never right after a rewarded one');
+  delete globalThis.window;
+  Object.assign(Platform, { kind: 'off', ok: false, env: 'off', device: 'desktop', user: null, _bridgeRaw: null, _ready: false, _adCb: null, _listening: false, _saving: false, _pending: null, adShowing: false });
+  // the Playgama page: the Bridge script first in <head>, the CrazyGames SDK out, the config valid
+  const page = playgamaHtml(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')), head = page.slice(page.indexOf('<head>'), page.indexOf('</head>'));
+  check(head.match(/<script\b[^>]*>/)[0] === `<script src="${BRIDGE}">` && !/crazygames-sdk/.test(page) && BRIDGE.includes('/v2/'), 'the Playgama page loads the Bridge v2 script first in <head>, and no CrazyGames SDK');
+  check(JSON.parse(JSON.stringify(PG_CONFIG)).advertisement.minimumDelayBetweenInterstitial === 60, 'the Bridge config keeps the documented 60 s between interstitials');
+  check(/<html lang="en" class="pgWait">/.test(page) && head.includes(`<style>${PG_WAIT_CSS}</style>`) && !/<html[^>]*pgWait/.test(fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')), 'the Playgama page stays blank until the Bridge is initialised (the CrazyGames page is not changed)');
+  check(/classList\.remove\('pgWait'\)/.test(fs.readFileSync(new URL('../src/main.js', import.meta.url), 'utf8')), 'boot() shows the Playgama page once the Bridge is initialised');
 }
 
 // ---------------------------------------------------------------- weekly mutators

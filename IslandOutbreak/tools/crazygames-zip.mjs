@@ -5,7 +5,7 @@
 // It only builds and checks the zip; uploading stays a manual step in the portal.
 //   npm run crazygames
 import { readdirSync, readFileSync, statSync, mkdirSync, writeFileSync } from 'node:fs';
-import { deflateRawSync, crc32 } from 'node:zlib';
+import { makeZip } from './zip-lib.mjs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, relative, sep } from 'node:path';
 
@@ -44,21 +44,8 @@ check(!files.some((f) => /\.(map|ts|mjs)$/.test(f) || rel(f).startsWith('.')), '
 
 if (fails.length) { console.log(`\n${fails.length} check(s) failed: no zip written`); process.exit(1); }
 
-// a plain zip (deflate), written by hand so it needs no extra package
-const local = [], central = []; let offset = 0;
-const dosTime = (d) => [((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xffff, (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xffff];
-for (const f of files.sort()) {
-  const name = Buffer.from(rel(f)), data = readFileSync(f), z = deflateRawSync(data, { level: 9 }), crc = crc32(data), [t, d] = dosTime(statSync(f).mtime);
-  const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(8, 8); h.writeUInt16LE(t, 10); h.writeUInt16LE(d, 12);
-  h.writeUInt32LE(crc, 14); h.writeUInt32LE(z.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(name.length, 26); h.writeUInt16LE(0, 28);
-  const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x0800, 8); c.writeUInt16LE(8, 10); c.writeUInt16LE(t, 12); c.writeUInt16LE(d, 14);
-  c.writeUInt32LE(crc, 16); c.writeUInt32LE(z.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(name.length, 28); c.writeUInt32LE(offset, 42);
-  local.push(h, name, z); central.push(c, name); offset += h.length + name.length + z.length;
-}
-const cd = Buffer.concat(central), end = Buffer.alloc(22);
-end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
 mkdirSync(outDir, { recursive: true });
-const zip = Buffer.concat([...local, cd, end]); writeFileSync(out, zip);
+const zip = makeZip(files.sort().map((f) => ({ name: rel(f), data: readFileSync(f), mtime: statSync(f).mtime }))); writeFileSync(out, zip);
 console.log(`\nwrote ${relative(root, out)}: ${files.length} files, ${mb(zip.length)} zipped (${mb(total)} unzipped)`);
 console.log('upload it in the CrazyGames Developer Portal (by hand), then run their QA tool on the preview.');
 notes.forEach((n) => console.log(n));

@@ -14,6 +14,7 @@ import { GUNS } from './weapons.js';
 import { GUN_ICONS, ICON } from './icons.js';
 import { levelOf, profileXp } from './profile.js';
 import { VERSION, BUILD } from './version.js';
+import { Platform } from './sdk.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -443,7 +444,7 @@ export function recordRows(S) {
     ['Waves', [['Best wave, Classic', v(S.best)], ['Best wave, Endless Nights', v(S.bestNights)], ['Best daily wave', v(d.best)], ['Highest extraction', R.extractWave ? `wave ${R.extractWave}` : '-']]],
     ['Fighting', [['Zombies killed', S.kills || 0], ['Headshots', R.heads || 0], ['Bosses beaten', R.bosses || 0], ['Knife kills', R.knife || 0], ['Best kill streak', R.bestStreak ? `x${R.bestStreak}` : '-']]],
     ['Runs', [['Runs played', M.runs || 0], ['Longest run', R.longestRun ? clock(R.longestRun) : '-'], ['Extractions', M.extracted || 0], ['Second chances used', (M.revAd || 0) + (M.revCoins || 0)]]],
-    ['Exploring', [['Cupboards searched', M.searched || 0], ['Doorways boarded up', M.boarded || 0], ['Average break', M.breaks ? clock(Math.round(M.breakS / M.breaks)) : '-']]],
+    ['Exploring', [['Cupboards searched', M.searched || 0], ['Doorways boarded up', M.boarded || 0], ['Barricades taken down', M.unbuilt || 0], ['Average break', M.breaks ? clock(Math.round(M.breakS / M.breaks)) : '-']]],
   ];
   const L = Object.values(S.landings || {}).filter((e) => e.runs).sort((a, b) => b.runs - a.runs);
   if (L.length) groups.push(['Landings', L.map((e) => [e.name, `best wave ${e.best || '-'}, ${e.runs} run${e.runs > 1 ? 's' : ''}`])]);
@@ -492,11 +493,14 @@ export class SettingsPanel {
   }
   open() { this.msg = ''; if (this.listen) this.tab = 'controls'; this.render(); }
   // Settings > Keys: the next key pressed goes to action (Escape cancels); a key already in use swaps over
+  // (the same button again cancels too; on Playgama only that, as the game may not use Esc there)
   listenKey(action) {
     const S = this.ctx.save, A = KEY_ACTIONS.find((a) => a.id === action);
     if (this.onKey) window.removeEventListener('keydown', this.onKey, true);
-    this.listen = action; this.msg = `Press a key for ${A.name}. Esc cancels.`; this.render();
+    if (this.listen === action) { this.onKey = null; this.listen = null; this.msg = ''; this.render(); return; }
+    this.listen = action; this.msg = `Press a key for ${A.name}. ${Platform.noEsc ? 'Click it again to cancel.' : 'Esc cancels.'}`; this.render();
     this.onKey = (e) => {
+      if (e.code === 'Escape' && Platform.noEsc) return; // left to the browser
       e.preventDefault(); e.stopImmediatePropagation(); // the game never sees this key press
       window.removeEventListener('keydown', this.onKey, true); this.onKey = null; this.listen = null;
       if (e.code === 'Escape') this.msg = '';
@@ -527,7 +531,7 @@ export class SettingsPanel {
         h += set('Gun skin', seg('gunSkin', skins.map((k) => [k.id, k.name])), locked.length ? `Earn more by reaching a wave in Classic: ${locked.map((k) => `${k.name} at wave ${k.wave}`).join(', ')}.` : 'Every skin earned.');
         h += set('Cover', seg('cover', [[false, 'Off'], [true, 'On']]), 'On: trunks, vehicles and barricades stop your bullets (and hide zombies behind them).');
       }
-      h += set('Flashlight battery', seg('battery', [[false, 'Off'], [true, 'On']]), 'On: the flashlight runs down at night (F switches it) and charges in a house or between waves.');
+      h += set('Flashlight battery', seg('battery', [[false, 'Off'], [true, 'On']]), `On: the flashlight runs down at night (${touch ? 'the Light button' : 'F'} switches it) and charges in a house or between waves.`);
       h += set('Slow motion', seg('slowmo', [[true, 'On'], [false, 'Off']]), 'The world slows for a moment on the last kill of a wave and on a boss (you keep most of your speed), and stops for a split second on a headshot kill with a single-shot gun.');
       h += set('Danger arrows', seg('threatArrows', [[true, 'On'], [false, 'Off']]), 'Arrows round the crosshair point at zombies close behind or beside you.');
       h += set('Subtitles', seg('subs', [[false, 'Off'], [true, 'On']]), 'Says what you hear and where from: groans, roars, acid, a ground slam. Works with the sound off.');

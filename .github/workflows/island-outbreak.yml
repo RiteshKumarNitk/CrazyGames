@@ -11,7 +11,7 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35 # e2e takes about 10 minutes; a scenario that fails runs twice
     defaults:
       run:
         working-directory: IslandOutbreak
@@ -45,6 +45,9 @@ jobs:
             if grep -q '^FLAKY' e2e.log; then echo; echo 'Passed only on a second try (flaky, worth a look):'; grep '^FLAKY' e2e.log | sed 's/^FLAKY /- /'; fi
             if grep -q '^FAIL' e2e.log; then echo; echo 'FAIL lines (the first try of a flaky scenario included):'; grep '^FAIL' e2e.log | sed 's/^FAIL /- /'; fi
           } >> "$GITHUB_STEP_SUMMARY"
+          # the same lines as annotations too: they show on the run page and the public checks API, no login needed
+          grep '^FLAKY' e2e.log | head -10 | sed -e 's/%/%25/g' -e 's/^FLAKY /::warning title=Flaky browser check::/' || true
+          grep '^FAIL' e2e.log | head -10 | sed -e 's/%/%25/g' -e 's/^FAIL /::error title=Browser check failed::/' || true
       - uses: actions/upload-artifact@v6
         if: always()
         with:

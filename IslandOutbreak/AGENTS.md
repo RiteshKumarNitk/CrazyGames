@@ -21,12 +21,46 @@ for CrazyGames, and wrapped with Capacitor 8 for Android and iOS. The git reposi
   check `git status` and `git log` first. Commit messages end with
   `Co-Authored-By: <your model> <noreply@anthropic.com>` when the agent is Claude.
 - **Never publish.** Don't upload to CrazyGames, and don't submit to the Play Store or App Store. Build and check
-  the packages only.
+  the packages only. Playgama is the exception the owner asked for (see the Playgama section): drafts, the form and
+  covers are fine; anything public needs the owner's yes each time.
 - **Report honestly.** Say what was tested and how (Node tests, headless Chrome). Never claim phone
   performance or store compliance that was not tested on a device or checked against the store's rules.
 - **Original games only.** Never recreate an existing game's name, characters, art or levels.
 - **Privacy and config.** Keep personal details out of code, commits and outside requests. Never commit
   secrets. Don't overwrite the Android or Capacitor config blindly; read it first.
+
+## Playgama rules the code already follows (keep them)
+
+The Playgama build (`npm run playgama`) is the same game with the Bridge v2 script instead of the CrazyGames SDK;
+`src/sdk.js` switches on `Platform.kind`. Rules from wiki.playgama.com/playgama/game-requirements:
+- `game_ready` once the main page is up (`Platform.loadingStop`); saves only through Bridge storage (no localStorage).
+- Sound off at start when `platform.isAudioEnabled` is false; follow `AUDIO_STATE_CHANGED` and `PAUSE_STATE_CHANGED`.
+- A reward only on the `rewarded` state; no ad timer of our own (`Platform.ownAdTimer`, `midgameOk({ own })`).
+- No Esc (`Platform.noEsc`); a mute button on the main page and the pause menu; no keyboard hints on phones (use
+  `kOnly` / `tOnly` spans in static text, `touch ?` in code); no files from other sites (the player's picture too).
+- Startup order (Bridge required step 2): the Playgama page is `<html class="pgWait">` and stays blank until
+  `Platform.init()` is done (`boot()` removes the class); loading progress goes out through
+  `Platform.loadingProgress` (`bridge.setGameLoadingProgress`), 100 just before `game_ready`.
+- **Open: rule 3.3.2.** Sound must ship as ogg or mp3 files; this game synthesizes all of it (61 recipes in
+  `src/audio/synth.js` plus the live score in `src/audio/music.js`). The zip tool reports it. Rendering the same
+  synthesized sounds to ogg does not meet the rule's intent; it needs recorded or produced audio the owner approves.
+- The Playgama MCP server (`playgama-developer-console`) was added for the owner. The owner asked to submit on
+  2026-12-23: a draft "Island Outbreak" (id `cmy0ffy3t03xflh0hoxolo486`) exists with the form filled (category
+  first-person-shooter: first person is the default camera) and three covers from the running game
+  (`release/playgama-covers/`, git-ignored; remade by a headless Chrome script, not kept in the repo). The owner then
+  said to upload and fix what comes up ("agar issue aaya toh hum ye issue thik karke upload kar denge"). Archives:
+  `island-outbreak-1.0.0-b1` (`cmy0h7t1m081dlh0hdwv41a8t`, build check PASSED, Bridge 2.5.3) and, after its QA run,
+  `island-outbreak-1.0.0-b1-qa-fixes` (`cmy0jpmbc00hwpq0h9j03lvym`). Moderation is not offered for this game
+  (`get_submission_state`: MODERATION_UNAVAILABLE, "publish it to the sandbox instead"): the only way to review is
+  `publish_for_qualification`, a public page, then review once the qualification targets are met.
+- The first QA Tool run (agent mode, 53 of 53) failed on: sensitive content (blood is on by default; answered
+  truthfully) and four layout checks plus one controls check at 640 x 640 and 844 x 390 (the landing banner under the
+  tutorial card, the menu's last tile row cut with Continue shown, the results' buttons below the fold on a phone on
+  its side). The layout ones are fixed and covered by the `smallScreens` e2e. It also caught `sfx.night()` throwing
+  at every nightfall (a `night` field hid the method; now `nightK`, with a sim-test check). Pause, mute, storage,
+  interstitial and all four rewarded scenarios passed.
+- Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
+  one question. Only the owner submits to moderation, in the console.
 
 ## CrazyGames rules the code already follows (keep them)
 
@@ -49,6 +83,7 @@ npm run e2e                # build, then tools/e2e.mjs: headless Chrome scenario
 node tools/e2e.mjs controls newFeatures   # run only some scenarios (a free port is picked; E2E_PORT=8777 picks one)
 E2E_RETRY=1 npm run e2e    # as CI runs it: a scenario that fails runs once more and is reported FLAKY if it passes then
 npm run crazygames         # build, then check and write release/island-outbreak-crazygames.zip
+npm run playgama           # build, then check and write release/island-outbreak-playgama.zip (exit 2: not ready to submit)
 ```
 
 Versions and Android builds (any OS; the JDK is Android Studio's own when it is there):
@@ -71,8 +106,14 @@ on pushes and pull requests that touch `IslandOutbreak/`, with the Node 24 actio
 and `88dd932`. For `7230b7d` the browser checks failed on CI while all 99 passed on Windows; which check failed is
 unknown, because the job log needs an admin login. So CI now runs e2e with `E2E_RETRY=1`: a failed scenario runs
 once more, and one that passes then is listed as FLAKY (with the checks that failed first) on the run's summary
-page, which anyone can read. The whole log is kept as the `e2e-log` artifact. A FLAKY line is a bug to fix in
-the test or the game, not something to ignore.
+page. The whole log is kept as the `e2e-log` artifact. A FLAKY line is a bug to fix in the test or the game, not
+something to ignore. `e5d9ade` failed as well, even with the retry. A local run with the retry then caught
+`newFeatures` (the subtitle check). A groan waits 0.6 s after any other, and the same subtitle waits 3.5 s, so a
+wave 20 walker that groaned just before hid the test's walker. The test now keeps it groaning until it is heard,
+and it passed 4 runs in 4. The summary page and the log artifact both need a GitHub login, so FAIL and FLAKY
+lines are also written as annotations, which the public API serves without one:
+`https://api.github.com/repos/RiteshKumarNitk/CrazyGames/check-runs/<job id>/annotations` (the job id is in
+`.../actions/runs/<run id>/jobs`).
 
 ## Definition of done for a change
 
@@ -141,7 +182,7 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-Committed and pushed: the CI retry and flaky report (the commit after `7230b7d`). In `7230b7d`: version 1.0.0,
+Committed and pushed up to `e5d9ade`: the CI retry and flaky report. In `7230b7d`: version 1.0.0,
 build 1 in one place and signed Android releases (details below). In `88dd932`: the first-run tutorial, the drum rim, the quiet-play missions, the fire spark
 budget and CI on Node 24. Before it, `44c0ff1`: the clearer main page (mode cards, Run setup, Unlocks, Settings tabs, sliders
 that work), smoother moving, the suppressors, the noise ring, fuel drums, fire spread, crossbow bolts and silent
@@ -150,6 +191,30 @@ kills. Before it: the Crossbow, the Flamethrower, gun noise, the hit-stop and Se
 (`dd1d5c4`); the Alpha Hound, the Firefighter, sleeping dog packs, fewer sleepers at hard landings (`cdc44a3`); the
 Screamer, the Alpha's warning howl, falling helmets, slow motion, the boss card and flying coins (`df7ad00`).
 Sleepers and stragglers have `z.extra = true`: never counted for a wave's end.
+
+Not committed at handoff (check `git status`), asked for by the owner ("I put up a wooden wall in a room, how does it
+come down?"):
+- **Taking a barricade down**: standing within `BARRICADE.reach` (0.9 m) of its planks, on either side, hold Use for
+  `BARRICADE.takeDown` (1 s), in a break or a wave, so a doorway boarded from inside never shuts the player in.
+  `barricadeRefund` gives back half of what it cost (`b.paid`, kept in the Continue save), less as it wears;
+  `Barricades.nearest` and `takeDownBarricade` in main.js; the `unbuilt` counter shows in Records.
+- **The phone prompt** now sits above the Use / Build row and below the crosshair (`body.touch #prompt`); the
+  button size `--tk` is also set on `body` for it. Before, those buttons hid the middle of "hold Use to search".
+- **Checks**: unit checks for reach, refund and the way opening; `dangers` e2e takes a boarded doorway down from inside.
+- **CI**: the flaky subtitle check fixed; FAIL and FLAKY lines as annotations; the job may take 35 minutes.
+- **Playgama build** ("implement the suggestions" after the owner connected the Playgama MCP server): the Bridge layer in
+  `src/sdk.js`, `tools/playgama-zip.mjs`, `tools/zip-lib.mjs` (shared with the CrazyGames zip), the mute buttons
+  (`toggleMute`, `muteIcons`, `data-mute`), phone-friendly How to play, first wave banner and battery setting. Checks: unit
+  checks for the Bridge layer and the page; the `playgama` e2e (a stand-in Bridge); How to play on a phone in `menu`.
+  Also run once with the real Bridge v2.5.3 from its CDN (its local "mock" platform): it started, game_ready went out,
+  the save went to Bridge storage, no page errors. Ads were not tried for real (the mock platform has none).
+- **From the Playgama QA run** ("Playgama par submit karo", then "issue thik karke upload kar denge"): the blank page
+  until the Bridge is up and `setGameLoadingProgress`; `sfx.night()` no longer hidden by a field (`nightK`); the
+  tutorial card waits while a banner is up (`tutFrame`); the banner's size follows the width and sits at 30vh on
+  narrow screens; menu tiles drop their second line on a square-ish window under 700 px; the results hide the mission
+  list under 520 px; Pause opens scrolled to the top; the second chance card names the ad only when one is offered and
+  says when an ad was closed early (`Platform.lastAdStarted`). Checks: sim-test (field hiding a method, early close),
+  the `smallScreens` e2e, the `tutorial` e2e waits for the landing banner.
 
 In `7230b7d` (the owner said "implement them all and push the code" and "it is the first version"):
 - **Version 1.0.0, build 1** in one place (`package.json`; `tools/version.mjs`, `src/version.js`, Settings > Game shows

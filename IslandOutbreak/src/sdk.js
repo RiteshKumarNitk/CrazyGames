@@ -1,6 +1,6 @@
-// Thin, failure-safe wrapper around the CrazyGames HTML5 v3 SDK.
-// Outside CrazyGames (or if the script is blocked) every call is a no-op and
-// saves fall back to localStorage. In the iOS and Android apps the save also goes to the Capacitor Preferences plugin
+// Thin, failure-safe wrapper around the web portals' SDKs: the CrazyGames HTML5 v3 SDK, or the Playgama Bridge v2
+// (wiki.playgama.com/playgama/bridge-sdk), whichever script the page loaded (npm run playgama swaps them).
+// With neither (or if the script is blocked) every call is a no-op and saves fall back to localStorage. In the iOS and Android apps the save also goes to the Capacitor Preferences plugin
 // (UserDefaults / SharedPreferences), which the system never clears the way it may clear a web view's localStorage.
 const KEY = 'islandOutbreak.save';
 // the native key-value store in the Capacitor apps, or null in a browser
@@ -10,9 +10,18 @@ export function nativePrefs(w = typeof window !== 'undefined' ? window : null) {
 }
 // which stored copy to load: the CrazyGames cloud save, then the app's native copy, then localStorage
 export function pickSave(sdkRaw, nativeRaw, localRaw) { return sdkRaw ?? nativeRaw ?? localRaw ?? null; }
+// which portal SDK the page loaded: 'playgama' (window.bridge), 'crazygames' (window.CrazyGames.SDK) or 'off'
+export function detectSdk(w) {
+  try { if (w && w.bridge && typeof w.bridge.initialize === 'function') return 'playgama'; if (w && w.CrazyGames && w.CrazyGames.SDK) return 'crazygames'; } catch (e) { /* ignore */ }
+  return 'off';
+}
+// a stored value from Bridge storage as the save's JSON text (v2 may hand back parsed JSON), or null
+export function bridgeRaw(v) { if (typeof v === 'string') return v || null; if (v && typeof v === 'object') { try { return JSON.stringify(v); } catch (e) { return null; } } return null; }
+const wait = (ms, v = null) => new Promise((r) => setTimeout(() => r(v), ms));
 
 export const Platform = {
   ok: false,
+  kind: 'off', // which portal SDK: 'crazygames', 'playgama' or 'off'
   env: 'off',
   device: 'desktop',
   user: null,
@@ -20,11 +29,18 @@ export const Platform = {
   adblock: false, // an ad request reported an ad blocker
   _playing: false,
   _prefs: null, _nativeRaw: null, // the native store and what it held at start
+  _bridgeRaw: null, _ready: false, _adCb: null, _adType: '', _listening: false, _saving: false, _pending: null,
+  adShowing: false, // a full-screen ad is open (the platform's own pause events are ignored meanwhile)
+  // Playgama: the game must not use Esc (rule 1.5.2), and the Bridge alone spaces interstitials (no timer of our own)
+  get noEsc() { return this.kind === 'playgama'; },
+  get ownAdTimer() { return this.kind !== 'playgama'; },
   async init() {
     this._prefs = nativePrefs();
     if (this._prefs) { // read once at start (async); load() is synchronous after this
       try { const r = await Promise.race([this._prefs.get({ key: KEY }), new Promise((res) => setTimeout(() => res(null), 2000))]); this._nativeRaw = r && typeof r.value === 'string' ? r.value : null; } catch (e) { this._nativeRaw = null; }
     }
+    this.kind = detectSdk(typeof window !== 'undefined' ? window : null);
+    if (this.kind === 'playgama') { await this._initBridge(); return; }
     try {
       const sdk = window.CrazyGames && window.CrazyGames.SDK;
       if (sdk) {
@@ -46,16 +62,39 @@ export const Platform = {
     } catch (e) {
       this.ok = false;
     }
+    this._noSdkDevice();
+  },
+  _noSdkDevice() {
     if (!this.ok) {
       try { if (window.matchMedia('(pointer: coarse)').matches) this.device = 'mobile'; } catch (e) { /* ignore */ }
     }
   },
+  // Playgama Bridge: initialise before anything else, take the device and player from it, and read the save once
+  async _initBridge() {
+    const B = window.bridge;
+    try {
+      const r = await Promise.race([B.initialize().then(() => 'ok'), wait(10000, 'timeout')]);
+      this.ok = r === 'ok'; this.env = this.ok ? 'playgama' : 'disabled';
+    } catch (e) { this.ok = false; this.env = 'disabled'; }
+    if (this.ok) {
+      try { const t = B.device && B.device.type; this.device = t === 'mobile' || t === 'tablet' ? t : 'desktop'; } catch (e) { /* desktop */ }
+      // the player's name only: their picture would be a file from another site (rule 1.2.5)
+      try { const P = B.player; if (P && P.isAuthorized && typeof P.name === 'string' && P.name) this.user = { name: P.name.slice(0, 24), pic: '' }; } catch (e) { /* guest */ }
+      try { const d = await Promise.race([B.storage.get([KEY]), wait(4000)]); this._bridgeRaw = bridgeRaw(d && d[0]); } catch (e) { this._bridgeRaw = null; }
+    }
+    this._noSdkDevice();
+  },
+  _bridge(fn) { if (this.kind !== 'playgama' || !this.ok) return; try { fn(window.bridge); } catch (e) { /* never break the game because of the SDK */ } },
   call(fn) {
-    if (!this.ok) return;
+    if (!this.ok || this.kind !== 'crazygames') return;
     try { fn(window.CrazyGames.SDK); } catch (e) { /* never break the game because of the SDK */ }
   },
   loadingStart() { this.call(s => s.game.loadingStart()); },
-  loadingStop() { this.call(s => s.game.loadingStop()); },
+  // Playgama: the game's loading progress (0..1) goes to the Bridge as 0-100 (Bridge required step 2), never before
+  // the Bridge is initialised and never after game_ready
+  loadingProgress(p) { if (!this._ready) this._bridge((B) => { if (typeof B.setGameLoadingProgress === 'function') B.setGameLoadingProgress(Math.max(0, Math.min(100, Math.round(p * 100)))); }); },
+  // the main page is on screen and answers input: CrazyGames' loading stop, Playgama's required game_ready (once)
+  loadingStop() { this.call(s => s.game.loadingStop()); if (!this._ready) { this.loadingProgress(1); this._bridge((B) => { this._ready = true; B.platform.sendMessage('game_ready'); }); } },
   // Repeated calls are ignored, so pause/resume and round changes never send doubles.
   gameplayStart() { if (this._playing) return; this._playing = true; this.call(s => s.game.gameplayStart()); },
   gameplayStop() { if (!this._playing) return; this._playing = false; this.call(s => s.game.gameplayStop()); },
@@ -63,6 +102,7 @@ export const Platform = {
   // Video ads: resolves true only when the ad was watched to the end.
   // The caller pauses and mutes the game from request until adFinished, adError or timeout.
   ad(type, onStart, onEnd) {
+    if (this.kind === 'playgama') return this._bridgeAd(type, onStart, onEnd);
     return new Promise((resolve) => {
       if (!this.ok || this.adsOff || (type === 'rewarded' && this.adblock)) { resolve(false); return; }
       let started = false, settled = false, timer = 0;
@@ -71,6 +111,7 @@ export const Platform = {
         settled = true;
         clearTimeout(timer);
         if (started) onEnd && onEnd();
+        this.lastAdStarted = started; // false: no ad came; true with no reward: the player stopped it early
         if (err === 'adsDisabled') this.adsOff = true;
         if (err === 'adblock') this.adblock = true;
         resolve(ok);
@@ -93,20 +134,65 @@ export const Platform = {
       } catch (e) { done(false, 'other'); }
     });
   },
-  rewardedOk() { return this.ok && !this.adsOff && !this.adblock; },
+  // Playgama ads: an interstitial ('midgame') or a rewarded video. The Bridge reports states (loading, opened,
+  // rewarded, closed, failed) through one event per kind; the docs give no way to unsubscribe, so one listener per
+  // kind is added once and passes the states to the ad in progress. A reward counts only after 'rewarded' (2.2.5).
+  _bridgeAd(type, onStart, onEnd) {
+    return new Promise((resolve) => {
+      const B = window.bridge, A = B && B.advertisement, rewarded = type === 'rewarded';
+      if (!this.ok || !A || this._adCb || !(rewarded ? A.isRewardedSupported : A.isInterstitialSupported)) { resolve(false); return; }
+      let started = false, settled = false, got = false, timer = 0;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true; clearTimeout(timer); this._adCb = null; this.adShowing = false; this.lastAdStarted = started;
+        if (started) onEnd && onEnd();
+        resolve(ok);
+      };
+      this._adType = rewarded ? 'rewarded' : 'midgame';
+      this._adCb = (state) => {
+        if (state === 'opened' && !started) { started = true; this.adShowing = true; clearTimeout(timer); timer = setTimeout(() => done(false), 180000); onStart && onStart(); }
+        else if (state === 'rewarded') got = true;
+        else if (state === 'closed') done(rewarded ? got : started);
+        else if (state === 'failed') done(false); // also an interstitial asked for before the Bridge's minimum delay
+      };
+      this._listenAds();
+      timer = setTimeout(() => done(false), 15000); // never answered
+      try { if (rewarded) A.showRewarded(); else A.showInterstitial(); } catch (e) { done(false); }
+    });
+  },
+  _listenAds() {
+    if (this._listening) return; this._listening = true;
+    const A = window.bridge.advertisement, E = window.bridge.EVENT_NAME || {};
+    A.on(E.INTERSTITIAL_STATE_CHANGED || 'interstitial_state_changed', (s) => { if (this._adType === 'midgame' && this._adCb) this._adCb(s); });
+    A.on(E.REWARDED_STATE_CHANGED || 'rewarded_state_changed', (s) => { if (this._adType === 'rewarded' && this._adCb) this._adCb(s); });
+  },
+  rewardedOk() {
+    if (this.kind === 'playgama') { try { return this.ok && !!window.bridge.advertisement.isRewardedSupported; } catch (e) { return false; } }
+    return this.ok && !this.adsOff && !this.adblock;
+  },
   muted() {
     if (!this.ok) return false;
+    if (this.kind === 'playgama') { try { return window.bridge.platform.isAudioEnabled === false; } catch (e) { return false; } }
     try { return !!window.CrazyGames.SDK.game.settings.muteAudio; } catch (e) { return false; }
   },
-  onSettings(cb) { this.call(s => s.game.addSettingsChangeListener(cb)); },
+  // cb({ muteAudio }): the portal muted or unmuted the game
+  onSettings(cb) {
+    this.call(s => s.game.addSettingsChangeListener(cb));
+    this._bridge((B) => B.platform.on(B.EVENT_NAME.AUDIO_STATE_CHANGED, (on) => cb({ muteAudio: !on })));
+  },
+  // cb(paused): the portal paused or resumed the game (Playgama: tab switches, its own overlays)
+  onPause(cb) { this._bridge((B) => B.platform.on(B.EVENT_NAME.PAUSE_STATE_CHANGED, (p) => cb(!!p))); },
   // Multiplayer room hooks from the SDK. Each one is optional and never throws.
   updateRoom(roomId, isJoinable, inviteParams) { this.call(s => s.game.updateRoom({ roomId, isJoinable, inviteParams })); },
   leftRoom() { this.call(s => s.game.leftRoom()); },
   joinParam(key) { let v = null; try { if (this.ok) v = window.CrazyGames.SDK.game.getInviteParam(key); } catch (e) { v = null; } return typeof v === 'string' ? v : null; },
+  // Playgama: the save lives only in Bridge storage (rule 3.2.1: never localStorage directly)
+  get _bridgeStore() { return this.kind === 'playgama' && this.ok; },
   load() {
     let sdkRaw = null, localRaw = null;
-    if (this.ok) { try { sdkRaw = window.CrazyGames.SDK.data.getItem(KEY); } catch (e) { sdkRaw = null; } }
-    try { localRaw = window.localStorage.getItem(KEY); } catch (e) { localRaw = null; }
+    if (this._bridgeStore) sdkRaw = this._bridgeRaw;
+    else if (this.ok) { try { sdkRaw = window.CrazyGames.SDK.data.getItem(KEY); } catch (e) { sdkRaw = null; } }
+    if (!this._bridgeStore) { try { localRaw = window.localStorage.getItem(KEY); } catch (e) { localRaw = null; } }
     const raw = pickSave(sdkRaw, this._nativeRaw, localRaw);
     // an app update from a version that only used localStorage: copy that save into the native store now
     if (this._prefs && this._nativeRaw == null && raw) this._nativeSet(raw);
@@ -114,9 +200,18 @@ export const Platform = {
   },
   save(obj) {
     const raw = JSON.stringify(obj);
+    if (this._bridgeStore) { this._bridgeSet(raw); return; }
     if (this.ok) { try { window.CrazyGames.SDK.data.setItem(KEY, raw); } catch (e) { /* data module off */ } }
     try { window.localStorage.setItem(KEY, raw); } catch (e) { /* ignore */ }
     if (this._prefs) this._nativeSet(raw);
+  },
+  // one Bridge write at a time; saves made meanwhile fold into one write of the newest state when it finishes
+  _bridgeSet(raw) {
+    this._bridgeRaw = raw;
+    if (this._saving) { this._pending = raw; return; }
+    this._saving = true;
+    const next = () => { this._saving = false; const p = this._pending; this._pending = null; if (p != null && p !== raw) this._bridgeSet(p); };
+    try { Promise.resolve(window.bridge.storage.set([KEY], [raw])).then(next, next); } catch (e) { next(); }
   },
   _nativeSet(raw) { this._nativeRaw = raw; try { const p = this._prefs.set({ key: KEY, value: raw }); if (p && p.catch) p.catch(() => {}); } catch (e) { /* the localStorage copy still holds it */ } },
 };

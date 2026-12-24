@@ -107,7 +107,11 @@ export function torchLevel(charge, t) {
 }
 
 // ---------------------------------------------------------------- barricades: bought during the break
-export const BARRICADE = { cost: 25, hp: 420, max: 3, hx: 1.2, hz: 0.2, dist: 2.4 };
+// reach: how close (metres from the planks) the player stands to take one down; takeDown: seconds of holding Use;
+// refund: the share of its price that comes back, less as it wears
+export const BARRICADE = { cost: 25, hp: 420, max: 3, hx: 1.2, hz: 0.2, dist: 2.4, reach: 0.9, takeDown: 1, refund: 0.5 };
+// coins back for taking barricade b down: half of what it cost (paid), scaled by the health it has left
+export const barricadeRefund = (paid, b) => Math.floor(paid * BARRICADE.refund * Math.max(0, Math.min(1, b.hp / b.max)));
 let WOOD = null;
 function barricadeMesh() {
   WOOD ||= { plank: new THREE.MeshLambertMaterial({ color: 0x8c6a42 }), post: new THREE.MeshLambertMaterial({ color: 0x5c4630 }), nail: new THREE.MeshLambertMaterial({ color: 0x6a6a6a }) };
@@ -137,6 +141,8 @@ export class Barricades {
     this.list.push(b); this.changed(b); return b;
   }
   changed(b) { if (this.nav) this.nav.invalidate(b.x, b.z, 3); }
+  // the barricade whose planks a player of radius r at (x, z) stands within BARRICADE.reach of (either side), or null
+  nearest(x, z, r = 0.35) { let best = null, bg = BARRICADE.reach; for (const b of this.list) { const g = this.gap(b, x, z, r); if (g < bg) { bg = g; best = b; } } return best; }
   // a barricade already standing within m metres of (x, z)
   near(x, z, m = 1) { return this.list.find((b) => Math.hypot(b.x - x, b.z - z) < m) || null; }
   // how far a circle at (x, z) of radius r is from touching barricade b (negative: touching)
@@ -280,7 +286,8 @@ export const extractOffered = (W, mode) => !!(W && W.boss) && mode !== 'daily';
 export const extractBonus = (runCoins, wave) => Math.round(Math.max(0, runCoins) * EXTRACT.share + EXTRACT.per10 * Math.floor(wave / 10));
 // what a midgame ad may follow: a Retry after a run of 90 s or more in which no rewarded ad played
 export const MIDGAME = { minPlay: 90 };
-export const midgameOk = ({ sdk, adWatched, playT }) => !!sdk && !adWatched && playT >= MIDGAME.minPlay;
+// own: our own minimum play time first (CrazyGames); on Playgama the Bridge alone spaces interstitials
+export const midgameOk = ({ sdk, adWatched, playT, own = true }) => !!sdk && !adWatched && (!own || playT >= MIDGAME.minPlay);
 // counters kept in the save, for tuning (nothing leaves the device)
 // sleepers at the start of a run: fewer, and further off, where most runs that landed there ended in death
 // (L: the landing's tally from save.landings; at least 3 runs before it counts)
@@ -290,8 +297,8 @@ export function sleepersFor(L) {
   return hard ? { n: S.hardN, minD: S.hardMinD, hard } : { n: S.n, minD: S.minD, hard };
 }
 // searched: cupboards opened; boarded: doorways boarded up; breaks, breakS: breaks between waves and their seconds;
-// straggle: stragglers that came in a long break
-export const METRIC_KEYS = ['runs', 'revOffer', 'revAd', 'revCoins', 'revNo', 'extracted', 'midAds', 'searched', 'boarded', 'breaks', 'breakS', 'straggle'];
+// straggle: stragglers that came in a long break; unbuilt: barricades the player took down
+export const METRIC_KEYS = ['runs', 'revOffer', 'revAd', 'revCoins', 'revNo', 'extracted', 'midAds', 'searched', 'boarded', 'breaks', 'breakS', 'straggle', 'unbuilt'];
 export function initMetrics(S) {
   const m = S.metrics && typeof S.metrics === 'object' ? S.metrics : {};
   S.metrics = {}; for (const k of METRIC_KEYS) S.metrics[k] = Number.isFinite(m[k]) && m[k] >= 0 ? Math.floor(m[k]) : 0;

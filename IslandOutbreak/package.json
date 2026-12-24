@@ -11,6 +11,7 @@
     "test": "node tools/sim-test.mjs",
     "e2e": "node tools/build.mjs && node tools/e2e.mjs",
     "crazygames": "node tools/build.mjs && node tools/crazygames-zip.mjs",
+    "playgama": "node tools/build.mjs && node tools/playgama-zip.mjs",
     "version:sync": "node tools/version.mjs",
     "version:patch": "node tools/version.mjs patch",
     "version:minor": "node tools/version.mjs minor",

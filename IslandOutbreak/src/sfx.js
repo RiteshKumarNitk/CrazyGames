@@ -26,7 +26,7 @@ export class Sfx {
     this.ctx = null; this.master = null; this.muted = false; this.platformMuted = false; this.vol = 1; this.noiseBuf = null;
     this.levels = { music: LEVELS.musicVol, sfx: LEVELS.sfxVol, amb: LEVELS.ambVol };
     this.bus = {}; this.bank = new Map(); this.last = new Map(); this.voices = []; this.baked = 0; this.baking = false;
-    this.L = makeListener(); this._s = {}; this.music = null; this.amb = null; this.beatT = 0; this.weatherLv = [0, 0]; this.night = 0; this.indoor = false;
+    this.L = makeListener(); this._s = {}; this.music = null; this.amb = null; this.beatT = 0; this.weatherLv = [0, 0]; this.nightK = 0; this.indoor = false; // nightK, not night: night() is the nightfall sound
   }
   init() {
     if (this.ctx) { if (this.ctx.state !== 'running' && this.ctx.state !== 'closed' && !this.paused) this.ctx.resume(); return; } // iOS: 'suspended' or 'interrupted' (a call, the app in the background) until a tap
@@ -132,7 +132,7 @@ export class Sfx {
     setListener(this.L, st.m, st.x, st.y, st.z);
     if (this.music) { this.music.setMood(st.mood, st.near); this.music.update(dt); }
     if (st.lowHp) { this.beatT -= dt; if (this.beatT <= 0) { this.beatT = 0.95; this.play('heartbeat', { vol: 0.75, jit: 0, pri: 2 }); } } else this.beatT = 0;
-    this.night = st.night; this.indoor = st.indoor;
+    this.nightK = st.night; this.indoor = st.indoor;
     this.flameOff(this.ctx.currentTime);
     this.ambience();
   }
@@ -226,7 +226,7 @@ export class Sfx {
     set('rain', A.rain_loop, Math.min(1, rain) * 0.55, 0.6);
     set('wind', A.wind, Math.max(0, wind - 0.3) * 0.16 + 0.015);
     set('surf', A.surf_loop, 0.3 * (1 - 0.6 * inside), 1.5);
-    set('crickets', A.crickets_loop, this.night * (1 - Math.min(1, rain * 1.5)) * 0.5, 2);
+    set('crickets', A.crickets_loop, this.nightK * (1 - Math.min(1, rain * 1.5)) * 0.5, 2);
     const wf = Math.round((300 + wind * 300) / 10) * 10; if (A.lvl.wf !== wf) { A.lvl.wf = wf; A.wind.f.frequency.setTargetAtTime(wf, t, 1); }
     const lp = inside ? 900 : 20000; if (A.lvl.lp !== lp) { A.lvl.lp = lp; this.ambLp.frequency.setTargetAtTime(lp, t, 0.25); }
   }
