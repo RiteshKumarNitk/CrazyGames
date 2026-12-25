@@ -1,5 +1,6 @@
 // The sound engine. The sounds are recordings (public/audio: CC0, cut and mixed by tools/audio/build.mjs, sources in
-// SOUND_CREDITS.md, list in audio/recorded-list.js), fetched and decoded after the first tap, the most needed first,
+// SOUND_CREDITS.md, list in audio/recorded-list.js), fetched and decoded once the sound starts (the first tap, or the
+// main page itself where the browser lets sound start without one: early()), the most needed first,
 // into a bank of buffers (several takes each), so a shot or a footstep is just one buffer source.
 // Every sound the game had before keeps its original procedural recipe (audio/synth.js) as the fallback: it runs
 // live until the recording is in, and is baked into the bank for good if the file is missing or will not decode,
@@ -53,20 +54,31 @@ export class Sfx {
     this.recorded = new Set(); this.recP = null; this.recFirst = null; this.musicBytes = new Map(); this.score = null; // recordings: in the bank, loading, the music files
     this.L = makeListener(); this._s = {}; this.music = null; this.amb = null; this.beatT = 0; this.weatherLv = [0, 0]; this.nightK = 0; this.indoor = false; // nightK, not night: night() is the nightfall sound
   }
-  // the audio context made while the game loads, silent (suspended) until the first tap: opening the audio device
-  // took 0.3 s on a Windows computer, a stall that landed on the Play tap. Not on an iPhone or iPad, where the
-  // context is made in the tap as before (older iOS starts only a context made or unlocked in a gesture).
-  prepare() {
-    if (this.ctx || this.pre) return;
-    const N = typeof navigator === 'object' ? navigator : {}, apple = /iP(hone|ad|od)/.test(N.userAgent || '') || (/Mac/.test(N.platform || '') && N.maxTouchPoints > 1);
-    if (apple || typeof window === 'undefined') return;
-    try { this.pre = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { this.pre = null; }
+  // The main page is up: start the sound without waiting for a tap where the browser allows it (a portal whose frame
+  // passes on the player's click, an app's web view, a site the player often plays on). The context is made, and
+  // if it runs within `wait` ms the sound starts; if the browser holds it for a gesture it is closed again at once
+  // (nothing is left running or loading: a context kept from the start made CI's browser checks time out) and the
+  // first tap, click or key starts the sound as before. Resolves true when the sound runs. Not on an iPhone or iPad
+  // (older iOS starts only a context made in a gesture), and not while the sound is off.
+  async early(wait = 400) {
+    const on = () => !!(this.ctx && this.ctx.state === 'running');
+    if (this.ctx || typeof window === 'undefined') return on();
+    const N = typeof navigator === 'object' ? navigator : {}, AC = window.AudioContext || window.webkitAudioContext;
+    const apple = /iP(hone|ad|od)/.test(N.userAgent || '') || (/Mac/.test(N.platform || '') && N.maxTouchPoints > 1);
+    if (!AC || apple || this.muted || this.platformMuted) return false;
+    try { if (N.getAutoplayPolicy && N.getAutoplayPolicy('audiocontext') === 'disallowed') return false; } catch (e) { /* the browser has no answer */ }
+    let c; try { c = new AC(); } catch (e) { return false; }
+    if (c.state !== 'running') await new Promise((r) => { const t = setTimeout(r, wait); c.onstatechange = () => { if (c.state === 'running') { clearTimeout(t); r(); } }; });
+    c.onstatechange = null;
+    if (this.ctx || c.state !== 'running') { try { c.close().catch(() => {}); } catch (e) { /* gone already */ } return on(); } // a tap came first, or the browser waits for one
+    this.init(c);
+    return on();
   }
-  init() {
+  init(pre = null) {
     if (this.ctx) { if (this.ctx.state !== 'running' && this.ctx.state !== 'closed' && !this.paused) this.ctx.resume(); return; } // iOS: 'suspended' or 'interrupted' (a call, the app in the background) until a tap
     try {
-      const c = this.ctx = this.pre && this.pre.state !== 'closed' ? this.pre : new (window.AudioContext || window.webkitAudioContext)(); this.pre = null;
-      if (c.state !== 'running' && !this.paused) c.resume(); // the one made while loading: started by this tap
+      const c = this.ctx = pre || new (window.AudioContext || window.webkitAudioContext)();
+      if (this.paused) c.suspend(); // an ad or the pause menu came before the sound
       this.limiter = c.createDynamicsCompressor(); // keeps a grenade in a crowd from clipping
       const L = this.limiter; L.threshold.value = -8; L.knee.value = 6; L.ratio.value = 10; L.attack.value = 0.003; L.release.value = 0.25;
       this.master = c.createGain(); this.master.connect(L); L.connect(c.destination);
@@ -95,7 +107,7 @@ export class Sfx {
     set(this.master.gain, this.muted || this.platformMuted ? 0 : 0.85 * this.vol);
     set(this.bus.sfx.gain, this.levels.sfx); set(this.bus.amb.gain, this.levels.amb); set(this.bus.music.gain, this.levels.music * 0.8);
   }
-  suspend(on) { if (!this.ctx) return; this.paused = on; if (on) this.ctx.suspend(); else this.ctx.resume(); }
+  suspend(on) { this.paused = on; if (!this.ctx) return; if (on) this.ctx.suspend(); else this.ctx.resume(); } // kept with no context yet too, so a context made during an ad stays quiet
   // ------------------------------------------------------------------ the bank
   // The recordings load in the background; each recipe waits for its sound's recording (up to REC_WAIT seconds from
   // the start) and is baked only if the recording is not in by then.

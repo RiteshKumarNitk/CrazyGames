@@ -656,11 +656,26 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
     C.destination = node();
     return C;
   };
-  // the audio context made while loading (Sfx.prepare) is the one the first tap starts: no second context, resumed then
-  { const S = new Sfx(), c = mkCtx(); let resumed = 0, made = 0; c.state = 'suspended'; c.resume = () => { resumed++; c.state = 'running'; return Promise.resolve(); };
-    S.pre = c; const had = globalThis.window; globalThis.window = { AudioContext: class { constructor() { made++; } } };
-    let err = ''; try { S.init(); } catch (e) { err = e.message; } globalThis.window = had; if (had === undefined) delete globalThis.window;
-    check(!err && S.ctx === c && !S.pre && resumed === 1 && made === 0, `sound: the context made while loading is started by the first tap, not a new one (${err || `resumed ${resumed}, new ${made}`})`); }
+  // the audio context: none from new Sfx() while the game loads (one made while loading ran from the start in headless
+  // Chrome on Linux, doubled its page load and made CI's browser checks time out). On the main page, early() tries:
+  // where the browser lets sound start by itself the context it made plays on; where it waits for a gesture that
+  // context is closed at once and the first tap makes the sound's context as before
+  { const had = globalThis.window, made = [];
+    const stub = (start) => { globalThis.window = { AudioContext: class { constructor() { const c = mkCtx(); c.state = start; c.closed = 0; c.suspended = 0; c.close = () => { c.closed++; c.state = 'closed'; return Promise.resolve(); }; c.suspend = () => { c.suspended++; return Promise.resolve(); }; c.resume = () => { c.state = 'running'; return Promise.resolve(); }; made.push(c); return c; } } }; };
+    const back = () => { globalThis.window = had; if (had === undefined) delete globalThis.window; };
+    let err = '', r = {};
+    try {
+      stub('running'); { const S = new Sfx(); S.lite = true; r.load = made.length; S.init(); S.init(); r.taps = made.length; } // the first tap
+      made.length = 0; stub('suspended'); { const S = new Sfx(); S.lite = true; r.held = await S.early(20); r.heldCtx = !!S.ctx; r.heldClosed = made[0] && made[0].closed; S.init(); r.heldTap = made.length === 2 && S.ctx === made[1]; }
+      made.length = 0; stub('running'); { const S = new Sfx(); S.lite = true; r.free = await S.early(20); r.freeCtx = S.ctx === made[0] && !made[0].closed && !!S.score; S.init(); r.freeTap = made.length; }
+      made.length = 0; stub('running'); { const S = new Sfx(); S.setMuted(true); r.muted = await S.early(20); r.mutedMade = made.length; }
+      made.length = 0; stub('running'); { const S = new Sfx(); S.lite = true; S.suspend(true); S.init(); r.adQuiet = made[0] && made[0].suspended; }
+    } catch (e) { err = e.message; }
+    back();
+    check(!err && r.load === 0 && r.taps === 1, `sound: no audio context while loading, one at the first tap (${err || `${r.load} while loading, ${r.taps} after two taps`})`);
+    check(!err && r.held === false && !r.heldCtx && r.heldClosed === 1 && r.heldTap, `sound: where the browser waits for a gesture, the main page's try is closed again and the first tap starts the sound (${err || JSON.stringify(r)})`);
+    check(!err && r.free === true && r.freeCtx && r.freeTap === 1, `sound: where the browser allows it, the sound starts on the main page with no tap (${err || JSON.stringify(r)})`);
+    check(!err && r.muted === false && r.mutedMade === 0 && r.adQuiet === 1, `sound: no try with the sound off, and a context made during an ad starts quiet (${err || JSON.stringify(r)})`); }
   let most = 0, live = 0;
   for (const [name, D] of Object.entries(RECIPES)) for (let i = 0; i < D.n; i++) { const c = mkCtx(); D.fn(c, c.createGain(), 0, i); most = Math.max(most, c.nodes); live++; }
   check(!bad.length, `all ${Object.keys(RECIPES).length} sound recipes (${live} variations) schedule valid values${bad.length ? `: ${bad.slice(0, 3).join(', ')}` : ''}`);

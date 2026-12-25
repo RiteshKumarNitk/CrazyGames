@@ -183,7 +183,7 @@ async function boot() {
   pickups = new Pickups(scene); nades = new Grenades(scene);
   camp = new Camp(scene, ground, houses.list[0]); camp.refresh(save.camp);
   acid.onRock = (p) => { fx.burst(p, 10, 0x8a7a60, { speed: 3, life: 0.6, size: 0.2, grow: 1 }); const d = p.distanceTo(player.pos); if (d < 40) { sfx.rock(0.4 * (1 - d / 40)); shake = Math.max(shake, 0.4 * (1 - d / 15)); } };
-  sfx = new Sfx(); sfx.lite = TOUCH(); sfx.prepare(); // phones bake fewer takes of each sound; the audio device opens now, not at the Play tap
+  sfx = new Sfx(); sfx.lite = TOUCH(); // phones bake fewer takes of each sound
   haptics.setup(TOUCH()); haptics.on = save.haptics;
   env.weather.onThunder = (delay, vol) => sfx.thunder(vol, delay);
   sfx.setPlatformMuted(Platform.muted()); sfx.setMuted(!save.sound); sfx.setVolume(save.vol); sfx.setLevels(save);
@@ -226,6 +226,7 @@ async function boot() {
   $('loading').classList.add('hidden');
   Platform.loadingStop();
   showTitle();
+  soundEarly();
   if (DEBUG && params.has('panel')) openPanel(params.get('panel'));
   if (DEBUG && params.has('spin')) menuCam.spin = +params.get('spin');
   if (DEBUG && params.has('tab') && panels[panel] && 'tab' in panels[panel]) { panels[panel].tab = params.get('tab'); panels[panel].render(); }
@@ -368,6 +369,26 @@ function showTitle() {
 // the sound comes back after a pause (or a background tab) is left by any way but Resume: the main page and a new
 // run always have sound, unless the page is hidden or an ad is still asking for quiet
 function soundBack() { if (!document.hidden && !Platform.adShowing) sfx.suspend(false); }
+// The main page's music without a tap where the browser allows it (Sfx.early: a portal frame that passes on the
+// player's click, the app). A plain browser tab plays no sound before the first tap, click or key, whatever the page
+// does, so there a hint says so and goes as soon as the sound starts (the owner: no sound on the main page until a tap).
+const SOUND_HINT = { touch: 'Tap anywhere for sound', mouse: 'Click anywhere for sound', secs: 5, on: false };
+async function soundEarly() {
+  if (!save.sound || Platform.muted() || Platform.adShowing) return;
+  // browser checks drive the page with script calls that count as a gesture, so there the sound starts where a
+  // player's would (the first tap), except in the check of this try (?autoplay)
+  if (navigator.webdriver && !params.has('autoplay')) return;
+  const ok = await sfx.early();
+  console.log('[sound]', ok ? 'plays on the main page' : 'waits for a tap');
+  if (ok || (sfx.ctx && sfx.ctx.state === 'running') || state !== 'title' || !save.sound) return;
+  SOUND_HINT.on = true; toast(touch ? SOUND_HINT.touch : SOUND_HINT.mouse, SOUND_HINT.secs);
+}
+// the first gesture anywhere: the browser lets the sound start now
+function soundGesture() {
+  sfx.init();
+  if (!SOUND_HINT.on) return; SOUND_HINT.on = false;
+  const el = $('toast'); if (el.textContent === SOUND_HINT.touch || el.textContent === SOUND_HINT.mouse) { toastT = 0; el.classList.remove('show'); }
+}
 const PANELS = ['home', 'avatar', 'armory', 'loadout', 'upgrades', 'camp', 'missions', 'daily', 'settings', 'how', 'run', 'unlocks'];
 function openPanel(id) {
   if (id === 'shop') id = 'armory'; // older links
@@ -1911,9 +1932,10 @@ function bindInput() {
   window.addEventListener('pointermove', (e) => { if (menuCam.drag) menuCam.spin = menuCam.drag.s + (e.clientX - menuCam.drag.x) * 0.008; });
   window.addEventListener('pointerup', () => { menuCam.drag = null; });
   const click = (id, fn) => $(id).addEventListener('click', (e) => { e.preventDefault(); sfx.init(); fn(); });
-  // the browser only lets sound start after a gesture
-  window.addEventListener('pointerdown', () => sfx.init(), { capture: true });
-  window.addEventListener('touchend', () => sfx.init(), { capture: true, passive: true }); // iOS lets sound start on the end of a tap
+  // the browser only lets sound start after a gesture: a tap, a click or a key, anywhere
+  window.addEventListener('pointerdown', soundGesture, { capture: true });
+  window.addEventListener('touchend', soundGesture, { capture: true, passive: true }); // iOS lets sound start on the end of a tap
+  window.addEventListener('keydown', (e) => { if (e.key !== 'Escape' && !e.repeat) soundGesture(); }, { capture: true }); // Esc does not count as a gesture
   $('emotes').addEventListener('click', (e) => { const b = e.target.closest('[data-emote]'); if (b && state === 'title') { player.setEmote(b.dataset.emote); sfx.click(); } });
   click('howBack', () => openPanel('home'));
   $('sheetBack').addEventListener('click', () => openPanel('home'));
