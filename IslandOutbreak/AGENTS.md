@@ -53,7 +53,9 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   said to upload and fix what comes up ("agar issue aaya toh hum ye issue thik karke upload kar denge"). Archives:
   `island-outbreak-1.0.0-b1` (`cmy0h7t1m081dlh0hdwv41a8t`, build check PASSED, Bridge 2.5.3) and, after its QA run,
   `island-outbreak-1.0.0-b1-qa-fixes` (`cmy0jpmbc00hwpq0h9j03lvym`), then after the second QA run
-  `island-outbreak-1.0.0-b1-qa2-fixes` (`cmy0ynji1151ppq0htx7qqqrk`, PASSED; QA run three below). Moderation is not offered for this game
+  `island-outbreak-1.0.0-b1-qa2-fixes` (`cmy0ynji1151ppq0htx7qqqrk`, PASSED; QA run three below), then from `main`
+  after the merge `island-outbreak-1.0.0-b1-recorded-sound` (`cmy2ndj6318ngq30hyal8s3bl`, 2026-12-25, PASSED,
+  Bridge 2.5.3; QA run four below). Moderation is not offered for this game
   (`get_submission_state`: MODERATION_UNAVAILABLE, "publish it to the sandbox instead"): the only way to review is
   `publish_for_qualification`, a public page, then review once the qualification targets are met.
 - The first QA Tool run (agent mode, 53 of 53) failed on: sensitive content (blood is on by default; answered
@@ -78,6 +80,19 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   with `report_feedback`; the game follows the states as documented). On the branch named below, Blood off now also
   repaints the zombie models without the stains and the red mouth (`setZombieGore`); whether the QA Tool still calls
   the game sensitive is the reviewer's call (shooting zombies may count as violence).
+- The fourth QA run (2026-12-25, on `-recorded-sound` from `main`, 53 of 53, owner's "haan Playgama par upload karke
+  QA chala do") failed only on sensitive content, answered Yes truthfully: with Blood off no blood was seen (hits throw
+  dust; a close-up showed clean zombie models), but a player can switch Blood on in Settings. Everything else passed,
+  with no page error and no automation issue: tutorial, sound (recorded files loading), game and platform mute, pause,
+  storage with restore, interstitial, all four rewarded scenarios and all eight scale checks. Notes from it: no
+  interstitial at Retry after a run with a rewarded revive (the CrazyGames rule kept in `midgameOk`, by design); the
+  early-close simulation still lets the sound play under its dialog (already reported); the tutorial's step 3
+  (Search) holds the wave 1 countdown until the player searches, skips or presses N; the QA bot died within seconds of
+  each of its 3 revives at a wave 3 night (a bot that stands still, so not proof). The QA Tool's own game frame has
+  `allow="autoplay"`, but the main-page sound try was not exercised (it skips under webdriver).
+  **QA trap**: in a long run (about an hour) the puppeteer connection to the QA Chrome dropped; the Chrome kept running,
+  and a second driver joined it with `puppeteer.connect` (the port is in the profile's `DevToolsActivePort`), added the
+  sensors and the scene hook again for later reloads, and every answer was still there.
 - Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
   one question. Only the owner submits to moderation, in the console.
 
@@ -220,7 +235,8 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 rha hai push karne k liye", "main mai marge kar dena"). `main` moved forward to them with no merge commit:
 `fbbab16`, `6f8d934`, then `3417a28`. `3417a28` is the same tree as `eb2aaad` on `feat/wave-timer-doors-guide`, with
 the right message (`eb2aaad` got `fbbab16`'s message by mistake; no branch was force-pushed). CI passed for `eb2aaad`
-(run 51721129359, browser checks 7.5 min). The two feature branches are still on GitHub. Not uploaded to Playgama.
+(run 51721129359, browser checks 7.5 min). The two feature branches are still on GitHub. `main` went to the Playgama draft as
+`island-outbreak-1.0.0-b1-recorded-sound` (QA run four in the Playgama section); not published for qualification.
 
 From the branch `feat/wave-timer-doors-guide` (made from `feat/recorded-sound-and-clean-zombies` at `fbbab16`),
 after the owner played the LAN build and asked (2026-12-24): fix the lag "khi khi", the sound gone in Endless, a guide
@@ -276,7 +292,7 @@ the game on `main` stays as it is: "but new branch mai karo", "exiting game khra
 - **Checks**: sim-test (recordings, budget, a failed file keeping its recipe, phones' two takes, the score's moods,
   Blood off repainting every look); the `sound` e2e (recordings and music load in Chrome; with every MP3 answered 404
   the game bakes its recipes and plays on); the zip tools check every recorded file is in the zip.
-- Not uploaded to Playgama yet (a new archive needs the owner's QA and publish decisions again).
+- Uploaded to Playgama with the rest of `main` on 2026-12-25 (see the archive list in the Playgama section).
 
 On `main` before those: `e5d9ade`, the CI retry and flaky report. In `7230b7d`: version 1.0.0,
 build 1 in one place and signed Android releases (details below). In `88dd932`: the first-run tutorial, the drum rim, the quiet-play missions, the fire spark
