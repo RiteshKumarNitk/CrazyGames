@@ -29,7 +29,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // the server
 const server = spawn(process.execPath, [join(root, 'tools', 'serve.mjs'), String(PORT)], { stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise((res, rej) => { server.stdout.on('data', (d) => { if (String(d).includes('http://')) res(); }); server.on('exit', () => rej(new Error('the server stopped'))); setTimeout(() => rej(new Error('the server did not start')), 10000); });
-const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--hide-scrollbars', ...(process.env.CI ? ['--no-sandbox'] : [])] }); // CI runners (Linux) block Chrome's sandbox
+// sound as in an ordinary Chrome tab, pinned: none before the page has a gesture, unless a parent frame with one passes
+// it on (allow="autoplay"). Note that every page.evaluate counts as a gesture (see the autoplay scenario).
+const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'new', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--mute-audio', '--hide-scrollbars', '--autoplay-policy=document-user-activation-required', ...(process.env.CI ? ['--no-sandbox'] : [])] }); // CI runners (Linux) block Chrome's sandbox
 
 // a fresh page in its own browser context (its own storage, so no save leaks from one scenario to the next):
 // viewport, optional save, ?debug (and ?touch); waits for the main page. page.close() closes the context too.
@@ -764,13 +766,57 @@ const scenarios = {
     const open2 = await p.evaluate(() => !document.getElementById('panelSettings').classList.contains('hidden'));
     await p.evaluate(() => document.querySelector('#panelSettings [data-act=back]').click()); await sleep(300);
     await play(p); await p.evaluate(() => window.__dbg.calm());
+    // the HUD is drawn by the first frames of play, which a slow software renderer (CI) may not have shown yet
+    await p.waitForFunction(() => window.__dbg.state === 'play' && document.querySelector('#nades kbd'), { timeout: 120000 }).catch(() => {});
     const k = () => p.evaluate(() => window.__dbg.run.grenades), a = await k();
     await p.keyboard.press('KeyG'); await sleep(150); const b = await k();
-    await p.keyboard.press('KeyT'); await sleep(150); const d = await k();
-    const hint = await p.evaluate(() => document.querySelector('#nades kbd').textContent);
+    await p.keyboard.press('KeyT'); await p.waitForFunction((a) => window.__dbg.run.grenades !== a, { timeout: 30000 }, a).catch(() => {}); const d = await k();
+    const hint = await p.evaluate(() => { const e = document.querySelector('#nades kbd'); return e ? e.textContent : null; });
     check(open2 && a > 0 && b === a && d === a - 1 && hint === 'T', `controls: Grenade moved to T on a computer: G does nothing, T throws, the HUD shows T (${a}, ${b}, ${d}, ${hint})`);
     check(!D.errs.length, `controls: no page errors on the computer${D.errs.length ? `: ${D.errs[0]}` : ''}`);
     await p.close();
+  },
+  // the main page's sound (the owner: "jab tk maine screen par tap nhi kiya tab tk sound shuru hua he nhi"): a plain tab
+  // holds sound until a gesture, so the page starts and loads none and says a click starts it; a click or a key
+  // anywhere does; in a portal's frame that passes on the player's click (allow="autoplay") the music starts by itself
+  // Every page.evaluate counts as a gesture in Chrome, so these pages are only read once the game has logged its
+  // decision ('[sound] ...'); ?autoplay asks for the try (other checks start the sound at the first tap, as before)
+  async autoplay() {
+    const st = (f) => f.evaluate(() => { const S = window.__dbg.sfx(), t = document.getElementById('toast'); return { ctx: S.ctx ? S.ctx.state : null, loading: !!S.recP, music: !!(S.score && S.score.on), hint: t.classList.contains('show') ? t.textContent : '' }; });
+    const running = (f) => f.waitForFunction(() => { const S = window.__dbg && window.__dbg.sfx(); return !!(S && S.ctx && S.ctx.state === 'running'); }, { timeout: 30000 }).catch(() => {});
+    // a page that is not touched by a script until the game says what its sound did; page() runs on it
+    const untouched = async (page) => {
+      const ctx = await browser.createBrowserContext(), p = await ctx.newPage(), said = [], errs = [];
+      await p.setViewport({ width: 1280, height: 720 });
+      p.on('console', (m) => { const t = m.text(); if (t.startsWith('[sound]')) said.push(t); }); p.on('pageerror', (e) => errs.push(e.message));
+      try {
+        await page(p);
+        for (let i = 0; i < 1800 && !said.length; i++) await sleep(100);
+        return { p, said: said[0] || 'nothing in 180 s', errs, close: async () => { await p.close(); await ctx.close(); } };
+      } catch (e) { await p.close(); await ctx.close(); throw e; }
+    };
+    { const T = await untouched((p) => p.goto(`${URL}?debug&autoplay`, { waitUntil: 'load' }));
+      const a = await st(T.p);
+      check(/waits for a tap/.test(T.said) && !a.ctx && !a.loading && a.hint === 'Click anywhere for sound', `autoplay: a plain tab starts and loads no sound before a gesture, and says a click starts it (${T.said}, ${JSON.stringify(a)})`);
+      const [lx, ly] = await T.p.evaluate(() => { const r = document.querySelector('#title .logo').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+      await T.p.mouse.click(lx, ly); await running(T.p); const b = await st(T.p); // the game's name: no button
+      check(b.ctx === 'running' && b.loading && !b.hint, `autoplay: a click anywhere on the main page starts the sound and the hint goes (${JSON.stringify(b)})`);
+      check(!T.errs.length, `autoplay: no page errors${T.errs.length ? `: ${T.errs[0]}` : ''}`);
+      await T.close(); }
+    { const T = await untouched((p) => p.goto(`${URL}?debug&autoplay`, { waitUntil: 'load' }));
+      await T.p.keyboard.press('KeyZ'); await running(T.p); const k = await st(T.p);
+      check(k.ctx === 'running', `autoplay: a key starts the sound too (${JSON.stringify(k)})`);
+      await T.close(); }
+    { // a portal's page: the player clicks its Play, and it opens the game in a frame that may play sound (allow="autoplay")
+      const T = await untouched(async (p) => {
+        await p.setContent(`<!doctype html><body style="margin:0"><button id="go" style="position:fixed;left:0;top:0;width:240px;height:70px">Play</button><script>go.onclick = () => { const f = document.createElement('iframe'); f.allow = 'autoplay'; f.src = '${URL}?debug&autoplay'; f.style.cssText = 'border:0;width:100vw;height:100vh;display:block'; document.body.appendChild(f); go.remove(); };</script>`);
+        await p.mouse.click(120, 35);
+      });
+      const frame = T.p.frames().find((x) => x.url().startsWith(URL));
+      let c = { frame: false };
+      if (frame) { await frame.waitForFunction(() => { const S = window.__dbg.sfx(); return !!(S.ctx && S.score && S.score.on); }, { timeout: 60000 }).catch(() => {}); c = await st(frame); }
+      check(/plays on the main page/.test(T.said) && c.ctx === 'running' && c.music && c.loading && !c.hint, `autoplay: in a portal's frame that passes on the player's click, the main page's music starts with no tap in the game (${T.said}, ${JSON.stringify(c)})`);
+      await T.close(); }
   },
   // the recorded sounds (public/audio) load after the first tap and take the recipes' place, and the recorded music
   // takes over from the generative score; with every sound file failing, the game keeps its own sound and plays on

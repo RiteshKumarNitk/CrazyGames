@@ -143,7 +143,10 @@ a locked mode that says what opens it, Run setup, Unlocks that scroll by finger,
 finger, the stick coming to a thumb, the player keeping speed in slow motion, the guide's six tabs) and the tutorial
 (its three steps on a new save, Skip tapped over the phone controls, none on a played save, a quiet break counted),
 and the countdown (wave 1 starting by itself after a minute, a 30 s break, a minute before the boss with its banner,
-N still starting it sooner, the sound back after a pause and Save and quit), each in a fresh browser profile.
+N still starting it sooner, the sound back after a pause and Save and quit), and when the sound starts (none and
+nothing loaded in a plain tab before a gesture, the "Click anywhere for sound" hint, a click or a key starting it, the
+music with no tap in a portal-like frame with `allow="autoplay"`), each in a fresh browser profile. Chrome runs with
+`--autoplay-policy=document-user-activation-required`, as an ordinary tab.
 `node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
 not frame rates.
 
@@ -356,9 +359,18 @@ waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in 
   tail and echoes), makes the loops seamless, and writes the files, `src/audio/recorded-list.js` and the credits;
   `tools/audio/sources.json` pins each source file (mirror, path, SHA-256) and `tools/audio/fetch.mjs` downloads them
   (`node tools/audio/fetch.mjs`, then `FFMPEG=<ffmpeg> node tools/audio/build.mjs`; ffmpeg needs libmp3lame).
-  After the first tap the game fetches and decodes them six at a time, the sounds of the first seconds of play first,
+  Once the sound starts the game fetches and decodes them six at a time, the sounds of the first seconds of play first,
   at the rate each needs (16-32 kHz), into the bank: about 11.7 MB decoded on a computer, 10.1 MB on a phone (two
   takes each). This meets Playgama's rule 3.3.2 ("Sound synthesized in code ... is not accepted").
+- **When the sound starts** (`soundEarly` in main.js, `Sfx.early`): as soon as the main page shows, the game tries to
+  start the sound. Where the browser lets a page play sound by itself (a portal that opens the game in a frame with
+  `allow="autoplay"` after the player's click on its page, an app's web view, a site the player often plays on), the
+  main page's music starts with no tap. A plain browser tab plays no sound before the page gets a tap, click or key,
+  whatever the page does (Chrome's and Safari's rule): there the try is closed again at once, a hint says "Tap
+  anywhere for sound" ("Click" on a computer) for 5 s, and the first tap, click or key anywhere starts the sound (a key
+  did not before). Not tried on an iPhone or iPad (older iOS starts only sound made in a tap) or with the sound off. A
+  context made during an ad or the pause menu starts quiet. The `autoplay` e2e checks a plain tab (no sound and nothing
+  loaded before a gesture, the hint, a click, a key) and a portal-like frame (the music with no tap in the game).
 - **The fallback** (`src/audio/synth.js`): the original procedural recipes stay. A sound plays its recipe live until
   its recording is in; if a recording is not in within 4 s of the first tap its recipe is baked meanwhile and the file
   replaces it when it comes; and a sound whose files fail (a blocked download, a decoder that refuses them) keeps its
@@ -459,10 +471,11 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
   to build on a fast computer; its vertex key is a number now, not text (25% faster, the looks unchanged).
 - **Shaders before the main page** (`prewarm` in main.js): while the loading screen is up, the island, one zombie
   of each type and the hands with the pistol and the saved gun are compiled (`compileAsync`, at most 4 s). They
-  used to compile in the first frames of play, 0.3-0.45 s stuck on a fast computer. The audio context is also
-  made while loading (`Sfx.prepare`, silent until the first tap; not on an iPhone or iPad), as opening the audio
-  device took 0.3 s on the Play tap on a Windows computer. A frame's time step is never negative (after a card or
-  Resume the clock could run back a moment).
+  used to compile in the first frames of play, 0.3-0.45 s stuck on a fast computer. No audio context is made while
+  loading: one made at load ran from the start in headless Chrome on Linux, a page took twice as long to load there,
+  and CI's browser checks timed out (the main page's try above comes after loading, and is closed at once where the
+  browser holds the sound). A frame's time step is never negative (after a card or Resume the clock could run back a
+  moment).
 - **Sound memory**: phones and tablets keep 2 takes of each sound instead of up to 5: 10.1 MB of decoded
   recordings against 11.7 MB on a computer (`npm test` keeps both under budget; the browser check measured 11.7 MB),
   plus one music loop (at most 4.8 MB at a phone's 16 kHz).

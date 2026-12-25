@@ -230,13 +230,31 @@ and zombies at the doorway "na ki diwaro par":
   (`blockedKind` in `src/collision.js`), and a zombie follows the field when a wall is in its way even close by
   (`viaField` in `src/zombies.js`). Sim-test checks both with a sealed bungalow (both failed on the old code).
 - **Guide** (`src/guide.js`, `GuidePanel`): How to play has six tabs built from the game's tables.
-- **Lag**: shaders compiled during loading (`prewarm`), the audio context made during loading (`Sfx.prepare`), the look
-  warm-up on a time budget (`warmFrame`, `WARM`), a faster vertex key in `shape()` (`posKey`, the 144 looks hashed
-  identical before and after), and a frame step that is never negative. Measured in headless Chrome with the GPU on a
-  fast Windows computer: the 0.25-0.45 s shader stall at the start of play and the 0.3 s audio-device stall at the Play
-  tap are gone from the profile. Not measured on a phone.
+- **Lag**: shaders compiled during loading (`prewarm`), the look warm-up on a time budget (`warmFrame`, `WARM`), a
+  faster vertex key in `shape()` (`posKey`, the 144 looks hashed identical before and after), and a frame step that is
+  never negative. Measured in headless Chrome with the GPU on a fast Windows computer: the 0.25-0.45 s shader stall at
+  the start of play is gone from the profile. Not measured on a phone.
+- **CI failure of `6f8d934`** (the owner's commit of the above, run 51645388684): the browser checks took 30.3 min
+  instead of 7.9 and `controls` and `sound` timed out. That commit also made the audio context while loading
+  (`Sfx.prepare`, to save the 0.3 s audio-device stall at the Play tap). In a Debian Chromium container (Docker,
+  `--use-angle=swiftshader`, as CI) a page with that context loaded in 6.5 s on average against 3 s with no audio
+  context (40 pages each), so it was taken out again; sim-test checks that no context exists while loading.
+  **Trap**: never keep an AudioContext alive before the sound may start. Docker frame rates (0.3-5 fps) were too noisy
+  to compare builds, and the old code fails `controls` there too (the HUD is not drawn within `play()`'s 1.2 s, now
+  it waits for the HUD), so only CI can confirm the fix. CI now also posts every scenario's time as one notice.
+- **Sound on the main page without a tap** (the owner, 2026-12-25: "jab tk maine screen par tap nhi kiya tab tk sound
+  shuru hua he nhi home screen par ... fix it"): a plain browser tab cannot play sound before a gesture (Chrome and
+  Safari rule; checked: a direct tab's context stays 'suspended', a cross-site frame with `allow="autoplay"` after a
+  click on its parent runs). `soundEarly` / `Sfx.early` try once the main page shows: kept if it runs, closed at once if
+  held, then a 5 s "Tap anywhere for sound" toast; a key now starts the sound too. **Traps**: every puppeteer
+  `page.evaluate` counts as a gesture, so `soundEarly` skips the try under `navigator.webdriver` unless the URL has
+  `autoplay`, and the `autoplay` e2e reads its pages only after the game logs `[sound] ...`. e2e pins Chrome's ordinary
+  policy (`--autoplay-policy=document-user-activation-required`; Windows Chrome and Debian Chromium behave the same
+  with or without it: a direct tab 'suspended', the frame 'running'). An earlier note that headless Linux let pages
+  start sound freely was wrong: the probe had read the page with `evaluate` first. Whether CrazyGames' and Playgama's
+  frames pass autoplay on was not checked.
 - The Dawn and nightfall banners now say when a boss or a horde comes next (they used to hide its banner).
-- Not uploaded to Playgama; not committed until the owner says so.
+- The owner committed and pushed all of the above themselves as `6f8d934` ("asa"). Not uploaded to Playgama.
 
 On the branch `feat/recorded-sound-and-clean-zombies` (from `main` at `4ce872a`; the owner asked for a new branch so
 the game on `main` stays as it is: "but new branch mai karo", "exiting game khrab nhi hona chaiye"), after the owner's
