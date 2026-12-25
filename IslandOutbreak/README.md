@@ -256,6 +256,36 @@ run, `&gfx=high` (or `low`, `medium`) overrides the graphics setting, and `windo
 `weather('fog')`, `tod(0.5)` (time of day: 0 day, 0.5 sunset, 1 night), `cam([x, y, z], [x, y, z])` for a
 fixed camera (`cam()` lets go) and `env.props.spots` (where each checkpoint, camp, campsite and cabin is).
 
+## Promo video and store screenshots (`tools/promo/`, `promo/`)
+The videos are filmed from the real game, not drawn: headless Chrome with the GPU plays scripted shots through the
+`?debug` API, frame by frame in virtual time, and records every sound the game plays on the way.
+```
+FFMPEG=/path/to/ffmpeg npm run promo                 # build, then both videos and the screenshots into promo/
+FFMPEG=/path/to/ffmpeg npm run promo -- landscape    # only one: vertical or landscape
+FFMPEG=/path/to/ffmpeg npm run promo:render          # text or music changed: mix and render the last capture again
+npm run promo -- --out somewhere/                    # anywhere but promo/, for a try
+```
+- `promo/island-outbreak-promo-9x16.mp4` (1080x1920) for Instagram Reels and YouTube Shorts; the call to action says
+  "link in bio" and sits above a Reels caption.
+- `promo/island-outbreak-trailer-16x9.mp4` (1920x1080) the store trailer; `promo/screens/*.jpg` (1920x1080, no text)
+  the store screenshots, frames of the same capture.
+- Both are about 22 s: a night horde, scoped headshots, the flamethrower, a fuel drum blast, a wave 10 boss, and an
+  end card on the main page's island with the logo. H.264 and AAC at -14 LUFS, the moov first (Playgama wants a
+  non-fragmented MP4).
+- **To change them, edit `tools/promo/shots.mjs` only**: the shots (where, which zombies, which gun, how the camera
+  aims), the cut, the text of each format, the screenshots' frames and the music. Its header says how a shot works.
+  A capture takes about 3 minutes a format on a computer with a GPU (both videos about 5 minutes); a change of text
+  or music needs only `promo:render` (about 30 s).
+- The sound is the game's own: `shim.js` logs every sound start with its gain, pan and rate, and `mix.mjs` plays them
+  again at the same times, without the game's music, under a CC0 track from `public/audio` (`music_boss_1.mp3`, the
+  boss loop) and a rain bed under the rainy shots.
+- The capture plays a seeded save (tutorial done, Blood off, 2500 coins), keeps the player's health and ammo full, and
+  sets waves, light and weather from the debug API. Zombie AI is random, so two captures differ a little; the drum
+  shot finds its own blast frame for the "BOOM!".
+- Needs Google Chrome (`CHROME_PATH`), ffmpeg (`FFMPEG` or on the PATH) and the Impact font (`PROMO_FONT`; Windows
+  and macOS have it). The capture's frames and sound logs stay in `.promo-work/` (git-ignored, about 300 MB).
+- A new video adds about 20 MB to the repository each time it is committed: commit the ones that were published.
+
 ## Island environment (`src/env/`)
 Scenery, light and weather on top of the Island Rush island. None of it touches gameplay: props have no
 collision, nothing is added to walkable ground, zombie paths, bullet rays, waves, AI or damage, and the
@@ -756,6 +786,9 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   own tables (zombie types and the wave each first comes in, guns, camp, barricade, upgrades, the break), keys on a
   computer and button names on a phone.
 - `tools/sim-test.mjs` the Node tests (`npm test`); `tools/e2e.mjs` the browser checks (`npm run e2e`).
+- `tools/promo/` the promo videos (`npm run promo`, see above): `shots.mjs` what they show, `make.mjs` the command,
+  `capture.mjs` the filming, `shim.js` virtual time and the sound log, `helpers.js` the shots' page helpers,
+  `mix.mjs` the sound, `render.mjs` the text and the encode. `promo/` the finished videos and screenshots.
 - `tools/version.mjs` the version in step everywhere; `src/version.js` written by it. `tools/android.mjs` the
   Android debug and signed release builds and the upload key.
 - `src/touch.js` phone controls. `src/collision.js` solid shapes. `src/nav.js` zombie flow field. `src/arena.js` the play area checks.

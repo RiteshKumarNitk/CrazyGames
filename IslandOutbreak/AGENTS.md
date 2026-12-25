@@ -100,6 +100,12 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   it does not. A free share boost (3 days, about 50 plays; 3 free per organization, lifetime) was offered and not
   started: `start_qualification_traffic` needs the owner's yes. A later archive needs the QA and publish questions
   again, and its publish an `updateNote`.
+- **Store media** (2026-12-25, the owner: "english version bna do and playgama par upload karo"): the form has the
+  trailer `promo/island-outbreak-trailer-16x9.mp4` (media `cmy2uwk8c0768lq0hhkir77oh`) and the five
+  `promo/screens/*.jpg`, besides the three covers; the media step is DONE. Screenshots reach the catalog with the next
+  update or submit, the trailer only with a submit a moderator publishes. After the upload the console marks the
+  qualification page CHANGED (the form differs from its live revision); publishing it again needs the owner's yes.
+  The vertical `promo/island-outbreak-promo-9x16.mp4` is for the owner's Instagram and YouTube, not Playgama.
 - Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
   one question. Only the owner submits to moderation, in the console.
 
@@ -127,7 +133,12 @@ npm run crazygames         # build, then check and write release/island-outbreak
 npm run playgama           # build, then check and write release/island-outbreak-playgama.zip (exit 2: not ready to submit)
 node tools/audio/fetch.mjs                                # the pinned CC0 sources (123 MB) into .audio-cache/
 FFMPEG=/path/to/ffmpeg node tools/audio/build.mjs         # remake public/audio, recorded-list.js, SOUND_CREDITS.md
+FFMPEG=/path/to/ffmpeg npm run promo        # build, then film both promo videos and the store screenshots into promo/
+FFMPEG=/path/to/ffmpeg npm run promo:render # text or music changed in tools/promo/shots.mjs: render the last capture again
 ```
+The promo videos are filmed from the game (README: "Promo video"); change them in `tools/promo/shots.mjs` only. Try
+a change with `--out` somewhere outside `promo/`, so the committed files stay the published ones until the owner
+has seen the new video.
 The sound build is reproducible: a fresh `fetch.mjs` download built the same 191 files byte for byte (ffmpeg 7 with
 libmp3lame; another ffmpeg version may encode slightly different bytes, which is harmless).
 
@@ -235,6 +246,8 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 - Modes, daily and weekly mutators: `src/modes.js`. Records, melee and rules: `src/gameplay.js`.
 - Danger arrows and subtitles: `src/alerts.js`. SDK, ads, saves (CrazyGames Data, Capacitor Preferences,
   localStorage): `src/sdk.js`.
+- Promo videos and store screenshots: `tools/promo/` (the tool; `shots.mjs` is what they show), `promo/` (the
+  finished files).
 
 ## State at handoff
 

@@ -2,6 +2,8 @@ node_modules/
 IslandOutbreak/release/
 # the CC0 source recordings tools/audio/fetch.mjs downloads (the built sounds are in IslandOutbreak/public/audio)
 IslandOutbreak/.audio-cache/
+# the promo capture's frames and sound logs (tools/promo; the finished videos are in IslandOutbreak/promo)
+IslandOutbreak/.promo-work/
 # signing keys and their passwords never go in git
 *.jks
 *.keystore
