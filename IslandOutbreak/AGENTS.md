@@ -93,6 +93,13 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   **QA trap**: in a long run (about an hour) the puppeteer connection to the QA Chrome dropped; the Chrome kept running,
   and a second driver joined it with `puppeteer.connect` (the port is in the profile's `DevToolsActivePort`), added the
   sensors and the scene hook again for later reloads, and every answer was still there.
+- **Published for qualification** on 2026-12-25 (the owner: "haan commit push kar do aur publish bhi kar do"): the
+  `-recorded-sound` archive is live at `https://playgama.ai/play/jquq7atb6fozzv` (site `jquq7atb6fozzv`, anyone with
+  the link can play). Playgama's content check was WAITING (usually within a business day). The game goes to review by
+  itself once it meets its qualification targets; it is unpublished 30 days after the owner last acted on the page if
+  it does not. A free share boost (3 days, about 50 plays; 3 free per organization, lifetime) was offered and not
+  started: `start_qualification_traffic` needs the owner's yes. A later archive needs the QA and publish questions
+  again, and its publish an `updateNote`.
 - Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
   one question. Only the owner submits to moderation, in the console.
 
@@ -236,7 +243,7 @@ rha hai push karne k liye", "main mai marge kar dena"). `main` moved forward to 
 `fbbab16`, `6f8d934`, then `3417a28`. `3417a28` is the same tree as `eb2aaad` on `feat/wave-timer-doors-guide`, with
 the right message (`eb2aaad` got `fbbab16`'s message by mistake; no branch was force-pushed). CI passed for `eb2aaad`
 (run 51721129359, browser checks 7.5 min). The two feature branches are still on GitHub. `main` went to the Playgama draft as
-`island-outbreak-1.0.0-b1-recorded-sound` (QA run four in the Playgama section); not published for qualification.
+`island-outbreak-1.0.0-b1-recorded-sound` (QA run four in the Playgama section) and is published for qualification.
 
 From the branch `feat/wave-timer-doors-guide` (made from `feat/recorded-sound-and-clean-zombies` at `fbbab16`),
 after the owner played the LAN build and asked (2026-12-24): fix the lag "khi khi", the sound gone in Endless, a guide
