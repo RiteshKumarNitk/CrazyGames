@@ -2,7 +2,7 @@
 
 Read this before changing anything. It holds what the code and README do not: how the owner works, the rules
 that must not break, the current state, and the traps already found. README.md describes every feature and file;
-IOS.md covers the iOS app. Last updated 2026-12-24.
+IOS.md covers the iOS app. Last updated 2026-12-25.
 
 ## The project in one paragraph
 
@@ -41,8 +41,8 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
 - Startup order (Bridge required step 2): the Playgama page is `<html class="pgWait">` and stays blank until
   `Platform.init()` is done (`boot()` removes the class); loading progress goes out through
   `Platform.loadingProgress` (`bridge.setGameLoadingProgress`), 100 just before `game_ready`.
-- **Rule 3.3.2** (sound as ogg or mp3 files, "Sound synthesized in code ... is not accepted"): met on the branch
-  `feat/recorded-sound-and-clean-zombies` (not merged into `main` yet). The owner chose CC0 packs on 2026-12-24
+- **Rule 3.3.2** (sound as ogg or mp3 files, "Sound synthesized in code ... is not accepted"): met by the branch
+  `feat/recorded-sound-and-clean-zombies`, on `main` since 2026-12-25. The owner chose CC0 packs on 2026-12-24
   ("CC0 packs (Recommended)"). Every sound and the music are CC0 recordings in `public/audio/` (see "Recorded
   sounds" below); the 61 procedural recipes and the generative score stay only as the fallback when a file fails.
   Rendering the synthesized sounds to files would not have met the rule's intent, so that was never done.
@@ -216,7 +216,13 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-On the branch `feat/wave-timer-doors-guide` (from `feat/recorded-sound-and-clean-zombies` at `fbbab16`, not merged),
+**Both branches below are on `main` since 2026-12-25** (the owner, after playing the LAN build: "abhi game ready lag
+rha hai push karne k liye", "main mai marge kar dena"). `main` moved forward to them with no merge commit:
+`fbbab16`, `6f8d934`, then `3417a28`. `3417a28` is the same tree as `eb2aaad` on `feat/wave-timer-doors-guide`, with
+the right message (`eb2aaad` got `fbbab16`'s message by mistake; no branch was force-pushed). CI passed for `eb2aaad`
+(run 51721129359, browser checks 7.5 min). The two feature branches are still on GitHub. Not uploaded to Playgama.
+
+From the branch `feat/wave-timer-doors-guide` (made from `feat/recorded-sound-and-clean-zombies` at `fbbab16`),
 after the owner played the LAN build and asked (2026-12-24): fix the lag "khi khi", the sound gone in Endless, a guide
 "kise kya banta hai", a wave timer instead of only N, a minute before a hard wave "room ko secure karne ka time do",
 and zombies at the doorway "na ki diwaro par":
@@ -225,7 +231,7 @@ and zombies at the doorway "na ki diwaro par":
   Stragglers now come after 50 s of a break (`STRAGGLE.after`). **Trap**: an e2e check that steps a long break must
   hold the countdown (`D.run.breakT = 1e9`, or `__dbg.calm()`), or the wave starts under it.
 - **Sound after Save and quit** (`soundBack` in `showTitle` and `startRun`): the pause menu's `sfx.suspend(true)` used
-  to stay for the whole visit (the bug is on `main` too).
+  to stay for the whole visit (the bug was on `main` too until this merge).
 - **Zombies to the doorway, not the walls**: barricades cost `BARRICADE_COST` in the NavField instead of being solid
   (`blockedKind` in `src/collision.js`), and a zombie follows the field when a wall is in its way even close by
   (`viaField` in `src/zombies.js`). Sim-test checks both with a sealed bungalow (both failed on the old code).
@@ -254,9 +260,10 @@ and zombies at the doorway "na ki diwaro par":
   start sound freely was wrong: the probe had read the page with `evaluate` first. Whether CrazyGames' and Playgama's
   frames pass autoplay on was not checked.
 - The Dawn and nightfall banners now say when a boss or a horde comes next (they used to hide its banner).
-- The owner committed and pushed all of the above themselves as `6f8d934` ("asa"). Not uploaded to Playgama.
+- The owner committed and pushed the work before the CI fix themselves as `6f8d934` ("asa"); the CI fix and the
+  sound on the main page are `3417a28`.
 
-On the branch `feat/recorded-sound-and-clean-zombies` (from `main` at `4ce872a`; the owner asked for a new branch so
+From the branch `feat/recorded-sound-and-clean-zombies` (made from `main` at `4ce872a`; the owner asked for a new branch so
 the game on `main` stays as it is: "but new branch mai karo", "exiting game khrab nhi hona chaiye"), after the owner's
 "do these suggestions cahnges":
 - **Recorded sound** (Playgama rule 3.3.2): 94 CC0 sounds and loops, 191 MP3 files (2.7 MB) in `public/audio/`, made by
