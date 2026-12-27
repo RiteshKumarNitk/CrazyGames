@@ -121,7 +121,9 @@ npm test                    # runs the real game modules without drawing: ground
                             # classes, flashlight battery, knife reach, the roll, cover rays, barricades (solid,
                             # nav detour, breaking), flare lure, the objective schedule, haptics; crawlers,
                             # lost arms, the 12 zombie looks, mission outfits, gun skins and the emotes;
-                            # the second-chance rules and revive, and the one-time tips
+                            # the second-chance rules and revive, and the one-time tips; the Playgama
+                            # analytics (event names and fields, the performance sample's numbers, pauses
+                            # and hidden tabs left out, the version set before the Bridge starts)
 ```
 The same tests also cover the Climber, danger arrows and subtitles, the app save (Capacitor Preferences), the
 Howler, weekly mutators, gun mods and melee weapons, the survivor records, key rebinding, the safe grenade
@@ -145,7 +147,9 @@ finger, the stick coming to a thumb, the player keeping speed in slow motion, th
 and the countdown (wave 1 starting by itself after a minute, a 30 s break, a minute before the boss with its banner,
 N still starting it sooner, the sound back after a pause and Save and quit), and when the sound starts (none and
 nothing loaded in a plain tab before a gesture, the "Click anywhere for sound" hint, a click or a key starting it, the
-music with no tap in a portal-like frame with `allow="autoplay"`), each in a fresh browser profile. Chrome runs with
+music with no tap in a portal-like frame with `allow="autoplay"`), and the Playgama analytics with a stand-in Bridge
+(the version before `initialize`, run, wave, death and run-end events in `playgama`; the tutorial's step and Skip, Save
+and quit, and a performance sample in `telemetry`), each in a fresh browser profile. Chrome runs with
 `--autoplay-policy=document-user-activation-required`, as an ordinary tab.
 `node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
 not frame rates.
@@ -181,7 +185,30 @@ the Bridge by itself (`src/sdk.js`, `Platform.kind === 'playgama'`) and then:
   60 s by default), a rewarded ad for the second chance that pays only on the `rewarded` state; the game's sound is
   off from the ad request until the ad is over (on CrazyGames too);
 - starts with Settings > Blood off for a player who never chose (Playgama's QA files blood as sensitive content);
-- does not use Esc (in the menus, and the key-change prompt is cancelled by clicking its button again).
+- does not use Esc (in the menus, and the key-change prompt is cancelled by clicking its button again);
+- sets `bridge.gameVersion` (`1.0.0-b1`, `GAME_VERSION` in `src/sdk.js`) before `initialize`, so Playgama's error
+  reports and events say which build sent them;
+- sends its own analytics events (`src/telemetry.js`, through `bridge.analytics.send`; nothing off Playgama, nothing
+  from the attract demo), following Playgama's telemetry guide for agents. The Bridge already records the session,
+  `game_ready`, `gameplay_30s` and `gameplay_60s` (time after `game_ready`, not after Play), ads and purchases, so
+  those are never sent twice. The game's events:
+
+  | Event | When | Data |
+  |---|---|---|
+  | `tutorial_step` | a first-run tutorial step is done | `step_id` (move, shoot, search), `step_index` 1-3 |
+  | `tutorial_completed` | the last step is done | - |
+  | `tutorial_skipped` | Skip | the step it was on |
+  | `run_started` | Play, Retry or Continue | `mode`, `difficulty`, `class`, `continued`, `first_run` |
+  | `progression_started` | a wave starts (the wave is the game's level) | `step_id` wave, `step_index` (the wave), `mode`, `difficulty`, `wave_type` (normal, night, horde, boss) |
+  | `progression_completed` | the wave is cleared | the same, and `duration_sec` |
+  | `progression_failed` | the player goes down (a second chance may follow) | the same, `phase` (fight, or break before the wave), `reason` (the zombie kind that hit last, or acid), `revived` |
+  | `run_ended` | the run is over | `result` (died, extracted, quit from the pause menu), `wave`, `duration_sec`, `revived` |
+  | `performance_sample` | every 30 s of active play, and at a run's end after 10 s of play | fps average and 10th percentile, frame-time p50/p95/p99/max, frames over 50/100/250/500/1000 ms, active and wall-clock ms, long tasks (Chrome), lost WebGL contexts, `game_version`, `gfx`, `device` |
+
+  Every field is a number, a boolean or a word from the game's own tables (no names, free text or URLs; `clean()`
+  drops anything else). The performance sample counts only frames of play on a visible page: pause, menus, the cards
+  and a background tab are left out, and so is the first frame after them. The data is read with the Playgama
+  console's telemetry tools (`get_game_telemetry_analytics` and the rest), which the owner's agent can call.
 Everywhere, a mute button sits on the main page and in the pause menu, and on a phone How to play, the first wave's
 banner and Settings name the buttons instead of keys.
 The tool checks the rules from wiki.playgama.com/playgama/game-requirements that a build can show: index.html at the
@@ -778,6 +805,8 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   `tools/audio/build.mjs` makes them from the sources, `tools/audio/lib.mjs` its audio helpers (ffmpeg decoding and MP3 encoding, cuts, filters, the outdoor tail), `tools/audio/sources.json` the pinned source files, `tools/audio/fetch.mjs` downloads them into `.audio-cache/` (git-ignored).
 - `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
 - `src/sdk.js` the portal SDK wrapper (CrazyGames v3 or the Playgama Bridge v2, whichever the page loaded; own save key).
+- `src/telemetry.js` Playgama analytics: the funnel events (tutorial, run, wave started, cleared and failed, run end)
+  and the performance sample, with the fields each may carry.
 - `src/buildings.js` the sites, building templates, furniture and search spots. `src/heli.js` the drop-off helicopter.
 - `src/alerts.js` danger arrows and subtitles. `src/controls.js` the key list, defaults and rebinding. `tools/crazygames-zip.mjs` the CrazyGames zip and its checks. `tools/playgama-zip.mjs` the Playgama zip and its checks. `tools/zip-lib.mjs` the zip writer both use.
 - `src/gameplay.js` difficulty, classes, aim help, knife (and the melee weapons' numbers), records, flashlight battery, barricades, flares and wave

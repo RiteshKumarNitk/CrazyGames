@@ -56,14 +56,15 @@ const clearWave = (page) => page.evaluate(() => { const D = window.__dbg; for (l
 // a stand-in for the Playgama Bridge v2 (wiki.playgama.com/playgama/bridge-sdk): it records what the game sends and
 // lets a test fire the platform's events; store is the save held in Bridge storage
 const PG_MOCK = (store) => {
-  const H = {}, pg = (window.__pg = { msgs: [], sets: [], shows: [], store, log: [], emit: (e, v) => H[e] && H[e](v) });
+  const H = {}, pg = (window.__pg = { msgs: [], sets: [], shows: [], store, log: [], events: [], ver: null, emit: (e, v) => H[e] && H[e](v) });
   const E = { AUDIO_STATE_CHANGED: 'audio_state_changed', PAUSE_STATE_CHANGED: 'pause_state_changed', INTERSTITIAL_STATE_CHANGED: 'interstitial_state_changed', REWARDED_STATE_CHANGED: 'rewarded_state_changed' };
   // the Playgama page starts as <html class="pgWait"> (tools/playgama-zip.mjs); the stand-in puts the class on as the
   // game calls initialize, and logs whether the page was still blank then and whether a canvas was already there
   const blank = () => document.documentElement.classList.contains('pgWait') && !document.querySelector('#game canvas');
   window.bridge = {
     EVENT_NAME: E, device: { type: 'desktop' },
-    initialize: () => { document.documentElement.classList.add('pgWait'); pg.log.push(`init:${blank()}`); return new Promise((r) => setTimeout(() => { pg.log.push(`inited:${blank()}`); r(); }, 50)); },
+    analytics: { send: (n, d) => pg.events.push([n, d]) },
+    initialize: () => { pg.ver = window.bridge.gameVersion ?? null; document.documentElement.classList.add('pgWait'); pg.log.push(`init:${blank()}`); return new Promise((r) => setTimeout(() => { pg.log.push(`inited:${blank()}`); r(); }, 50)); },
     setGameLoadingProgress: (p) => pg.log.push(p),
     player: { isAuthorized: true, name: 'Tester', photos: ['https://example.com/a.png'] },
     platform: { id: 'playgama', isAudioEnabled: false, sendMessage: (m) => { pg.log.push(m); pg.msgs.push([m, !!document.getElementById('loading')?.classList.contains('hidden')]); }, on: (e, h) => { H[e] = h; } },
@@ -206,7 +207,50 @@ const scenarios = {
       return { state: D.state, n: D.save.metrics.revAd, local: localStorage.getItem('islandOutbreak.save') };
     });
     check(st2 === 'revive' && r3.state === 'play' && r3.n === 1 && r3.local === null, `playgama: a rewarded ad watched to 'rewarded' revives the player (${r3.state})`);
+    // Playgama analytics (src/telemetry.js): the version on the Bridge before initialize, and the funnel events of
+    // all the above, plus a wave started and cleared
+    const tm = await page.evaluate(async () => {
+      const D = window.__dbg, pg = window.__pg; D.player.maxHp = D.player.hp = 1e9;
+      D.wave(6); D.run.queue.length = 0; D.step(3); await new Promise((r) => setTimeout(r, 300));
+      return { ver: pg.ver, ev: pg.events };
+    });
+    const evN = tm.ev.map((e) => e[0]), evOf = (n) => tm.ev.filter((e) => e[0] === n).map((e) => e[1]), idx = (n, k = 0) => evN.indexOf(n, k);
+    const [rs1, rs2] = evOf('run_started'), [pf1, pf2] = evOf('progression_failed'), [re1] = evOf('run_ended'), ps = evOf('progression_started').pop(), pc = evOf('progression_completed').pop();
+    check(/^\d+\.\d+\.\d+-b\d+$/.test(tm.ver || ''), `playgama: the game's version is on the Bridge before initialize (${tm.ver})`);
+    check(rs1 && rs2 && rs1.mode === 'classic' && rs1.continued === false && rs1.first_run === false && typeof rs1.difficulty === 'string', `playgama: run_started for Play and for Retry, with the mode and difficulty; a save with a best wave is no first run (${JSON.stringify(rs1)})`);
+    check(pf1 && pf2 && pf1.step_id === 'wave' && pf1.step_index === 6 && pf1.phase === 'break' && pf1.reason === 'unknown' && pf1.revived === false, `playgama: progression_failed names the wave, the phase and the cause (${JSON.stringify(pf1)})`);
+    check(re1 && re1.result === 'died' && re1.wave === 5 && idx('run_ended') > idx('progression_failed') && idx('run_started', idx('run_ended')) > idx('run_ended') && evOf('run_ended').length === 1, `playgama: one run_ended (died) after Give up, before the Retry's run_started; none for the revived run (${JSON.stringify(re1)})`);
+    check(ps && ps.step_index === 6 && pc && pc.step_index === 6 && typeof pc.duration_sec === 'number' && idx('progression_completed') > evN.lastIndexOf('progression_started'), `playgama: a wave sends progression_started, then progression_completed when cleared (${JSON.stringify(pc)})`);
+    check(tm.ev.every(([, d]) => d && Object.values(d).every((v) => ['string', 'number', 'boolean'].includes(typeof v))), 'playgama: every event\'s data is flat (strings, numbers, booleans)');
     check(!errs.length, `playgama: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
+  // Playgama analytics on a new save: the tutorial's steps and Skip, then Save and quit after a few seconds of play
+  // (run_ended 'quit' and the performance sample of that play)
+  async telemetry() {
+    const { page, errs } = await open({ pre: { fn: PG_MOCK, arg: null } });
+    await play(page);
+    const t1 = await page.evaluate(async () => {
+      const D = window.__dbg, pg = window.__pg; D.calm(); D.step(2);
+      const tutAt = D.save.tut; D.run.walked = (D.run.walked || 0) + 6; D.step(3);
+      document.getElementById('tutSkip').click(); await new Promise((r) => setTimeout(r, 200));
+      return { tutAt, tut: D.save.tut, ev: pg.events.slice() };
+    });
+    const step = t1.ev.find((e) => e[0] === 'tutorial_step'), skip = t1.ev.find((e) => e[0] === 'tutorial_skipped'), rs = t1.ev.find((e) => e[0] === 'run_started');
+    check(t1.tutAt === 0 && rs && rs[1].first_run === true, `telemetry: a new save's first run sends run_started with first_run (${JSON.stringify(rs && rs[1])})`);
+    check(step && step[1].step_id === 'move' && step[1].step_index === 1 && skip && skip[1].step_id === 'shoot' && skip[1].step_index === 2 && t1.tut === 3, `telemetry: a tutorial step done and Skip, each with the step (${JSON.stringify([step && step[1], skip && skip[1]])})`);
+    await sleep(12000); // real seconds of play: the performance sample needs 10 s of it before a run's end sends it
+    const t2 = await page.evaluate(async () => {
+      const D = window.__dbg, pg = window.__pg, n = pg.events.length; pg.emit('pause_state_changed', true); // the platform pauses it, as a tab switch would
+      await new Promise((r) => setTimeout(r, 300)); const paused = D.state;
+      document.getElementById('btnQuit').click(); await new Promise((r) => setTimeout(r, 300));
+      return { paused, state: D.state, ev: pg.events.slice(n) };
+    });
+    const re = t2.ev.find((e) => e[0] === 'run_ended'), ps = t2.ev.find((e) => e[0] === 'performance_sample');
+    check(t2.paused === 'pause' && t2.state === 'title' && re && re[1].result === 'quit', `telemetry: Save and quit sends run_ended 'quit' (${JSON.stringify(re && re[1])})`);
+    const P = ps && ps[1];
+    check(P && P.target_fps === 60 && P.active_ms >= 10000 && P.window_ms >= P.active_ms && P.frame_count > 0 && P.fps_avg > 0 && P.frame_time_max_ms >= P.frame_time_p50_ms && /^\d+\.\d+\.\d+-b\d+$/.test(P.game_version) && P.device === 'desktop' && typeof P.gfx === 'string', `telemetry: the play before quitting goes out as one performance_sample (${P ? `${P.frame_count} frames, ${P.active_ms} ms active, ${P.fps_avg} fps avg` : 'none'})`);
+    check(!errs.length, `telemetry: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
   async extraction() {

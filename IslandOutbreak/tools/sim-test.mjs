@@ -35,7 +35,8 @@ import { buildProps } from '../src/env/props.js';
 import { DayNight } from '../src/daynight.js';
 import { rng } from '../src/island/util.js';
 import { Colliders, TREE_R, BAND } from '../src/collision.js';
-import { Platform, nativePrefs, pickSave, detectSdk, bridgeRaw } from '../src/sdk.js';
+import { Platform, nativePrefs, pickSave, detectSdk, bridgeRaw, GAME_VERSION } from '../src/sdk.js';
+import { Telemetry, EVENTS, TELEMETRY, clean, waveType, perfSample } from '../src/telemetry.js';
 import { playgamaHtml, BRIDGE, CONFIG as PG_CONFIG, WAIT_CSS as PG_WAIT_CSS } from './playgama-zip.mjs';
 import { threats, viewAngle, sideOf, Captions, CAP_GAP, CAP_TIME, initAlerts, THREAT } from '../src/alerts.js';
 import { NavField } from '../src/nav.js';
@@ -1259,10 +1260,11 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
 {
   check(detectSdk(null) === 'off' && detectSdk({ CrazyGames: { SDK: {} } }) === 'crazygames' && detectSdk({ bridge: { initialize() {} }, CrazyGames: { SDK: {} } }) === 'playgama', 'the Playgama Bridge on the page is found (and wins over a CrazyGames script)');
   check(bridgeRaw('{"a":1}') === '{"a":1}' && bridgeRaw({ a: 1 }) === '{"a":1}' && bridgeRaw(null) === null && bridgeRaw('') === null, 'a save from Bridge storage reads as text or as parsed JSON');
-  const H = {}, sets = [], shows = [], sent = [], local = {}, prog = [], order = []; let hold = null;
+  const H = {}, sets = [], shows = [], sent = [], local = {}, prog = [], order = [], tracked = []; let hold = null, verAtInit;
   const B = {
     EVENT_NAME: { AUDIO_STATE_CHANGED: 'a', PAUSE_STATE_CHANGED: 'p', INTERSTITIAL_STATE_CHANGED: 'i', REWARDED_STATE_CHANGED: 'r' },
-    initialize: async () => {}, device: { type: 'tablet' }, player: { isAuthorized: true, name: 'Tester', photos: ['https://example.com/a.png'] },
+    initialize: async () => { verAtInit = B.gameVersion; }, device: { type: 'tablet' },
+    analytics: { send: (n, d) => tracked.push([n, d]) }, player: { isAuthorized: true, name: 'Tester', photos: ['https://example.com/a.png'] },
     setGameLoadingProgress: (p) => { prog.push(p); order.push('progress'); },
     platform: { isAudioEnabled: false, sendMessage: (m) => { sent.push(m); order.push(m); }, on: (e, h) => { H[e] = h; } },
     storage: { get: async () => [JSON.stringify({ coins: 40 })], set: (k, v) => { sets.push(v[0]); return new Promise((res) => { hold = res; }); } },
@@ -1297,9 +1299,47 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   check(!r4 && !Platform.rewardedOk() && shows.length === 5 && q4 === '', 'Playgama: no rewarded ad is asked for where the platform has none (and the sound is left alone)');
   check(midgameOk({ sdk: true, adWatched: false, playT: 5, own: false }) && !midgameOk({ sdk: true, adWatched: false, playT: 5 }) && !midgameOk({ sdk: true, adWatched: true, playT: 5, own: false }), 'Playgama: the Bridge spaces interstitials (no minimum play time of ours there); never right after a rewarded one');
   check(Platform.bloodDefault === false, 'Playgama: Blood starts off for a player who never chose (its QA files blood as sensitive content)');
+  check(verAtInit === GAME_VERSION && /^\d+\.\d+\.\d+-b\d+$/.test(GAME_VERSION), `Playgama: the game's version (${GAME_VERSION}) is on the Bridge before initialize, so its error reports and events carry it`);
+  Platform.track('run_started', { mode: 'classic' });
+  check(tracked.length === 1 && tracked[0][0] === 'run_started' && tracked[0][1].mode === 'classic', 'Playgama: the game\'s own events go to bridge.analytics.send');
+  const an = B.analytics; delete B.analytics; let threw = false; try { Platform.track('run_started', {}); } catch (e) { threw = true; } B.analytics = an;
+  check(!threw && tracked.length === 1, 'Playgama: a Bridge without the analytics module gets no event and the game goes on');
   delete globalThis.window;
   Object.assign(Platform, { kind: 'off', ok: false, env: 'off', device: 'desktop', user: null, _bridgeRaw: null, _ready: false, _adCb: null, _listening: false, _saving: false, _pending: null, adShowing: false });
   check(Platform.bloodDefault === true, 'off Playgama, Blood still starts on');
+  { let threw = false; try { Platform.track('run_started', { mode: 'classic' }); } catch (e) { threw = true; } check(!threw && tracked.length === 1, 'off Playgama, no telemetry event goes anywhere'); }
+  // telemetry (src/telemetry.js): bounded names and data, and the performance sample of the Playgama telemetry guide
+  {
+    const names = Object.keys(EVENTS);
+    check(names.every((n) => /^[a-z]+(_[a-z0-9]+)*$/.test(n)) && ['tutorial_step', 'tutorial_completed', 'tutorial_skipped', 'run_started', 'run_ended', 'progression_started', 'progression_completed', 'progression_failed', 'performance_sample'].every((n) => names.includes(n)), 'telemetry: the funnel events have fixed snake_case names (a wave number never goes in a name)');
+    check(!names.some((n) => ['game_ready', 'gameplay_30s', 'gameplay_60s', 'core_session_end'].includes(n)), 'telemetry: nothing the Bridge already records (session, game_ready, gameplay time) is sent again');
+    const c = clean('progression_failed', { step_id: 'wave', step_index: 7, reason: 'brute', revived: true, duration_sec: 41.27, name: 'Tester', phase: 'a b', extra: { x: 1 }, mode: 'https://x.y/z' });
+    check(JSON.stringify(c) === JSON.stringify({ step_id: 'wave', step_index: 7, duration_sec: 41.3, reason: 'brute', revived: true }), `telemetry: only the event's own fields go out, flat, as numbers, booleans or short words (no names, free text or URLs): ${JSON.stringify(c)}`);
+    check(clean('level_3_done', {}) === null && clean('tutorial_completed', { a: 1 }) && !Object.keys(clean('tutorial_completed', { a: 1 })).length, 'telemetry: an unknown event is not sent; an event without fields carries nothing');
+    check(waveType({ boss: true }) === 'boss' && waveType({ horde: true }) === 'horde' && waveType({ night: true }) === 'night' && waveType({}) === 'normal' && waveType(null, 'boss') === 'boss' && waveType(null, 'first') === 'normal', 'telemetry: wave_type comes from the wave (or, in a break, the reason for its length)');
+    // 100 frames: 90 of 10 ms, 8 of 60 ms, one of 300 ms, one of 1200 ms
+    const fr = [...Array(90).fill(10), ...Array(8).fill(60), 300, 1200], S = perfSample(fr, { window_ms: 4000, version: 'v', extra: { gfx: 'low' } });
+    check(S.frame_count === 100 && S.active_ms === 2880 && S.window_ms === 4000 && S.target_fps === 60 && S.game_version === 'v' && S.gfx === 'low', 'telemetry: a performance sample counts the frames, the active and the wall-clock time, with the target and the version');
+    check(S.frame_time_p50_ms === 10 && S.frame_time_p95_ms === 60 && S.frame_time_p99_ms === 300 && S.frame_time_max_ms === 1200 && S.fps_p10 === 100 && S.fps_avg === 34.7, `telemetry: frame-time percentiles and fps (p10 of fps from the 90th percentile of frame time): ${JSON.stringify([S.frame_time_p50_ms, S.frame_time_p95_ms, S.frame_time_p99_ms, S.fps_p10, S.fps_avg])}`);
+    check(S.frames_over_50ms === 10 && S.frames_over_100ms === 2 && S.frames_over_250ms === 2 && S.frames_over_500ms === 1 && S.frames_over_1000ms === 1 && perfSample([]) === null, 'telemetry: the stutter counts per threshold (and no sample without frames)');
+    check(EVENTS.performance_sample.every((k) => /^[a-z0-9_]+$/.test(k)) && Object.keys(S).every((k) => EVENTS.performance_sample.includes(k)), 'telemetry: every field of the sample is one the event lists, so none is dropped on the way');
+    // the window: 16 ms frames, sent after 30 s of active play; inactive stretches and the frame after them never count
+    let t = 0; const out = []; const T = new Telemetry((n, d) => out.push([n, d]), { version: GAME_VERSION, extra: () => ({ device: 'desktop' }), now: () => t });
+    const run = (n, ms, active = true) => { for (let i = 0; i < n; i++) { t += ms; T.frame(ms, active); } };
+    run(1, 16); run(1000, 16); // the first frame ever is dropped (it may hold the load)
+    run(300, 16, false); t += 120000; T.gap(); run(1, 5000); // a pause, then a hidden tab: the frame after them is dropped
+    check(!out.length && T.frames.length === 1000, `telemetry: frames of pause, menus and a hidden tab never count, nor the frame right after (${T.frames.length} kept)`);
+    T.watchLongTasks(); T.longTask(80); T.contextLost();
+    run(900, 16);
+    check(out.length === 1 && out[0][0] === 'performance_sample' && out[0][1].frame_count === 1875 && out[0][1].window_ms > out[0][1].active_ms && out[0][1].game_version === GAME_VERSION && out[0][1].device === 'desktop', `telemetry: one sample per ~30 s of active play, over a wall-clock window that also holds the pauses (${JSON.stringify(out[0] && [out[0][1].frame_count, out[0][1].active_ms, out[0][1].window_ms])})`);
+    check(out[0][1].long_task_count === 1 && out[0][1].long_task_max_ms === 80 && out[0][1].webgl_context_loss_count === 1, 'telemetry: long tasks and a lost WebGL context of the window go in the sample');
+    run(100, 16); T.flush(); const n1 = out.length; run(700, 16); T.flush();
+    check(n1 === 1 && out.length === 2 && out[1][1].long_task_count === 0 && out[1][1].webgl_context_loss_count === 0, 'telemetry: a run that ends sends what it measured once there are 10 s of play, with counts of that window only');
+    const off = new Telemetry(() => out.push(1)); off.on = false; off.event('run_started', {}); for (let i = 0; i < 3000; i++) off.frame(16, true); off.flush(true);
+    check(out.length === 2 && TELEMETRY.window === 30000, 'telemetry: switched off (the demo, or not on Playgama), it measures and sends nothing');
+    const bad = new Telemetry(() => { throw new Error('transport'); }); let ok = true; try { bad.event('run_started', {}); } catch (e) { ok = false; }
+    check(ok, 'telemetry: a transport that throws never breaks the game');
+  }
   // CrazyGames: the same quiet from the request to the end, whether the ad plays, is stopped or never comes
   let cb = null; globalThis.window = { CrazyGames: { SDK: { ad: { requestAd: (t, c) => { cb = c; } } } } };
   Object.assign(Platform, { kind: 'crazygames', ok: true, adsOff: false, adblock: false });

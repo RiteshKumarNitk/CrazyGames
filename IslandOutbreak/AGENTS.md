@@ -2,7 +2,7 @@
 
 Read this before changing anything. It holds what the code and README do not: how the owner works, the rules
 that must not break, the current state, and the traps already found. README.md describes every feature and file;
-IOS.md covers the iOS app. Last updated 2026-12-25.
+IOS.md covers the iOS app. Last updated 2026-12-26.
 
 ## The project in one paragraph
 
@@ -106,6 +106,21 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   update or submit, the trailer only with a submit a moderator publishes. After the upload the console marks the
   qualification page CHANGED (the form differs from its live revision); publishing it again needs the owner's yes.
   The vertical `promo/island-outbreak-promo-9x16.mp4` is for the owner's Instagram and YouTube, not Playgama.
+- **Telemetry** (2026-12-26, the owner: "Analyze the player sessions ... add custom events for the game's key
+  steps"): Playgama's content check had PASSED. The live `-recorded-sound` build had only the Bridge's own events. In
+  20-26 Dec: 15 sessions and 9 users (likely the owner, Playgama's reviewers and link sharers: no boost was ever
+  started). Of them, 15 started loading, 12 reached `game_ready`, and 7 reached `gameplay_30s` and `gameplay_60s`,
+  which the Bridge counts from `game_ready`, not from Play. So the biggest drops were 3 sessions before the main page
+  and 5 within 30 s of it, and nothing showed whether a player pressed Play. Session durations came back as 0
+  (unavailable), and session facts were empty with no custom events. The only error group was 1 session at 17:20 UTC
+  on 25 Dec where WebGL could not be created (an Adreno 650 string with an NVIDIA driver, likely an emulator); the game
+  then throws at `new THREE.WebGLRenderer` and the player is left on the loading screen. That is not handled yet: the
+  idea of a "this device cannot run 3D" message is open. Reports of the live build carry an empty version.
+  The branch `feat/playgama-telemetry` adds `src/telemetry.js` (README: Playgama build, the event table),
+  `bridge.gameVersion` set before `initialize`, and the events in main.js. It reaches players only with a new archive,
+  which needs the QA and publish questions. Read the data with `get_game_telemetry_analytics`, then
+  `get_game_telemetry_event_analytics` per event (for example `progression_failed` by `step_index` and `reason`). Keep
+  the event names and fields; add a field only for a concrete question, and only bounded values.
 - Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
   one question. Only the owner submits to moderation, in the console.
 
@@ -246,6 +261,7 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 - Modes, daily and weekly mutators: `src/modes.js`. Records, melee and rules: `src/gameplay.js`.
 - Danger arrows and subtitles: `src/alerts.js`. SDK, ads, saves (CrazyGames Data, Capacitor Preferences,
   localStorage): `src/sdk.js`.
+- Playgama analytics events and the performance sample: `src/telemetry.js` (sent through `Platform.track` in `src/sdk.js`).
 - Promo videos and store screenshots: `tools/promo/` (the tool; `shots.mjs` is what they show), `promo/` (the
   finished files).
 

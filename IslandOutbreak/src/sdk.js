@@ -2,7 +2,10 @@
 // (wiki.playgama.com/playgama/bridge-sdk), whichever script the page loaded (npm run playgama swaps them).
 // With neither (or if the script is blocked) every call is a no-op and saves fall back to localStorage. In the iOS and Android apps the save also goes to the Capacitor Preferences plugin
 // (UserDefaults / SharedPreferences), which the system never clears the way it may clear a web view's localStorage.
+import { VERSION, BUILD } from './version.js';
 const KEY = 'islandOutbreak.save';
+// the build's label in Playgama's error reports and analytics (bridge.gameVersion), like the archive names: 1.0.0-b1
+export const GAME_VERSION = `${VERSION}-b${BUILD}`;
 // the native key-value store in the Capacitor apps, or null in a browser
 export function nativePrefs(w = typeof window !== 'undefined' ? window : null) {
   const C = w && w.Capacitor;
@@ -75,6 +78,8 @@ export const Platform = {
   // Playgama Bridge: initialise before anything else, take the device and player from it, and read the save once
   async _initBridge() {
     const B = window.bridge;
+    // the version first, before initialize: errors and events sent from then on carry it (the telemetry guide)
+    try { B.gameVersion = GAME_VERSION; } catch (e) { /* an older Bridge: reports go without a version */ }
     try {
       const r = await Promise.race([B.initialize().then(() => 'ok'), wait(10000, 'timeout')]);
       this.ok = r === 'ok'; this.env = this.ok ? 'playgama' : 'disabled';
@@ -102,6 +107,9 @@ export const Platform = {
   gameplayStart() { if (this._playing) return; this._playing = true; this.call(s => s.game.gameplayStart()); },
   gameplayStop() { if (!this._playing) return; this._playing = false; this.call(s => s.game.gameplayStop()); },
   happytime() { this.call(s => s.game.happytime()); },
+  // one of the game's own analytics events (src/telemetry.js) to Playgama: bridge.analytics.send (Bridge 2.3 and
+  // later); nothing anywhere else, and nothing from a Bridge without the analytics module
+  track(name, data) { this._bridge((B) => { if (B.analytics && typeof B.analytics.send === 'function') B.analytics.send(name, data); }); },
   // Video ads: resolves true only when the ad was watched to the end.
   // quiet(true) runs at the request and quiet(false) once it is over (finished, stopped, failed or timed out): the
   // game is silent from the moment it asks, as a platform may show its ad window before it reports the ad as started

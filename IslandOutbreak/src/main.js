@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { makeMaterials } from './island/util.js';
 import { Track, ISLAND1, CAMP } from './island/track.js';
 import { buildTerrain, buildWater, buildProps, buildVegetation, buildSky, buildLandmarks, QUALITY } from './island/world.js';
-import { Platform } from './sdk.js';
+import { Platform, GAME_VERSION } from './sdk.js';
+import { Telemetry, waveType } from './telemetry.js';
 import { Ground, aimAt } from './ground.js';
 import { Player } from './player.js';
 import { Zombie, findSpawn, spawnOk, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx, SLEEP, HELMET_PASS } from './zombies.js';
@@ -86,6 +87,21 @@ let lastWalkT = 0, wasGround = true, nearZ = 0, hurtRoll = 0;
 let touch = null; // the phone controls (null on a computer)
 let barrels = null; // fuel drums by the site buildings (src/barrels.js)
 let tut = null; // the first-run tutorial (src/tips.js)
+// Playgama analytics (src/telemetry.js): the funnel's key steps and a performance sample per ~30 s of play; it sends
+// only on Playgama (Platform.track), and never from the attract demo; boot() switches it on once the Bridge is up
+const telemetry = new Telemetry((n, d) => Platform.track(n, d), { version: GAME_VERSION, extra: () => ({ gfx: gfx ? gfx.level : 'unknown', device: Platform.device }) });
+telemetry.on = false;
+// the wave the player is in for the telemetry: the one being fought, or in a break the one coming next
+function waveData() {
+  const R = run.rules || {}, inWave = run.phase === 'fight' || run.phase === 'cleared';
+  return { step_id: 'wave', step_index: inWave ? Math.max(1, run.wave) : run.wave + 1, mode: R.mode, difficulty: R.difficulty || save.difficulty, wave_type: inWave ? waveType(run.W) : waveType(null, run.breakWhy) };
+}
+// a run is over (died, extracted, quit): its last event and whatever play the performance window holds
+function runEnded(result) {
+  const R = run.rules || {};
+  telemetry.event('run_ended', { result, mode: R.mode, difficulty: R.difficulty || save.difficulty, wave: Math.max(1, run.wave), duration_sec: Math.round(run.playT || 0), revived: !!run.revived });
+  telemetry.flush();
+}
 let emberK = 14; // sparks a second from each fire this frame (the fire budget, src/gameplay.js)
 const TOUCH = () => Platform.device !== 'desktop' || params.has('touch');
 const keys = {};
@@ -100,6 +116,7 @@ async function boot() {
   const progress = (p) => { bar.style.width = `${Math.round(p * 100)}%`; Platform.loadingProgress(p); };
   progress(0.02);
   await Platform.init();
+  telemetry.on = !DEMO && Platform.kind === 'playgama' && Platform.ok; // CrazyGames and the apps: no telemetry work at all
   // the Playgama page stays blank until the Bridge is up (its required startup order); see tools/playgama-zip.mjs
   document.documentElement.classList.remove('pgWait');
   progress(0.04);
@@ -128,6 +145,10 @@ async function boot() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = QUALITY.shadows; renderer.shadowMap.type = THREE.PCFShadowMap;
   $('game').appendChild(renderer.domElement);
+  if (telemetry.on) { // for the performance sample: a lost WebGL context, and the browser's long tasks where it reports them
+    renderer.domElement.addEventListener('webglcontextlost', () => telemetry.contextLost());
+    try { if (typeof PerformanceObserver !== 'undefined' && (PerformanceObserver.supportedEntryTypes || []).includes('longtask')) { telemetry.watchLongTasks(); new PerformanceObserver((l) => { for (const e of l.getEntries()) telemetry.longTask(e.duration); }).observe({ type: 'longtask' }); } } catch (e) { /* no long-task fields then */ }
+  }
   camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 2600);
   makeScene();
   makeMaterials();
@@ -201,7 +222,7 @@ async function boot() {
   home$ = new HomeMenu({ save, sfx, toast, onPlay, onPanel, onContinue: () => continueRun() });
   tips = new Tips(save); tips.key = K; refreshKeys();
   tut = new Tutorial(save);
-  $('tutSkip').addEventListener('click', (e) => { e.stopPropagation(); tut.skip(); Platform.save(save); tutFrame.key = null; toast('Tutorial skipped. Settings > Tips brings the hints back.', 2.4); });
+  $('tutSkip').addEventListener('click', (e) => { e.stopPropagation(); if (tut.active) telemetry.event('tutorial_skipped', { step_id: tut.step.id, step_index: tut.index + 1 }); tut.skip(); Platform.save(save); tutFrame.key = null; toast('Tutorial skipped. Settings > Tips brings the hints back.', 2.4); });
   caps = new Captions($('caps')); arrows = new ThreatArrows($('threat'));
   panels = {
     avatar: new AvatarEditor($('panelAvatar'), { save, sfx, onPreview: (a) => player.setAvatar(a), onSave, onClose, toast }),
@@ -441,7 +462,7 @@ function startRun(mode = 'classic', C = null) {
   Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [], spawnTier: {}, relocated: 0, idleT: 0, straggleT: 0, straggleMsg: false, pack: null });
   run.grenades = run.rules.grenades ?? 1 + save.camp.bench;
   Object.assign(run, { walked: 0, breakShots: 0, breakSearch: 0 }); update.lastP = null;
-  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, helmTip: false, screamTip: false, screams: 0, screamWoke: 0, alpha: null, alphaWarn: null, revived: false, adWatched: false, playT: 0, streak: 0, bestStreak: 0, lastKillT: -99, knife: 0, bosses: 0, extracted: false, extractBonus: 0 });
+  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, helmTip: false, screamTip: false, screams: 0, screamWoke: 0, alpha: null, alphaWarn: null, revived: false, adWatched: false, ended: false, lastBy: null, playT: 0, streak: 0, bestStreak: 0, lastKillT: -99, knife: 0, bosses: 0, extracted: false, extractBonus: 0 });
   if (C) { // back where the player left it: the same break, cards, guns, health and barricades
     run.wave = C.wave; Object.assign(run, C.r || {}); run.landId = C.land || 'camp';
     run.grenades = C.grenades ?? run.grenades; run.flares = C.flares || 0; run.battery = C.battery ?? 1;
@@ -475,6 +496,7 @@ function startRun(mode = 'classic', C = null) {
   { const F = C ? { n: 6, minD: 30 } : sleepersFor(save.landings && save.landings[run.landId]); placeSleepers(F.n, F.minD); } // the dead asleep in the buildings, none right next to the player (fewer where runs often end)
   snapRun();
   Platform.gameplayStart();
+  telemetry.event('run_started', { mode: R.mode, difficulty: R.difficulty || save.difficulty, class: run.cls, continued: !!C, first_run: !C && save.metrics.runs === 1 && !(save.best > 0) && !(save.kills > 0) }); // best and kills still hold the earlier runs (finishRun adds this one)
 }
 // the landing tally (Missions > Records): runs started there, deaths, best wave reached
 function landingStat(id, fn) {
@@ -595,6 +617,9 @@ function countUp(el, to, delay, prefix = '') {
   requestAnimationFrame(step);
 }
 function gameOver() {
+  // the player went down: where (the wave, or the break before one), how long into it, and what did it
+  const inWave = run.phase === 'fight' || run.phase === 'cleared';
+  telemetry.event('progression_failed', { ...waveData(), duration_sec: Math.round(inWave ? run.playT - (run.waveT0 ?? run.playT) : run.idleT || 0), phase: run.phase, reason: run.lastBy || 'unknown', revived: !!run.revived });
   state = 'dead'; fireHeld = false;
   if (!DEMO) landingStat(run.landId, (L) => { L.deaths++; });
   delete save.cont; Platform.save(save); // the run is over unless the second chance brings it back
@@ -608,6 +633,7 @@ function gameOver() {
 }
 // the game-over screen: best waves, missions, coins (after the second chance was turned down, or with none)
 function finishRun(delay = 900) {
+  if (!run.ended) { run.ended = true; runEnded(run.extracted ? 'extracted' : 'died'); }
   state = 'dead'; delete save.cont;
   if (!DEMO) landingStat(run.landId, (L) => { L.best = Math.max(L.best, run.wave); });
   const reached = Math.max(1, run.wave), cleared = Math.max(0, run.phase === 'fight' ? reached - 1 : reached);
@@ -714,6 +740,7 @@ function goHome() { // coins from kills are already in the save: keep them
     if (run.phase === 'break') snapRun(); // a fight in progress goes back to the break before it
     landingStat(run.landId, (L) => { L.best = Math.max(L.best, run.wave); });
     if (run.rules.mode !== 'daily') { const key = run.rules.mode === 'nights' ? 'bestNights' : 'best'; save[key] = Math.max(save[key] || 0, run.wave); }
+    if (!run.ended) { run.ended = true; runEnded('quit'); } // Save and quit from the pause menu
   }
   Platform.gameplayStop(); Platform.save(save); showTitle();
 }
@@ -800,6 +827,7 @@ function startWave(n) {
   run.breakShots = 0; run.breakSearch = 0;
   run.idleT = 0; run.straggleT = 0; run.straggleMsg = false; run.alphaWarn = null; run.noiseS = 0;
   run.wave = n; run.W = W; run.queue = W.queue.slice(); run.toSpawn = run.queue.length; run.phase = 'fight';
+  run.waveT0 = run.playT; telemetry.event('progression_started', waveData());
   run.maxAlive = Math.min(W.maxAlive, Platform.device === 'desktop' ? 40 : 20);
   run.spawnT = 0.5;
   ZOMBIE_MODS.speed = (W.night ? 1.15 : 1) * run.rules.zombieSpeed;
@@ -861,6 +889,7 @@ function updateWaves(dt) {
     run.toSpawn = run.queue.length;
   } else if (alive === 0 && !zombies.some((z) => !z.extra)) {
     run.phase = 'cleared'; run.cardT = 1.5;
+    telemetry.event('progression_completed', { ...waveData(), duration_sec: Math.round(run.playT - (run.waveT0 ?? run.playT)) });
     if (objective.cur && !objective.cur.done) toast('The bonus slipped away', 1.6);
     objective.clear();
     const b = Math.round(waveBonus(run.wave) * (run.W.night ? 1.5 : 1) * stats.coinMul * run.rules.coinMul);
@@ -1157,6 +1186,7 @@ function tutFrame() {
   const on = state === 'play' && !DEMO && tut && tut.active && player.hp > 0;
   if (on) {
     const s = tut.update(tutFacts());
+    if (s) { telemetry.event('tutorial_step', { step_id: s.id, step_index: tut.index }); if (!tut.active) telemetry.event('tutorial_completed'); }
     if (s) { sfx.pickup(); haptics.fire('build'); Platform.save(save); if (!tut.active) toast(run.phase === 'break' ? TUT_DONE(!!touch, K, clock(run.breakT)) : 'Tutorial done. Good luck out there.', 4); }
   }
   // the card waits while a banner (the landing's name, a wave, nightfall) is up: on a small screen they would overlap
@@ -1252,7 +1282,7 @@ function alphaWarning(camDir) {
 function caption(key, z = null) { if (save.subs && state === 'play') caps.say(true, key, z ? viewAngle(player.pos.x, player.pos.z, player.yaw, z.pos.x, z.pos.z) : null); }
 function acidHit(dmg, burn) {
   if (state !== 'play') return;
-  if (burn) { if (player.safe) return; player.damage(dmg * (run.rules.zombieDmg || 1)); run.lastHit = time; run.burnT -= 1 / 60; if (run.burnT <= 0) { run.burnT = 0.35; sfx.sizzle(); hud.hurt(); } if (player.hp <= 0) gameOver(); }
+  if (burn) { if (player.safe) return; run.lastBy = 'acid'; player.damage(dmg * (run.rules.zombieDmg || 1)); run.lastHit = time; run.burnT -= 1 / 60; if (run.burnT <= 0) { run.burnT = 0.35; sfx.sizzle(); hud.hurt(); } if (player.hp <= 0) gameOver(); }
   else { sfx.splash(0.35); zombieAttack(null, dmg); }
 }
 function hitmark(kind) { hud.hit(kind); }
@@ -1272,6 +1302,7 @@ function zombieAttack(z, dmg, blast = false) {
   if (z && z.lured && !blast) return; // it is biting at a flare
   if (player.safe) return; // mid-roll: it missed
   dmg *= run.rules.zombieDmg || 1;
+  run.lastBy = z && z.type ? z.type : 'acid'; // what hurt the player last (a zombie's kind, or a spitter's acid), for the telemetry
   player.damage(dmg); run.lastHit = time;
   sfx.hurt(); shake = 0.5; haptics.fire('hurt');
   let ang = null; // where it came from, on screen (0 ahead, + to the right)
@@ -1597,6 +1628,7 @@ function loop(now) {
   const raw = Math.max(0, (now - last) / 1000), dt = Math.min(0.05, raw); last = now;
   time += dt;
   adaptRes(Math.min(0.5, raw)); // the real frame time (dt is capped for the game)
+  telemetry.frame(raw * 1000, state === 'play' && !document.hidden); // the performance sample counts only frames of play
   if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive' && state !== 'extract') vm.render(renderer); return; } // debug: hold this moment
   if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1, ts = state === 'play' && !DEMO ? timeScale(dt) : 1, pts = ts < 1 ? playerScale(ts) : 1; for (let i = 0; i < n; i++) update(dt * ts, dt * pts); }
   else if (state === 'title') titleCam(dt);
@@ -1879,7 +1911,7 @@ function bindInput() {
   window.addEventListener('pagehide', () => Platform.save(save));
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (state === 'play' && !DEMO) pauseGame(); sfx.suspend(true); Platform.save(save); } // a phone may close a background app: keep coins and settings
-    else { if (state !== 'pause') sfx.suspend(false); last = performance.now(); }
+    else { if (state !== 'pause') sfx.suspend(false); last = performance.now(); telemetry.gap(); }
   });
   window.addEventListener('keydown', (e) => {
     keys[e.code] = true;
