@@ -1,7 +1,7 @@
 {
   "name": "island-outbreak",
-  "version": "1.0.0",
-  "buildNumber": 1,
+  "version": "1.0.1",
+  "buildNumber": 2,
   "private": true,
   "description": "Wave-based zombie survival shooter on the Island Rush island",
   "scripts": {
