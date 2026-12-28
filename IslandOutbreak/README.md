@@ -12,15 +12,23 @@ Done:
   rifle (aiming zooms the whole screen inside a lens ring, the world round it only dimmed, with four ticks and a red dot in the middle; goes through 2 zombies), crossbow (silent, through 3) or flamethrower (a cone of fire). Unlock in the Shop's Guns tab and equip one; supply drops hand
   out any gun for the run. Switch with 1 / 2 / Q / mouse wheel. All guns: hitscan from the crosshair, headshots x2, reload, recoil, muzzle flash, tracers,
   hit marker and damage numbers. Hills block bullets.
-- Walkers look like dead men: gaunt low-poly bodies, skull faces with sunken glowing eyes, hanging jaw,
-  broken teeth, rotting skin, torn dirty clothes, bare ribs on some (8 variants). They limp hunched,
-  one arm reaching, twitch, and work their jaw. No blood: hits throw up dry dust.
+- Walkers look like dead men: thin, hunched low-poly bodies in one piece (neck, shoulders, elbows, wrists, knees and
+  ankles joined, no collar), skull faces with sunken glowing eyes, an open jaw with sharp teeth, torn cheeks on some,
+  long clawed fingers, rotting skin, deep wounds, torn shirts and trousers with holes, bare ribs on some (12 looks).
+  Some carry a dislocated arm that hangs while the other reaches. They limp hunched, twitch, and work their jaw. With
+  Blood off hits throw up dry dust and the models carry no blood.
 - Walkers: rise out of the ground out of view, chase, keep space from each other, step around water,
   bite, flinch when hit, fall and turn into green smoke (no blood).
 - 5 zombie types, each with its own body and colour on the maps:
-  Walker (the crowd), Runner (sprints, weak, red eyes), Brute (huge, 450 HP, roars and charges,
-  smashes doors), Spitter (holds at 7-17 m and lobs acid; puddles burn), Bloater (swollen and glowing;
-  swells and explodes when close or when shot; the blast hurts zombies and doors too).
+  Walker (the crowd), Runner (sprints, weak; a slim woman in a torn black dress, long hair over half her face, one red
+  eye showing, leaning forward with her claws up), Brute (huge, 450 HP, roars and charges, smashes doors; broad
+  shoulders under cracked shoulder plates, heavy arms with big claws, the head low between the shoulders), Spitter
+  (holds at 7-17 m and lobs acid; puddles burn; sick green skin, a swollen throat with glowing growths and veins down
+  the chest, acid dripping from the jaw, a torn light dress), Bloater (a huge hanging belly that shakes as it walks,
+  thick arms held out, yellow blisters on the belly, arms and scalp; swells and explodes when close or when shot; the
+  blast hurts zombies and doors too). The body shapes are in `src/zombieFlesh.js` (`BUILD`, `CLAWS` in
+  `src/zombieModel.js`); the posture per type is in `GAIT` and `animate` in `src/zombies.js`. Speeds, health, hit
+  spheres and animation names did not change with the new bodies.
 - Wave table (`src/waves.js`): new types one at a time (Runner wave 2, Spitter 4, Brute 5, Bloater 6),
   every 3rd wave is a night, every 5th a horde. Endless: more zombies, a harder mix and more health.
 - Day and night: light, fog, sky, moon and stars blend over the break before a night wave.
@@ -40,7 +48,9 @@ Done:
   a gun). The card's icon then flies to its place in the HUD (coins, ammo, grenades, health, the gun), which
   pulses, and the pickup itself flies to you and shrinks. On a phone the cards sit left of the crosshair, under
   Start wave and clear of the stick and buttons. With reduced motion only the card shows.
-- Boss every 10th wave: The Abomination (4000 HP and up, a health bar at the top). Phase 1 ground
+- Boss every 10th wave: The Abomination (4000 HP and up, a health bar at the top; hunched under chitin plates grown
+  out of its chest, shoulders, back and limbs, bone spikes, horns and four eyes, a glowing core in a cage of ribs with
+  cracks spreading from it under the skin). Phase 1 ground
   slams (arms up first; jump or run), phase 2 below 60% throws rocks and calls up more dead, phase 3
   below 30% is enraged and charges. It breaks cabin doors in one hit but is too big to come in.
 - Upgrade cards after every wave (`src/cards.js`): pick 1 of 3 (click or 1/2/3). 15 cards, common,
@@ -569,6 +579,14 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
   fit in 6 ms a frame on the main page and, if Play comes first, one every 8th frame between waves, never in a
   frame already slower than 1/24 s (it was one every 3rd frame, a stutter while walking about). A look takes 3-8 ms
   to build on a fast computer; its vertex key is a number now, not text (25% faster, the looks unchanged).
+  The bodies of 2026-12-28 (smooth shapes, claws, teeth, growths) have about 3,100-4,100 triangles a look against
+  1,000-1,600 before (the Abomination 4,900 against 1,600; a hound 1,200 against 1,000), but fewer vertices (smooth parts share them: a walker 2,611 against 3,348). All 144 looks build
+  in 2.2 s in Node against 1.5 s before (about 15 ms a look against 10). Measured in Chrome with the GPU on a fast
+  computer, 36 zombies in view: 62-74 fps uncapped either way (median frame 12.6-14.5 ms after, 13.2-14.8 ms before);
+  loading to the main page 3.5-5.3 s after, 3.7-4.6 s before (8 loads each). With hounds, climbers, screamers,
+  firefighters, the Abomination and the Howler (36 in view): 79-99 fps after, 68-108 before; the slowest 5% of frames
+  18-28 ms after, 15-32 ms before (noisy; perhaps a little slower). `game.js` grew 19 KB (8.8 KB gzipped);
+  no images or libraries were added. Not measured on a phone.
 - **Shaders before the main page** (`prewarm` in main.js): while the loading screen is up, the island's shaders are
   compiled (`compileAsync`, at most 4 s); one zombie of each type and the hands with the pistol and the saved gun
   follow two frames after the main page shows (they used to hold the loading screen too). They used to compile in
@@ -695,11 +713,13 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   including hazmat suits and army fatigues.
 
 ## Zombies, bosses and modes added after Milestone 4
-- **Climber** (from wave 8, cyan eyes, bare and bony with hooked claws): quick, and it vaults barricades,
+- **Climber** (from wave 8, cyan eyes, bare and bony with hooked claws, long arms, its spine through the skin of its
+  back with cold blue veins beside it, trousers torn off below the knee): quick, and it vaults barricades,
   sandbags, fences and cars (anything up to 1.6 m: `CLIMB_TOP` in `src/collision.js`) instead of clawing at
   them. Cabin walls, doors, trees and rocks still stop it. Its mission is only dealt once you have reached wave 8.
 - **Hound** (from wave 7, in packs of three, more at night; orange-red eyes): a dead dog on four legs with mangy
-  fur, bare ribs and its spine showing through. It has a rig of its own shape (`HOUND` in `src/zombieModel.js`):
+  fur (bald grey patches), bare ribs on one flank and its spine showing through, a long snout with bare gums and teeth,
+  and black claws (since 2026-12-28 smooth shapes, not boxes). It has a rig of its own shape (`HOUND` in `src/zombieModel.js`):
   a gallop, a lunge with the jaws wide for the bite, and it falls on its side with its legs kicking. Fast (5.4 m/s)
   and weak (45 hp, 5 a bite). A pack rises together; each hound swings round to one side of you (3.4 m out) before
   it rushes in, so the danger arrows matter. Its head is low and out in front. Barks and snarls; "Snarling" in the
@@ -713,8 +733,8 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   It never takes you by surprise: 3.5 s before it comes you hear a deep howl far off ("An Alpha howls! Its pack is
   coming"; "An Alpha howls far off" in the subtitles), and a pulsing red ring marks the spot on both maps. It rises
   there. While it lives, the Alpha always shows on the mini map with a red ring round it, even at night.
-- **Firefighter** (from wave 11; orange eyes): a dead firefighter in a turnout coat with reflective bands, an air
-  tank, rubber boots and a red or yellow helmet. 160 hp, slow (1.55 m/s), 13 a hit. While the helmet is on, a
+- **Firefighter** (from wave 11; orange eyes): a dead firefighter in a turnout coat with reflective bands, burnt through
+  in patches with embers still glowing in them, an air tank, rubber boots and a red or yellow helmet. 160 hp, slow (1.55 m/s), 13 a hit. While the helmet is on, a
   headshot only puts 20% of its damage through (`HELMET_PASS` in `src/zombies.js`); the helmet takes 70 damage, then
   flies off away from the shot ("Helmet off! Now go for the head", once a run), bounces, lies on the ground for 8 s
   and sinks away (`Drops` in `src/zombies.js`, at most 4 at once); from then on headshots land in full.
@@ -722,14 +742,15 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - **Sleeping dog packs**: once you have reached wave 7, a run's sleepers sometimes (40%) include a pack of three
   hounds curled up on their sides in a barn or the warehouse, over 35 m away. Wake one and all three get up.
   A knife does not wake them, so you can thin a pack quietly.
-- **Screamer** (from wave 9; magenta eyes and a magenta-lit throat): gaunt and pale in a torn grey dress, with long
+- **Screamer** (from wave 9; magenta eyes and a throat swollen and lit magenta from inside, veins down it): gaunt and pale in a torn grey dress, with long
   stringy hair and a jaw that drops wide. Weak (70 hp, 6 a hit) and in no hurry (2.5 m/s): it closes to 15 m and
   stands and stares, and only fights if you come within 5 m. When it can see you within 34 m it screams (every 9 s,
   1.6 s long, a shrill high scream heard 75 m off): every sleeper within 30 m of it wakes, every other zombie there
   runs 30% faster for 4 s, and the next of the wave come sooner. The first scream of a run says so ("A Screamer
   woke 2! Shoot it first"). A mission (Silence 5 Screamers) once you have reached wave 9.
-- **The Howler** (every 20th wave instead of the Abomination; 10 and 30 stay the Abomination): a tall, lean boss
-  with green glowing cracks. It crouches, then leaps at where you stood and lands with a shockwave (roll or
+- **The Howler** (every 20th wave instead of the Abomination; 10 and 30 stay the Abomination): a tall, lean, hunched boss
+  with long arms, spines down its back, a throat split open and lit inside, and green cracks spreading under the skin
+  of its chest. It crouches, then leaps at where you stood and lands with a shockwave (roll or
   sidestep as it crouches); below 60% it stops to howl and runners and climbers come; below 30% it is frenzied and
   leaps more often. Boss bar, music, drops and missions work as for the Abomination.
 - **Weekly mutator** (`WEEKLY` in `src/modes.js`): one twist a week (ISO weeks, the same for everyone; every one
@@ -868,6 +889,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/modes.js` modes and daily challenge. `src/missions.js` missions. `src/camp.js` camp upgrades and models.
 - `src/ground.js` ground height and water depth (cabin floors included).
   `src/zombieModel.js` zombie models (one look per type, cached per type and variant; knees and elbows).
+  `src/zombieFlesh.js` the zombies' body-shape tools (trunk rings per type, skull and jaw, arms, clawed hands, legs, feet).
 - `src/sfx.js` the sound engine (recordings, the bank, voices, buses, ambience); `src/audio/` the procedural recipes, 3D placement, reload foley and both scores (see above); `src/audio/recorded-list.js` the recordings the game loads (generated).
 - `public/audio/` the recorded sounds (copied to `dist/audio/` by the build); `SOUND_CREDITS.md` their sources, authors and licence (CC0).
   `tools/audio/build.mjs` makes them from the sources, `tools/audio/lib.mjs` its audio helpers (ffmpeg decoding and MP3 encoding, cuts, filters, the outdoor tail), `tools/audio/sources.json` the pinned source files, `tools/audio/fetch.mjs` downloads them into `.audio-cache/` (git-ignored).

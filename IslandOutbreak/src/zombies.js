@@ -16,11 +16,11 @@ const DEAD_EYE = new THREE.MeshBasicMaterial({ color: 0x1a1a14 });
 // how each type moves: stride (thigh swing, rad), knee bend in the swing, crouch (bent knees), cadence
 // (base + per m/s), full (speed for a full stride), lean (spine hunch), sway (side to side), twist (shoulders)
 const GAIT = {
-  walker: { stride: 0.5, knee: 0.55, crouch: 0.08, base: 1.2, rate: 1.6, full: 1.2, lean: 0.38, sway: 0.07, twist: 0.12, breath: 1.6 },
-  run: { stride: 0.95, knee: 1.35, crouch: 0.15, base: 3, rate: 1.5, full: 2.5, lean: 0.2, sway: 0.05, twist: 0.25, breath: 3.2 },
-  brute: { stride: 0.42, knee: 0.6, crouch: 0.18, base: 1.1, rate: 1.3, full: 1.0, lean: 0.32, sway: 0.11, twist: 0.2, breath: 1.2 },
+  walker: { stride: 0.5, knee: 0.55, crouch: 0.13, base: 1.2, rate: 1.6, full: 1.2, lean: 0.5, sway: 0.07, twist: 0.12, breath: 1.6 },
+  run: { stride: 0.95, knee: 1.35, crouch: 0.2, base: 3, rate: 1.5, full: 2.5, lean: 0.4, sway: 0.05, twist: 0.25, breath: 3.2 },
+  brute: { stride: 0.42, knee: 0.6, crouch: 0.2, base: 1.1, rate: 1.3, full: 1.0, lean: 0.42, sway: 0.11, twist: 0.2, breath: 1.2 },
   spitter: { stride: 0.42, knee: 0.6, crouch: 0.3, base: 1.3, rate: 1.7, full: 1.1, lean: 0.42, sway: 0.05, twist: 0.08, breath: 2.2 },
-  bloater: { stride: 0.32, knee: 0.35, crouch: 0.05, base: 1.3, rate: 1.6, full: 0.9, lean: 0.12, sway: 0.14, twist: 0.05, breath: 1.4 },
+  bloater: { stride: 0.32, knee: 0.35, crouch: 0.1, base: 1.3, rate: 1.6, full: 0.9, lean: 0.16, sway: 0.14, twist: 0.05, breath: 1.4 },
   boss: { stride: 0.45, knee: 0.55, crouch: 0.15, base: 1.0, rate: 1.1, full: 1.2, lean: 0.3, sway: 0.1, twist: 0.18, breath: 1.0 },
 };
 // how far below the hip the lower foot reaches, for planting the feet on the ground
@@ -550,7 +550,7 @@ export class Zombie {
     }
     // body: sway, shoulder twist, hunch, breathing, flinch, the attack's rear and lunge
     R.body.rotation.set(0, 0, Math.sin(this.walkT) * G.sway * (0.4 + m) + (limp ? (limpL ? 0.05 : -0.05) : 0) + 0.12 * stg * this.stagS);
-    let lean = run ? (charging && st !== 'run' ? 0.6 : 0.55 * m + 0.2) : G.lean;
+    let lean = run ? (charging && st !== 'run' ? 0.6 : 0.45 * m + G.lean) : G.lean; // a runner leans in even standing, ready to go
     if (st === 'brute' && charging) lean = 0.6;
     const pushing = living && (this.pushT > 0 || (this.stuckT || 0) > 0.05);
     lean += 0.03 * br * still - (st === 'brute' || st === 'boss' ? 0.25 : 0.2) * wind + (st === 'brute' || st === 'boss' ? 0.35 : 0.25) * strike - 0.3 * stg + F.x + (pushing ? 0.08 : 0);
@@ -560,20 +560,21 @@ export class Zombie {
     let sL = -0.25, sR = -0.25, eL = -0.2, eR = -0.2, zL = -0.1, zR = 0.1;
     if (st === 'run') {
       if (living && dist < 4) { sL = -1.4 + Math.sin(this.walkT * 2) * 0.1; sR = -1.5 - Math.sin(this.walkT * 2) * 0.1; eL = eR = -0.25; } // grabbing
-      else { sL = -ph * m * 1.0 - 0.25; sR = ph * m * 1.0 - 0.25; eL = eR = -1.45 * m - 0.3; zL = -0.15; zR = 0.15; } // pumping
+      else { const rdy = 1 - m; sL = -ph * m * 1.0 - 0.25 - 0.55 * rdy; sR = ph * m * 1.0 - 0.25 - 0.45 * rdy; eL = eR = -1.45 * m - 0.3 - 0.6 * rdy; zL = -0.15 * m + 0.2 * rdy; zR = 0.15 * m - 0.2 * rdy; } // pumping, or claws up and ready
     } else if (st === 'brute' || st === 'boss') {
       if (charging) { sL = sR = 0.45; eL = eR = -0.4; zL = -0.35; zR = 0.35; } // arms back, head down, charging
       else if (near && st === 'brute') { sL = -1.92 + Math.sin(this.walkT * 0.5) * 0.1; sR = -2 - Math.sin(this.walkT * 0.5) * 0.1; eL = eR = -0.6; } // fists up
-      else { sL = -ph * m * 0.4 - 0.15; sR = ph * m * 0.4 - 0.15; eL = eR = -0.35 - 0.05 * br; zL = -0.28 - 0.03 * br; zR = 0.28 + 0.03 * br; } // heavy arms swinging wide
+      else { sL = -ph * m * 0.4 - 0.3; sR = ph * m * 0.4 - 0.3; eL = eR = -0.45 - 0.05 * br; zL = 0.2 + 0.03 * br; zR = -0.2 - 0.03 * br; } // heavy arms swinging wide, forward
     } else if (st === 'spitter') { sL = -0.55 + ph * m * 0.15; sR = -0.55 - ph * m * 0.15; eL = eR = -1.6; zL = -0.15; zR = 0.15; } // hands clutched to the chest
     else if (st === 'bloater') {
-      sL = -0.3 + ph * m * 0.12; sR = -0.3 - ph * m * 0.12; eL = eR = -0.5; zL = -0.55; zR = 0.55;
+      sL = -0.35 + ph * m * 0.12; sR = -0.35 - ph * m * 0.12; eL = eR = -0.6; zL = 0.42; zR = -0.42; // out round the belly
       if (this.fuse >= 0) { const w = Math.sin(this.fuse * 22); sL = -2.2 + w * 0.4; sR = -2.2 - w * 0.4; zL = -0.7; zR = 0.7; } // flailing as it swells
     } else { // walker: one arm reaches, the other hangs; both come up close
       const rch = -Math.PI / 2 + 0.15 + Math.sin(this.walkT * 0.5) * 0.12, hang = -0.35 + Math.sin(this.walkT) * 0.2 * m;
       const claw = -0.25 + 0.18 * Math.sin(this.walkT * 0.9 + this.id);
-      if (R.reach === 'L' || near) { sL = rch; eL = claw; } else { sL = hang; eL = -0.2 - 0.1 * m; }
-      if (R.reach === 'R' || near) { sR = rch - 0.08; eR = -0.25 + 0.18 * Math.sin(this.walkT * 0.9 + this.id + 2); } else { sR = hang; eR = -0.2 - 0.1 * m; }
+      const loose = -0.1 + Math.sin(this.walkT) * 0.28 * m, bent = 0.32 + Math.sin(this.walkT + 1) * 0.12 * m; // a broken arm swings loose, bent the wrong way
+      if (R.broken === 'L') { sL = loose; eL = bent; zL = 0.12; } else if (R.reach === 'L' || near) { sL = rch; eL = claw; } else { sL = hang; eL = -0.2 - 0.1 * m; }
+      if (R.broken === 'R') { sR = loose; eR = bent; zR = -0.12; } else if (R.reach === 'R' || near) { sR = rch - 0.08; eR = -0.25 + 0.18 * Math.sin(this.walkT * 0.9 + this.id + 2); } else { sR = hang; eR = -0.2 - 0.1 * m; }
     }
     if (pushing) { const w = Math.sin(time * 9 + this.id) * 0.2; sL = -1.45 + w; sR = -1.45 - w; eL = eR = -0.75; zL = -0.15; zR = 0.15; } // shoving at a wall or a door
     if (this.atkK > 0.01) { // the swing: overhead fists for the big ones, a two-handed slash and bite for the rest
@@ -611,14 +612,15 @@ export class Zombie {
       const close = living && dist < T.explode.trigger * 2.2;
       this.setGlow(this.fuse >= 0 ? (Math.sin(this.fuse * (12 + 30 * this.fuse)) > 0 ? 1 : 0) : close && Math.sin(time * 8 + this.id) > 0.6 ? 1 : 0);
       if (this.fuse >= 0 && FX) { this.fxT -= dt; if (this.fxT <= 0) { this.fxT = 0.05; FX.burst(this.center(_v), 2, 0xffe04a, { speed: 2.5, up: 1.5, life: 0.35, size: 0.05, grav: 3 }); } }
-      R.torso.scale.set(1 + 0.03 * br, 1, 1 + 0.03 * br); // the swollen body breathes
+      const jig = Math.abs(Math.sin(this.walkT)) * m; // the swollen body breathes, and wobbles out at every step
+      R.torso.scale.set(1 + 0.03 * br + 0.045 * jig, 1, 1 + 0.03 * br + 0.06 * jig);
     }
     // head: sway and twitch, a flinch, looks up while hunched over a run
     this.twitchT -= dt;
     if (this.twitchT <= 0) { this.twitchT = 1.5 + Math.random() * 4; this.twitch = (Math.random() - 0.5) * 1.2; }
     this.twitch *= Math.max(0, 1 - 6 * dt);
     const lookUp = run && st === 'run' ? -0.35 * m : charging ? 0.25 : 0;
-    R.head.rotation.set(-0.15 + Math.sin(this.walkT * 0.31) * 0.08 - sa * 0.6 + lookUp + F.h + 0.04 * br * still, Math.sin(this.walkT * 0.23) * 0.2 + this.twitch * 0.5, R.tilt + this.twitch);
+    R.head.rotation.set(-0.15 - 0.8 * Math.max(0, R.spine.rotation.x - 0.25) + Math.sin(this.walkT * 0.31) * 0.08 - sa * 0.6 + lookUp + F.h + 0.04 * br * still, Math.sin(this.walkT * 0.23) * 0.2 + this.twitch * 0.5, R.tilt + this.twitch);
     const close = living && dist < 6;
     R.jaw.rotation.x = this.spitAnim > 0 ? 0.75 : charging ? 0.75 : strike > 0.2 ? 0.7 : 0.25 + Math.abs(Math.sin(time * (close ? 9 : 2.5) + this.id)) * (close ? 0.35 : 0.15);
     if (this.screamAnim > 0) { // the scream: head thrown back, jaw dropped wide, arms flung out and shaking

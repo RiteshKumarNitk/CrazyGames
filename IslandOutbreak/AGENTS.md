@@ -307,8 +307,43 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-**Branch `feat/realistic-survivor`** (made from `feat/endless-and-feel` at `7df03d0`; not committed yet when this was
-written, not merged, not on Playgama). The owner, 2026-12-28: "next charector customization implement karo / it should
+**Branch `feat/realistic-zombies`** (made from `feat/realistic-survivor` at `7aad89b`; committed and pushed on 2026-12-28,
+the owner: "haan commit push kar do"; not merged, not on Playgama). The owner, 2026-12-28: "yes commit and work on the zombies", then two pasted
+briefs (redesign the five main bodies; make them "DANGEROUS and SCARY, not simple") and a reference picture with
+"expected body of zombies / and check yours". The briefs' rules: keep the low-poly look, no heavy files or libraries,
+the same gameplay, speed, health, hitbox, collision and animation names, and no change to levels, weapons, UI or
+monetization.
+- **Bodies**: `src/zombieFlesh.js` (new, LF) holds the shape tools: one trunk lofted from rings per type
+  (`trunkRings` with `belly`, `round`, `sag`, `bust`, `flat`, `hump`; `trunkFront` and `trunkAt` for gear that sits on
+  it), the skull (`headOpts`, `headGeo`, `eyeAt`), a horseshoe jaw, arms and legs with joint caps, clawed hands
+  (`hand`: fingers fan, each with its tip and direction for the claw) and feet. `buildVariant` in `src/zombieModel.js`
+  (CRLF) was rewritten on it: `BUILD` per kind (trunk shape, arm and leg thickness, head size `head`, `headAt`, claws),
+  `CLAWS`, `DRESS`, `GOWN`, `DECAY`, wounds, holes in the clothes, torn sleeves and hems, teeth as spikes, the spitter's
+  throat growths and veins, the bloater's blisters (`growthAt`, `vein`, `spike`). Glow materials now use vertex
+  colours (`lit`), so every glow part must carry a colour attribute. The rig reads `G.headAt`, `G.jawAt`, `G.armUp`,
+  `G.drop` and `rig.broken` (a walker's dislocated arm).
+- **Posture** (`src/zombies.js`, visual only): `GAIT` crouch and lean per type, the runner's claws up, the brute's
+  arms forward and out, the bloater's arms out and its belly shaking (`R.torso.scale`), a walker's broken arm hanging.
+  The hit spheres follow the spine through `part()`, so headshots still line up with the lower heads.
+- **Measured** (README, Performance): 3,100-4,100 triangles a look against 1,000-1,600 (the Abomination 4,900, its
+  vertices up from 4,900 to 7,400 for its faceted plates; hounds 1,200 with fewer vertices), fewer vertices elsewhere; 144 looks in
+  2.2 s against 1.5 s in Node; 36 zombies at 62-74 fps uncapped either way in Chrome with the GPU; loading not slower
+  (8 loads each, noisy); `game.js` +19 KB (+8.8 KB gzipped). Pictures (git-ignored): `release/screens-zombies/`.
+- **The other seven kinds** (the owner: "baki zombies ko bhi design kar do"): the Abomination's plates are rounded and
+  grown on, its glow is a core in a cage of ribs with cracks (veins) spreading under the skin; the Howler is hunched and
+  long-armed with a split, lit throat and cracks; the Screamer's throat is a swollen sac lit inside; the Climber has
+  long arms, a spine ridge and blue veins down its back and torn trousers; the Firefighter's coat is burnt through in
+  patches (`burns`) with embers in them (its eyes and glow are orange now, `KIND_EYE.firefighter`). Every flat glowing
+  strip (the old "neon stickers") is gone. **Hounds** (`buildHound`): a lofted body nose to tail (rings along z, then
+  `rotateX`), a tube neck and tail, a skull and a lofted snout with gums and teeth, a lofted jaw, muscled legs, paws
+  with claws; the same `HOUND` joints, so `T.quad` animates them as before.
+- **Not done**: a real phone; anyone but the agent looking at them in play.
+- **Traps**: `flatShading` gives the faceted low-poly look on smooth (indexed) geometry; keep new parts indexed or
+  painted per vertex with `soft()`. `mergeGeometries` needs the same attributes on every part (the skinned mesh fills
+  a colour of 1 for parts without one). For the left arm (+X) a negative `rotation.z` moves the hand inward.
+
+**Branch `feat/realistic-survivor`** (made from `feat/endless-and-feel` at `7df03d0`; pushed on 2026-12-28 as `a06f2c4`,
+`d03496e` and `7aad89b`, not merged, not on Playgama). The owner, 2026-12-28: "next charector customization implement karo / it should
 look like real person not just a simple person", and why the HUD said "Wave 1 in 16666666"; the plan (route A, built
 in code; body types A/B, the first-person hands in this round, the zombies in a later round) was agreed with "haan
 commit push karo aur character plan implement karo".
