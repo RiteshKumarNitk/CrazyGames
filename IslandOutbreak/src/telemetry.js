@@ -14,7 +14,8 @@ export const EVENTS = {
   tutorial_completed: [],
   tutorial_skipped: ['step_id', 'step_index'],
   // a run starts (Play, Retry or Continue) and how it ended: died, extracted (the win) or quit from the pause menu
-  run_started: ['mode', 'difficulty', 'class', 'continued', 'first_run'],
+  run_started: ['mode', 'difficulty', 'class', 'continued', 'first_run', 'first_zombie'],
+  first_kill: ['sec', 'early', 'head'],
   run_ended: ['result', 'mode', 'difficulty', 'wave', 'duration_sec', 'revived'],
   // a wave is the game's level: it starts, is cleared (completed) or the player goes down in it (failed)
   progression_started: WAVE,

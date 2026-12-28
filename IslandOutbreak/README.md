@@ -143,7 +143,10 @@ fuel drum going up with its neighbour and setting zombies burning, fire walking 
 bolt picked up again, a knife killing a sleeper outright with the silent-kill bonus) and the menu on a phone (one screen,
 a locked mode that says what opens it, Run setup, Unlocks that scroll by finger, Settings tabs and a slider dragged by
 finger, the stick coming to a thumb, the player keeping speed in slow motion, the guide's six tabs) and the tutorial
-(its three steps on a new save, Skip tapped over the phone controls, none on a played save, a quiet break counted),
+(its three steps on a new save, the first zombie on screen within 15 s on a computer and a phone with the line that
+says it is coming, the first kill's 50 coins paid once and kept, the island map painted by the time a run starts, Skip
+tapped over the phone controls, none on a played save, a quiet break counted), the main page's island map (finished on
+the title, the same picture as one painted at once), a browser without WebGL (the loading screen says so),
 and the countdown (wave 1 starting by itself after a minute, a 30 s break, a minute before the boss with its banner,
 N still starting it sooner, the sound back after a pause and Save and quit), and when the sound starts (none and
 nothing loaded in a plain tab before a gesture, the "Click anywhere for sound" hint, a click or a key starting it, the
@@ -198,7 +201,8 @@ the Bridge by itself (`src/sdk.js`, `Platform.kind === 'playgama'`) and then:
   | `tutorial_step` | a first-run tutorial step is done | `step_id` (move, shoot, search), `step_index` 1-3 |
   | `tutorial_completed` | the last step is done | - |
   | `tutorial_skipped` | Skip | the step it was on |
-  | `run_started` | Play, Retry or Continue | `mode`, `difficulty`, `class`, `continued`, `first_run` |
+  | `run_started` | Play, Retry or Continue | `mode`, `difficulty`, `class`, `continued`, `first_run`, `first_zombie` (the early walker of a new save's first run) |
+  | `first_kill` | the player's first kill ever (once a save) | `sec` (seconds of play in that run), `early` (it was the early walker), `head` |
   | `progression_started` | a wave starts (the wave is the game's level) | `step_id` wave, `step_index` (the wave), `mode`, `difficulty`, `wave_type` (normal, night, horde, boss) |
   | `progression_completed` | the wave is cleared | the same, and `duration_sec` |
   | `progression_failed` | the player goes down (a second chance may follow) | the same, `phase` (fight, or break before the wave), `reason` (the zombie kind that hit last, or acid), `revived` |
@@ -526,13 +530,22 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
   fit in 6 ms a frame on the main page and, if Play comes first, one every 8th frame between waves, never in a
   frame already slower than 1/24 s (it was one every 3rd frame, a stutter while walking about). A look takes 3-8 ms
   to build on a fast computer; its vertex key is a number now, not text (25% faster, the looks unchanged).
-- **Shaders before the main page** (`prewarm` in main.js): while the loading screen is up, the island, one zombie
-  of each type and the hands with the pistol and the saved gun are compiled (`compileAsync`, at most 4 s). They
-  used to compile in the first frames of play, 0.3-0.45 s stuck on a fast computer. No audio context is made while
+- **Shaders before the main page** (`prewarm` in main.js): while the loading screen is up, the island's shaders are
+  compiled (`compileAsync`, at most 4 s); one zombie of each type and the hands with the pistol and the saved gun
+  follow two frames after the main page shows (they used to hold the loading screen too). They used to compile in
+  the first frames of play, 0.3-0.45 s stuck on a fast computer. No audio context is made while
   loading: one made at load ran from the start in headless Chrome on Linux, a page took twice as long to load there,
   and CI's browser checks timed out (the main page's try above comes after loading, and is closed at once where the
   browser holds the sound). A frame's time step is never negative (after a card or Resume the clock could run back a
   moment).
+- **The minimap's island picture** (`MiniMap.bake` in `src/minimap.js`) is painted on the main page a few rows a
+  frame (4 ms, or a quarter of a slow frame, at most 60 ms), not during loading, where it took 0.8-1.1 s on a slow
+  device; Play paints what is left at once. With the shaders above, measured in Chrome with the GPU against the build
+  before (median of the loads): 3.5 to 3.3 s on a fast computer, 14.3 to 12.7 s with the CPU 4x slower and
+  10 Mbit/s. The zombies' and hands' shaders compile just after the main page shows: the menu may stall a moment
+  there, and a Play before they are done meets the old first-frame stall at worst.
+- **No WebGL**: when the browser cannot make a WebGL context (an old browser, hardware acceleration off, some
+  emulators), the loading screen says so and what to try (`noWebGL` in main.js), in place of a bar that never fills.
 - **Sound memory**: phones and tablets keep 2 takes of each sound instead of up to 5: 10.1 MB of decoded
   recordings against 11.7 MB on a computer (`npm test` keeps both under budget; the browser check measured 11.7 MB),
   plus one music loop (at most 4.8 MB at a phone's 16 kHz).
@@ -581,7 +594,13 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - **First-run tutorial** (`Tutorial` in `src/tips.js`): on a new save the first landing shows a card under the
   wave box with three steps, each done by doing it: walk 5 m (the player's own keys, or "drag the left stick"),
   fire a shot, search a cupboard (the yellow marks on the map). Then the first wave's minute starts: "The first
-  wave comes in 1:00 ... or press N to bring it now" (or "tap Start wave"). The card has Skip; only Skip takes a finger on a phone, so a look drag passes through the card. A save
+  wave comes in 1:00 ... or press N to bring it now" (or "tap Start wave"). A new save's first run also gets one walker
+  rising in front of the player 5 s in (`FIRST_ZOMBIE` in `src/gameplay.js`, `findAhead` in `src/zombies.js`), on screen
+  left of the gun and on a phone right of the stick, so the first zombie shows within 15 s of Play and the Shoot step
+  has a target; it is not part of wave 1. As it rises a line says so: "A zombie is coming! Click to shoot it." (on a
+  phone "Tap Fire to shoot it"). The player's first kill ever pays 50 coins more, with the coin sound, a buzz on a phone
+  and "First kill! +50 coins" (`FIRST_KILL` in `src/gameplay.js`, once a save: `save.firstKill`, which an old save with
+  a kill or a best wave already has). The card has Skip; only Skip takes a finger on a phone, so a look drag passes through the card. A save
   that has played (a run, a kill or a best wave) never sees it, Settings > Tips off skips it, and the other tips
   wait until it is over. `save.tut` counts the steps done.
 - **Second chance** (`REVIVE` in `src/gameplay.js`): once per run, from wave 3, not in the daily challenge.

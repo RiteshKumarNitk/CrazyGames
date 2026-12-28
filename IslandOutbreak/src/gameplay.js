@@ -296,6 +296,18 @@ export function sleepersFor(L) {
   const S = SLEEPERS_AT, hard = !!L && L.runs >= S.minRuns && L.deaths / L.runs >= S.hardRate;
   return hard ? { n: S.hardN, minD: S.hardMinD, hard } : { n: S.n, minD: S.minD, hard };
 }
+// a new player's first zombie: in the first run of a save that has never killed or reached a wave, one walker rises out
+// of the ground in front of the player soon after the drop-off, so a zombie is on screen within about 15 s of Play and
+// the tutorial's Shoot step has a target (the wave itself still waits for the tutorial and its minute). It is an extra
+// (never counted for a wave's end). at: seconds of play before it rises; minD-maxD: how far ahead; until: seconds of
+// play after which the game stops looking for room for it; screen: where on the screen it may rise (x and y from -1
+// to 1: left of the gun in the right hand, above the health box, and on a phone right of the stick; the landing camera
+// looks up at the helicopter, so the ground sits low on the screen). firstZombieFor(S, C, from): does this run get it?
+// (S the save, C a continued run, from the run's first wave)
+export const FIRST_ZOMBIE = { at: 5, minD: 16, maxD: 22, until: 25, screen: { left: -0.75, touchLeft: -0.45, right: 0.2, top: 0.6, bottom: -0.8 } };
+export const firstZombieFor = (S, C, from) => !C && from <= 1 && !(S.best > 0) && !(S.kills > 0);
+// the player's first kill ever pays a bonus (save.firstKill, set by initTips: true for a save with a kill or a best wave)
+export const FIRST_KILL = { coins: 50 };
 // searched: cupboards opened; boarded: doorways boarded up; breaks, breakS: breaks between waves and their seconds;
 // straggle: stragglers that came in a long break; unbuilt: barricades the player took down
 export const METRIC_KEYS = ['runs', 'revOffer', 'revAd', 'revCoins', 'revNo', 'extracted', 'midAds', 'searched', 'boarded', 'breaks', 'breakS', 'straggle', 'unbuilt'];

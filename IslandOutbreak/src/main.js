@@ -9,7 +9,7 @@ import { Platform, GAME_VERSION } from './sdk.js';
 import { Telemetry, waveType } from './telemetry.js';
 import { Ground, aimAt } from './ground.js';
 import { Player } from './player.js';
-import { Zombie, findSpawn, spawnOk, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx, SLEEP, HELMET_PASS } from './zombies.js';
+import { Zombie, findSpawn, findAhead, spawnOk, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx, SLEEP, HELMET_PASS } from './zombies.js';
 import { buildZombieRig, KINDS, zombieWarmer, poolStats, setZombieGore } from './zombieModel.js';
 import { waveSpec, bossFor, PACK, breakFor, BREAK } from './waves.js';
 import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, todayKey, weeklyMutator, initWeekly, finishWeekly, weekKey, WEEKLY_UNLOCK, WEEKLY_GOAL, WEEKLY, CONT_V, savedRun } from './modes.js';
@@ -40,7 +40,7 @@ import { syncUnlocks, GUN_SKINS, skinUnlocked } from './shop.js';
 import { resolveGfx, GFX } from './env/quality.js';
 import { Environment } from './env/index.js';
 import { WEATHER } from './env/weather.js';
-import { emberRate, sleepersFor, DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, meleeStats, batteryStep, torchLevel, BARRICADE, barricadeRefund, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, extractOffered, extractBonus, midgameOk, initMetrics, initRecords, recordRun } from './gameplay.js';
+import { FIRST_ZOMBIE, firstZombieFor, FIRST_KILL, emberRate, sleepersFor, DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, meleeStats, batteryStep, torchLevel, BARRICADE, barricadeRefund, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, extractOffered, extractBonus, midgameOk, initMetrics, initRecords, recordRun } from './gameplay.js';
 import { DropShip } from './heli.js';
 import { Haptics } from './haptics.js';
 import { Tips, initTips, Tutorial, TUTORIAL, TUT_DONE } from './tips.js';
@@ -137,7 +137,7 @@ async function boot() {
   Object.assign(QUALITY, { trees: gfx.trees, shadows: gfx.shadows, far: gfx.far });
   document.body.classList.toggle('touch', TOUCH());
 
-  renderer = new THREE.WebGLRenderer({ antialias: gfx.aa, powerPreference: 'high-performance' });
+  try { renderer = new THREE.WebGLRenderer({ antialias: gfx.aa, powerPreference: 'high-performance' }); } catch (e) { noWebGL(e); return; }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx.pixel));
   RES.cap = RES.pr = Math.min(window.devicePixelRatio || 1, gfx.pixel); RES.floor = Math.min(RES.cap, 0.75);
   RES.on = (save.gfx || 'auto') === 'auto' && !(DEBUG && (params.has('gfx') || params.has('fixedres'))); // a chosen preset keeps its resolution
@@ -159,7 +159,7 @@ async function boot() {
     () => { ground = new Ground(track); ground.solids = new Colliders(ground.B); houses = new Houses(); houses.plan(ground, track); ground.setHouses(houses); houses.build(scene, ground); },
     () => { waterInfo = buildWater(track, scene); buildProps(track, scene, STATION_S = track.sOf(0, 160), ground.solids); landmarks = buildLandmarks(track, scene, ground.solids); },
     () => { vegMeshes = buildVegetation(track, scene, { block: (x, z) => houses.blocks(x, z) || !!houses.siteAt(x, z), onTree: (x, z, name, s) => ground.solids.addCircle(x, z, (TREE_R[name] || 0.3) * s, 'tree') }); },
-    () => { map = new MiniMap(ground, $('mini'), $('mapFull'), houses); },
+    () => { map = new MiniMap(ground, $('mini'), $('mapFull'), houses, true); }, // its island picture is painted on the main page (bake), or at Play
   ];
   const LT = [], lt0 = performance.now(); // how long each loading step takes, logged as [load] for checking start-up on a device
   for (let i = 0; i < steps.length; i++) { const t = performance.now(); await steps[i](); LT.push(Math.round(performance.now() - t)); progress(0.05 + (0.95 * (i + 1)) / steps.length); await nextFrame(); }
@@ -243,11 +243,12 @@ async function boot() {
   $('btnPauseMute').addEventListener('click', toggleMute); muteIcons();
   bindInput();
   window.addEventListener('resize', onResize); onResize();
-  await prewarm();
+  await prewarm(false); // the island's shaders: the main page draws the island, so they hold the loading screen anyway
   $('loading').classList.add('hidden');
   Platform.loadingStop();
   showTitle();
   soundEarly();
+  requestAnimationFrame(() => requestAnimationFrame(() => prewarm(true))); // the zombies and the hands, once the main page is on screen
   if (DEBUG && params.has('panel')) openPanel(params.get('panel'));
   if (DEBUG && params.has('spin')) menuCam.spin = +params.get('spin');
   if (DEBUG && params.has('tab') && panels[panel] && 'tab' in panels[panel]) { panels[panel].tab = params.get('tab'); panels[panel].render(); }
@@ -268,7 +269,7 @@ async function boot() {
     get barrels() { return barrels; }, get pickups() { return pickups; }, get map() { return map; },
     get arsenal() { return arsenal; }, slow: (k, d) => slowMo([k, d]), headStop: () => hitStop(), get dts() { return update.last; }, stepScaled: (n = 1) => { for (let i = 0; i < n; i++) { const dt = 1 / 30, ts = timeScale(dt), pts = ts < 1 ? playerScale(ts) : 1; update(dt * ts, dt * pts); fx.update(dt * ts); } }, vm, player, aim: (v) => { aiming = v; }, fire: () => { fireQueued = true; }, hold: (v) => { fireHeld = v; },
     // for checking zombies by eye: no waves, no dying, zombies placed in front of the player, time stepped by hand
-    calm: () => { run.breakT = 1e9; player.maxHp = player.hp = 1e9; },
+    calm: () => { run.breakT = 1e9; run.firstT = null; player.maxHp = player.hp = 1e9; },
     spawn: (kind, d = 8, side = 0) => { const f = Math.sin(player.yaw), g = Math.cos(player.yaw), z = new Zombie(kind, scene); z.place(player.pos.x + f * d - g * side, player.pos.z + g * d + f * side, ground); z.rise = 0; zombies.push(z); return z; },
     get zombies() { return zombies; }, get heli() { return dropShip; }, dogPack: () => placeDogPack(), slay: (z) => { if (z.damage(1e6, null, true)) killReward(z, true, 'debug'); }, get ground() { return ground; }, get run() { return run; }, get renderer() { return renderer; }, pool: poolStats, res: RES, get arena() { return arena; }, wave: (n) => startWave(n),
     // collision shapes within r metres drawn as orange outlines at knee height (and again at head height)
@@ -442,6 +443,7 @@ function startRun(mode = 'classic', C = null) {
   run.cls = C ? (CLASSES[C.cls] ? C.cls : 'none') : DEBUG && CLASSES[params.get('cls')] ? params.get('cls') : save.cls;
   save.lastMode = mode;
   sfx.init(); soundBack();
+  map.finish(); // the island picture, if the main page did not finish painting it
   clearMenuZombies();
   for (const z of zombies) z.dispose(); zombies = []; corpses.clear();
   fx.clear(); acid.clear(); pickups.clear(); nades.clear(); barricades.clear(); flares.clear(); objective.clear(); barrels.reset();
@@ -478,6 +480,7 @@ function startRun(mode = 'classic', C = null) {
   }
   const from = run.wave + 1;
   if (!DEMO) startBreak(from);
+  run.firstT = !DEMO && firstZombieFor(save, C, from) ? FIRST_ZOMBIE.at : null; run.firstAt = null; // a new player's first zombie: seconds until it rises
   dayNight.set(nightAt(run.rules, from), true); ZOMBIE_MODS.speed = run.rules.zombieSpeed;
   env.setWeather(DEBUG && WEATHER[params.get('weather')] ? params.get('weather') : 'clear', true);
   renderPicks();
@@ -496,7 +499,7 @@ function startRun(mode = 'classic', C = null) {
   { const F = C ? { n: 6, minD: 30 } : sleepersFor(save.landings && save.landings[run.landId]); placeSleepers(F.n, F.minD); } // the dead asleep in the buildings, none right next to the player (fewer where runs often end)
   snapRun();
   Platform.gameplayStart();
-  telemetry.event('run_started', { mode: R.mode, difficulty: R.difficulty || save.difficulty, class: run.cls, continued: !!C, first_run: !C && save.metrics.runs === 1 && !(save.best > 0) && !(save.kills > 0) }); // best and kills still hold the earlier runs (finishRun adds this one)
+  telemetry.event('run_started', { mode: R.mode, difficulty: R.difficulty || save.difficulty, class: run.cls, continued: !!C, first_run: !C && save.metrics.runs === 1 && !(save.best > 0) && !(save.kills > 0), first_zombie: run.firstT != null }); // best and kills still hold the earlier runs (finishRun adds this one)
 }
 // the landing tally (Missions > Records): runs started there, deaths, best wave reached
 function landingStat(id, fn) {
@@ -547,6 +550,24 @@ let dogPackId = 0;
 function wakeNear(p, r) { for (const z of zombies) if (z.sleep > 0 && Math.hypot(z.pos.x - p.x, z.pos.z - p.z) < r) z.wake(); }
 // the dead that are part of the wave (not sleepers or stragglers)
 const waveAlive = () => { let n = 0; for (const z of zombies) if (z.alive && !z.extra) n++; return n; };
+// a new player's first zombie (FIRST_ZOMBIE in gameplay.js): one walker rises in front of them a few seconds after the
+// drop-off; with no room ahead it looks again each second, and gives up after FIRST_ZOMBIE.until seconds of play
+function firstZombie(dt) {
+  if (run.wave > 0 || state !== 'play') { run.firstT = null; return; }
+  run.firstT -= dt; if (run.firstT > 0) return;
+  const eye = camera.position, S = FIRST_ZOMBIE.screen;
+  const see = (x, z) => { // no wall or trunk in the way, and on screen left of the gun, clear of the HUD's corners
+    const y = ground.height(x, z);
+    if (houses.segBlocked(_c.set(x, y + 1.4, z), eye) || (ground.solids && ground.solids.segBlocked(player.pos, _c, 0.15))) return false;
+    _c.set(x, y + 1, z).project(camera);
+    return _c.z < 1 && _c.x > (touch ? S.touchLeft : S.left) && _c.x < S.right && _c.y > S.bottom && _c.y < S.top;
+  };
+  const at = findAhead(ground, player, camera.getWorldDirection(_camDir), FIRST_ZOMBIE.minD, FIRST_ZOMBIE.maxD, houses, zombies, see);
+  if (!at) { run.firstT = run.playT < FIRST_ZOMBIE.until ? 1 : null; return; }
+  const z = new Zombie('walker', scene, { hpMul: 1 }); z.extra = true; z.place(at.x, at.z, ground); zombies.push(z);
+  run.firstT = null; run.firstAt = run.playT; run.firstZ = z;
+  toast(touch ? 'A zombie is coming! Tap Fire to shoot it.' : 'A zombie is coming! Click to shoot it.', 3);
+}
 function straggle(dt) {
   run.idleT += dt;
   if (run.idleT < STRAGGLE.after || state !== 'play') return;
@@ -861,6 +882,7 @@ function updateWaves(dt) {
   if (run.phase === 'break') { // between waves the island is the player's for a while: the next wave comes when the countdown ends, or sooner when they say so
     if (DEMO) { run.breakT -= dt; if (run.breakT <= 0) startWave(run.wave + 1); return; }
     if (!breakHeld()) { const b = run.breakT; run.breakT -= dt; breakCues(b, run.breakT); if (run.breakT <= 0) { startWave(run.wave + 1); return; } }
+    if (run.firstT != null) firstZombie(dt);
     straggle(dt);
     return;
   }
@@ -1070,6 +1092,11 @@ function killReward(z, head, cause = '') {
   }
   save.coins += c; run.coins += c;
   coinFly(z.center(new THREE.Vector3()), c);
+  if (!save.firstKill && !DEMO) { // the player's first kill ever: a bonus, the coin sound and a buzz (FIRST_KILL in gameplay.js)
+    save.firstKill = true; const b = Math.round(FIRST_KILL.coins * run.rules.coinMul); save.coins += b; run.coins += b;
+    sfx.coin(); haptics.fire('build'); toast(`First kill! +${b} coins`, 2.4); Platform.save(save);
+    telemetry.event('first_kill', { sec: Math.round(run.playT), early: z === run.firstZ, head: !!head });
+  }
   if (z.T.boss) slowMo(SLOW.bossDown);
   else if (!z.extra && run.phase === 'fight' && !run.queue.length && !zombies.some((o) => o.alive && !o.extra)) { if (slowMo(SLOW.lastKill)) run.lastSlow = (run.lastSlow || 0) + 1; } // the last of the wave
   const steal = stats.lifesteal + (run.rules.lifesteal || 0); // cards, and the Bloodthirst mutator
@@ -1593,24 +1620,38 @@ function updateBlobs() {
   for (const z of corpses.list) put(z.pos.x, z.pos.z, ground.height(z.pos.x, z.pos.z), 1.3 * z.size);
   blobs.count = n; blobs.instanceMatrix.needsUpdate = true;
 }
-// Shaders before the main page shows: the island, one zombie of each kind, and the hands with the pistol and the saved
-// gun. Before, they compiled on the first frames of play (0.3-0.45 s stuck on a fast computer) and at the first runner
-// or muzzle flash. compileAsync lets the browser compile them side by side; a slow or lost GPU waits at most 4 s.
+// Shaders ahead of play: the island before the main page shows (the page draws it); then, with the page on screen, one
+// zombie of each kind and the hands with the pistol and the saved gun (extras), so they no longer hold the loading
+// screen. Before, they compiled on the first frames of play (0.3-0.45 s stuck on a fast computer) and at the first
+// runner or muzzle flash. compileAsync lets the browser compile them side by side; a slow or lost GPU waits at most 4 s.
+// A run started before the extras are done meets the old stall at worst.
 const PREWARM = { capMs: 4000 };
-async function prewarm() {
-  const t0 = performance.now(), offZ = zwarm.stage(scene, camera), offV = vm.stage([...new Set(['pistol', save.primary].filter((id) => id && GUNS[id]))]);
+async function prewarm(extras) {
+  const t0 = performance.now(), offZ = extras ? zwarm.stage(scene, camera) : null, offV = extras ? vm.stage([...new Set(['pistol', save.primary].filter((id) => id && GUNS[id]))]) : null;
   try {
-    if (renderer.compileAsync) await Promise.race([Promise.all([renderer.compileAsync(scene, camera), renderer.compileAsync(vm.scene, vm.cam)]), new Promise((r) => setTimeout(r, PREWARM.capMs))]);
-    else { renderer.compile(scene, camera); renderer.compile(vm.scene, vm.cam); }
-  } catch (e) { console.warn('[prewarm]', e && e.message); } finally { offZ(); offV(); }
-  PREWARM.ms = Math.round(performance.now() - t0);
-  console.log('[prewarm]', JSON.stringify({ ms: PREWARM.ms, programs: renderer.info.programs ? renderer.info.programs.length : -1 }));
+    if (renderer.compileAsync) await Promise.race([Promise.all([renderer.compileAsync(scene, camera), ...(extras ? [renderer.compileAsync(vm.scene, vm.cam)] : [])]), new Promise((r) => setTimeout(r, PREWARM.capMs))]);
+    else { renderer.compile(scene, camera); if (extras) renderer.compile(vm.scene, vm.cam); }
+  } catch (e) { console.warn('[prewarm]', e && e.message); } finally { if (offZ) offZ(); if (offV) offV(); }
+  PREWARM[extras ? 'extraMs' : 'ms'] = Math.round(performance.now() - t0);
+  console.log('[prewarm]', JSON.stringify({ extras: !!extras, ms: Math.round(performance.now() - t0), programs: renderer.info.programs ? renderer.info.programs.length : -1 }));
 }
 // The zombie looks (12 kinds x 12, src/zombieModel.js) built ahead into the pool, so a zombie that rises takes a ready
 // one. Each build is 3-8 ms on a fast computer and several times that on a phone. On the main page: as many as fit in
 // WARM.titleMs a frame (at least one). In play: only in the break, one every WARM.every frames and never in a frame
 // that is already slow, so walking about between waves does not stutter (it was one build every 3rd frame).
 const WARM = { titleMs: 6, every: 8, slow: 1 / 24 };
+// the minimap's island picture (0.2-0.9 s of work in all), painted on the main page a few rows a frame: 4 ms, or a
+// quarter of the last frame on a slow device, so it is done in a few seconds at any frame rate
+const MAP_BAKE = { ms: 4, share: 0.25, max: 60 };
+// A device or browser with no WebGL (seen once on Playgama: an emulator's GPU string, and the player was left on the
+// loading screen): say so on the loading screen instead of hanging. game_ready goes out so a portal's own loading
+// screen gives way to the message.
+function noWebGL(e) {
+  console.error('[webgl]', e && e.message);
+  const L = $('loading'); L.classList.add('noGl');
+  $('loadText').textContent = 'Island Outbreak needs 3D graphics (WebGL), and this browser could not start them. Try Chrome, Edge, Firefox or Safari, turn on hardware acceleration in the browser\'s settings, or play on another device.';
+  Platform.loadingStop();
+}
 function warmFrame(raw) {
   if (!zwarm || zwarm.done()) return;
   if (state === 'play') {
@@ -1634,6 +1675,7 @@ function loop(now) {
   else if (state === 'title') titleCam(dt);
   if (state !== 'play' && tut) tutFrame(); // paused, cards, the menu: the tutorial card goes away (update() is not running)
   warmFrame(raw);
+  if (state === 'title' && map && !map.ready) map.bake(Math.min(MAP_BAKE.max, Math.max(MAP_BAKE.ms, raw * 1000 * MAP_BAKE.share)));
   if (DEMO && state === 'cards') pickCard(Math.floor(Math.random() * offer.length));
   if (dayNight) dayNight.update(dt);
   if (env) {

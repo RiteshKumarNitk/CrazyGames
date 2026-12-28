@@ -2,7 +2,7 @@
 
 Read this before changing anything. It holds what the code and README do not: how the owner works, the rules
 that must not break, the current state, and the traps already found. README.md describes every feature and file;
-IOS.md covers the iOS app. Last updated 2026-12-26.
+IOS.md covers the iOS app. Last updated 2026-12-28.
 
 ## The project in one paragraph
 
@@ -121,6 +121,38 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   which needs the QA and publish questions. Read the data with `get_game_telemetry_analytics`, then
   `get_game_telemetry_event_analytics` per event (for example `progression_failed` by `step_index` and `reason`). Keep
   the event names and fields; add a field only for a concrete question, and only bounded values.
+  Committed as `c5fa246` and pushed on 2026-12-27 (the owner: "Telemetry commit + push kar do"); not on `main` yet.
+- **Report of 2026-12-27** (the owner asked for a data-backed report): 20-27 Dec had 24 sessions and 13 users;
+  24 started loading, 20 reached `game_ready`, 12 `gameplay_30s`, 11 `gameplay_60s`; one interstitial. Not available
+  through MCP: CTR, traffic sources, device split, retention, play time (durations 0) and genre benchmarks (sent to
+  Playgama with `report_feedback`). Playgama measured the live archive's loading at 9967 ms (its guide: under about
+  5 s, never over 10). The game is on the sandbox only (`catalogAvailable` false, no partner platforms). Playgama's
+  partner list (the form's `excludedPlatforms` values) has no CrazyGames and no Poki, but has GOOGLE_PLAY: the owner
+  said "Google Play exclude kar do", so the form now has `excludedPlatforms: ["GOOGLE_PLAY"]` (the Android app is the
+  owner's own Play Store listing). `distributeEverywhere` is still unset: the owner's call.
+- **The first zombie within 15 s** (2026-12-27, the owner: "pehla zombie 15s ke andar wala fix bhi kar do"), on the
+  branch `feat/first-zombie-early` made from `feat/playgama-telemetry`: in a new save's first run one walker rises in
+  front of the player 5 s into the run (`FIRST_ZOMBIE`, `firstZombieFor` in `src/gameplay.js`; `findAhead` and `AHEAD` in
+  `src/zombies.js`; `firstZombie` in main.js), so the tutorial's Shoot step has a target while wave 1 still waits for
+  the tutorial and its minute. It is an extra (not counted for a wave's end), on screen left of the gun, above the
+  health box and on a phone right of the stick, with no wall or trunk in the way; it may rise 1.5 m from a wall
+  (`AHEAD.house`; wave spawns keep 4 m) because Pine Hollow's landing faces buildings across most of the view.
+  Measured in headless Chrome with the GPU off: 5.0 s on all six landings, 18 of 18 at 1280 x 720 and 12 of 12 at
+  844 x 390, 12-22 m away; a walker reaches a player who stands still about 11-12 s after it rises. `run_started`
+  carries `first_zombie`, so the next data can split runs with and without it. `__dbg.calm()` cancels it.
+  **Release order**: the telemetry build first, a boost, then this build with `npm run version:patch` (1.0.1), so
+  `game_version` separates the two in the data; whether the early zombie helps shows as `gameplay_30s` per
+  `game_ready` and the tutorial steps of first runs.
+- **The rest of the report's fixes** (2026-12-28, the owner: "implement them all and push the code"), on the same
+  branch: a line as the first zombie rises ("A zombie is coming! Click to shoot it", on a phone "Tap Fire"); the first
+  kill ever pays 50 coins once (`FIRST_KILL`, `save.firstKill`, the `first_kill` event with `sec`, `early`, `head`);
+  a browser without WebGL gets a plain message on the loading screen (`noWebGL`; one of the first 24 sessions was such
+  a device); loading is shorter: the minimap's picture is painted on the main page (`MiniMap.bake`) and only the
+  island's shaders hold the loading screen. Measured against `c5fa246` in Chrome with the GPU, median of the loads:
+  3.5 to 3.3 s on a fast computer, 14.3 to 12.7 s with the CPU 4x slower and 10 Mbit/s (the archive's own figure on
+  Playgama was 9.97 s). In headless Chrome the title runs at about half a frame a second, so the map takes 40-45 s to
+  finish there (the e2e `menu` scenario waits for it); on a device it is a few seconds. Not tested: real phones, and
+  how long the menu stalls when the zombies' shaders compile after it shows.
 - Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
   one question. Only the owner submits to moderation, in the console.
 

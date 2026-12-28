@@ -68,4 +68,6 @@ export function initTips(S) {
   // the tutorial: a new save starts it; a save that has played (a run, a kill or a best wave) is past it
   const played = (S.best || 0) > 0 || (S.kills || 0) > 0 || (S.metrics && S.metrics.runs > 0);
   S.tut = Number.isInteger(S.tut) ? Math.max(0, Math.min(TUTORIAL.length, S.tut)) : played ? TUTORIAL.length : 0;
+  // the first kill's bonus is paid once (FIRST_KILL in gameplay.js); a save with a kill or a best wave is past it
+  S.firstKill = S.firstKill === true || (S.kills || 0) > 0 || (S.best || 0) > 0;
 }

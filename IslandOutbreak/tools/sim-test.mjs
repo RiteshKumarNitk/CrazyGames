@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { Track, ISLAND1, CAMP } from '../src/island/track.js';
 import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
-import { Zombie, findSpawn, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE, HELMET_PASS, Drops, Corpses } from '../src/zombies.js';
+import { Zombie, findSpawn, findAhead, AHEAD, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE, HELMET_PASS, Drops, Corpses } from '../src/zombies.js';
 import { buildZombieRig, KINDS, VARIANTS, setZombieGore } from '../src/zombieModel.js';
 import { waveSpec, isNight, isBoss, INTRO, bossFor, PACK, alphaChance, breakFor, BREAK } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
@@ -58,7 +58,7 @@ import { setGunSkin, gunMaterials } from '../src/gunModels.js';
 import { EMOTES } from '../src/player.js';
 import { baseRules } from '../src/modes.js';
 import { ROLL } from '../src/player.js';
-import { sleepersFor, SLEEPERS_AT, REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS, initRecords, recordRun, clock } from '../src/gameplay.js';
+import { FIRST_ZOMBIE, firstZombieFor, FIRST_KILL, sleepersFor, SLEEPERS_AT, REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS, initRecords, recordRun, clock } from '../src/gameplay.js';
 import { Tips, TIPS, initTips, TIP_GAP, Tutorial, TUTORIAL, TUT_DONE } from '../src/tips.js';
 import { FIRE_FX, emberRate } from '../src/gameplay.js';
 import { VERSION, BUILD } from '../src/version.js';
@@ -110,6 +110,24 @@ for (let i = 0; i < 50; i++) {
 }
 check(okSpawns === 50, `50/50 spawns on dry land (${okSpawns})`);
 check(behind >= 45, `spawns are out of view (${behind}/50)`);
+// a new player's first zombie (FIRST_ZOMBIE): only their first run, in front of them, in view, and it comes for them
+check(firstZombieFor({ best: 0, kills: 0 }, null, 1) && !firstZombieFor({ best: 3, kills: 0 }, null, 1) && !firstZombieFor({ best: 0, kills: 4 }, null, 1)
+  && !firstZombieFor({ best: 0, kills: 0 }, { wave: 2 }, 3) && !firstZombieFor({ best: 0, kills: 0 }, null, 5), 'the early first zombie: a new save\'s first run only (not Continue, a later start, or a save with a kill or a best wave)');
+{
+  const yaw = Math.atan2(camDir.x, camDir.z); let n = 0, ahead = 0, room = 0;
+  for (let i = 0; i < 30; i++) {
+    const s = findAhead(ground, player, camDir, FIRST_ZOMBIE.minD, FIRST_ZOMBIE.maxD); if (!s) continue; n++;
+    const dx = s.x - player.pos.x, dz = s.z - player.pos.z, l = Math.hypot(dx, dz), off = Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - yaw), Math.cos(Math.atan2(dx, dz) - yaw)));
+    if (off <= AHEAD.spread + 0.01) ahead++;
+    if (l >= FIRST_ZOMBIE.minD * AHEAD.near - 0.01 && l <= FIRST_ZOMBIE.maxD + 0.01 && spawnOk(ground, s.x, s.z)) room++;
+  }
+  check(n === 30 && ahead === 30 && room === 30, `the first zombie rises in front of the player, ${Math.round(FIRST_ZOMBIE.minD * AHEAD.near)}-${FIRST_ZOMBIE.maxD} m off, on open ground (${n} found, ${ahead} in front, ${room} in range)`);
+  check(findAhead(ground, player, camDir, FIRST_ZOMBIE.minD, FIRST_ZOMBIE.maxD, null, null, () => false) === null, 'no first zombie where it could not be seen (the game looks again a second later)');
+  const s = findAhead(ground, player, camDir, FIRST_ZOMBIE.minD, FIRST_ZOMBIE.maxD), z = new Zombie('walker', scene); z.place(s.x, s.z, ground);
+  let t = 0, bite = -1; for (; t < 40 && bite < 0; t += 1 / 30) z.update(1 / 30, player, [z], ground, () => { bite = t; });
+  check(bite > 4 && bite < 20, `the first zombie walks up to a player who stands still (${bite.toFixed(1)} s after it rises, so about ${(FIRST_ZOMBIE.at + bite).toFixed(0)} s into the run)`);
+  z.dispose();
+}
 
 // a fight: the bot aims at the nearest zombie and fires; zombies chase and bite
 const weapon = new Weapon('pistol');
@@ -1159,6 +1177,8 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   check(seq.map((s) => (s ? s.id : '-')).join() === '-,move,-,shoot,-,search' && !T.active && fresh.tut === 3, `walking 5 m, a shot and a search finish the three steps in order (${seq.map((s) => (s ? s.id : '-')).join()})`);
   const s2 = {}; initTips(s2); s2.tipsOn = false; check(!new Tutorial(s2).active, 'Settings > Tips off: no tutorial');
   const s3 = {}; initTips(s3); const T3 = new Tutorial(s3); T3.skip(); check(!T3.active && s3.tut === TUTORIAL.length, 'Skip ends the tutorial for good');
+  { const f = {}; initTips(f); const k = { kills: 3 }; initTips(k); const b = { best: 2 }; initTips(b); const r = { metrics: { runs: 2 } }; initTips(r); const d = { firstKill: true }; initTips(d);
+    check(f.firstKill === false && k.firstKill === true && b.firstKill === true && r.firstKill === false && d.firstKill === true && FIRST_KILL.coins > 0, 'the first-kill bonus waits on a new save (or one with no kill yet); a save with a kill or a best wave is past it'); }
   const k = (a) => ({ up: 'Z', left: 'Q', down: 'S', right: 'D', use: 'F', wave: 'Enter' })[a];
   check(TUTORIAL[0].text(false, k).startsWith('Z Q S D') && TUTORIAL[2].text(false, k).includes('Hold F') && TUTORIAL[0].text(true).includes('stick') && TUTORIAL.every((s) => s.text(true) && s.text(false)) && /tap Start wave/.test(TUT_DONE(true)) && /press N/.test(TUT_DONE(false)),
     'the tutorial names the player\'s own keys on a computer and the buttons on a phone'); }
@@ -1314,6 +1334,7 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
     check(names.every((n) => /^[a-z]+(_[a-z0-9]+)*$/.test(n)) && ['tutorial_step', 'tutorial_completed', 'tutorial_skipped', 'run_started', 'run_ended', 'progression_started', 'progression_completed', 'progression_failed', 'performance_sample'].every((n) => names.includes(n)), 'telemetry: the funnel events have fixed snake_case names (a wave number never goes in a name)');
     check(!names.some((n) => ['game_ready', 'gameplay_30s', 'gameplay_60s', 'core_session_end'].includes(n)), 'telemetry: nothing the Bridge already records (session, game_ready, gameplay time) is sent again');
     const c = clean('progression_failed', { step_id: 'wave', step_index: 7, reason: 'brute', revived: true, duration_sec: 41.27, name: 'Tester', phase: 'a b', extra: { x: 1 }, mode: 'https://x.y/z' });
+    { const k = clean('first_kill', { sec: 7.4, early: true, head: false, cause: 'pistol' }); check(JSON.stringify(k) === JSON.stringify({ sec: 7.4, early: true, head: false }), `telemetry: first_kill carries its second of play, whether it was the early zombie and a head shot (${JSON.stringify(k)})`); }
     check(JSON.stringify(c) === JSON.stringify({ step_id: 'wave', step_index: 7, duration_sec: 41.3, reason: 'brute', revived: true }), `telemetry: only the event's own fields go out, flat, as numbers, booleans or short words (no names, free text or URLs): ${JSON.stringify(c)}`);
     check(clean('level_3_done', {}) === null && clean('tutorial_completed', { a: 1 }) && !Object.keys(clean('tutorial_completed', { a: 1 })).length, 'telemetry: an unknown event is not sent; an event without fields carries nothing');
     check(waveType({ boss: true }) === 'boss' && waveType({ horde: true }) === 'horde' && waveType({ night: true }) === 'night' && waveType({}) === 'normal' && waveType(null, 'boss') === 'boss' && waveType(null, 'first') === 'normal', 'telemetry: wave_type comes from the wave (or, in a break, the reason for its length)');

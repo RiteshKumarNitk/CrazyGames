@@ -10,28 +10,46 @@ export const ZONES = [
 const PX = 2; // metres per pixel of the island picture
 
 export class MiniMap {
-  constructor(ground, mini, full, houses = null) {
+  // lazy: paint the island picture later, a few rows a frame (bake), so the main page shows sooner; finish() paints
+  // what is left at once (a run starts). Not lazy: painted here.
+  constructor(ground, mini, full, houses = null, lazy = false) {
     this.G = ground; this.mini = mini; this.full = full; this.houses = houses;
     const B = ground.B;
     this.B = B;
     const w = Math.ceil((B.x1 - B.x0) / PX), h = Math.ceil((B.z1 - B.z0) / PX);
     const img = document.createElement('canvas'); img.width = w; img.height = h;
-    const c = img.getContext('2d'), id = c.createImageData(w, h), d = id.data;
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const x = B.x0 + i * PX, z = B.z0 + j * PX, y = ground.height(x, z);
-      const sx = ground.height(x + PX, z) - y, shade = Math.max(-1, Math.min(1, -sx * 0.6));
-      let r, g, b;
-      const dep = ground.depth(x, z);
-      if (dep > 1.1) { r = 38; g = 120; b = 170; }
-      else if (dep > 0.05) { r = 70; g = 165; b = 200; }
-      else if (y < 0.9) { r = 222; g = 205; b = 150; }
-      else if (y < 14) { const t = y / 14; r = 80 - t * 20; g = 150 - t * 30; b = 60 - t * 10; }
-      else if (y < 40) { r = 120; g = 110; b = 95; }
-      else { r = 90; g = 70; b = 62; }
-      const k = (j * w + i) * 4, f = 1 + shade * 0.25;
-      d[k] = r * f; d[k + 1] = g * f; d[k + 2] = b * f; d[k + 3] = 255;
+    const c = img.getContext('2d');
+    this.img = img;
+    this.open = false;
+    this.paint = { c, id: c.createImageData(w, h), row: 0, w, h };
+    if (!lazy) this.finish();
+  }
+  get ready() { return !this.paint; }
+  // paints rows of the island picture for about ms milliseconds; true once the picture is done
+  bake(ms = 4) {
+    const P = this.paint; if (!P) return true;
+    const ground = this.G, B = this.B, d = P.id.data, w = P.w, t0 = performance.now();
+    while (P.row < P.h) {
+      const j = P.row++;
+      for (let i = 0; i < w; i++) {
+        const x = B.x0 + i * PX, z = B.z0 + j * PX, y = ground.height(x, z);
+        const sx = ground.height(x + PX, z) - y, shade = Math.max(-1, Math.min(1, -sx * 0.6));
+        let r, g, b;
+        const dep = ground.depth(x, z);
+        if (dep > 1.1) { r = 38; g = 120; b = 170; }
+        else if (dep > 0.05) { r = 70; g = 165; b = 200; }
+        else if (y < 0.9) { r = 222; g = 205; b = 150; }
+        else if (y < 14) { const t = y / 14; r = 80 - t * 20; g = 150 - t * 30; b = 60 - t * 10; }
+        else if (y < 40) { r = 120; g = 110; b = 95; }
+        else { r = 90; g = 70; b = 62; }
+        const k = (j * w + i) * 4, f = 1 + shade * 0.25;
+        d[k] = r * f; d[k + 1] = g * f; d[k + 2] = b * f; d[k + 3] = 255;
+      }
+      if (performance.now() - t0 > ms) break;
     }
-    c.putImageData(id, 0, 0);
+    if (P.row < P.h) return false;
+    const c = P.c, houses = this.houses;
+    c.putImageData(P.id, 0, 0);
     // houses: roof rectangles with the door side marked
     if (houses) for (const h of houses.list) {
       const o = h.outer, [x0, z0] = this.toPx(o.x0, o.z0), [x1, z1] = this.toPx(o.x1, o.z1);
@@ -45,9 +63,10 @@ export class MiniMap {
       c.fillStyle = b.tpl.container ? '#7a5a48' : '#5e6268'; c.fillRect(x0, z0, Math.max(1.5, x1 - x0), Math.max(1.5, z1 - z0));
       c.strokeStyle = '#d8d4c8'; c.lineWidth = 0.6; c.strokeRect(x0, z0, Math.max(1.5, x1 - x0), Math.max(1.5, z1 - z0));
     }
-    this.img = img;
-    this.open = false;
+    this.paint = null;
+    return true;
   }
+  finish() { this.bake(Infinity); }
   toPx(x, z) { return [(x - this.B.x0) / PX, (z - this.B.z0) / PX]; }
   // a shot's noise: a ring as far as it carries, spreading out and fading (a gun firing on and on pulses it)
   noise(x, z, r) { const now = performance.now(), N = this.noiseRing; if (r > 0 && (!N || now - N.t0 > 350 || r > N.r)) this.noiseRing = { x, z, r, t0: now }; }

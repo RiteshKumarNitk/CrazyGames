@@ -795,8 +795,9 @@ export class Corpses {
 // arena's spawn zones; the nearest free spot to points on the ring. tier says which one found it (for tests).
 // null only if all of them fail; the wave then keeps that zombie in its queue and tries again (never lost).
 export const SPAWN_GAP = 1.6, SPAWN_ROOM = 0.7;
-export function spawnOk(ground, x, z, houses = null, others = null) {
-  if (!ground.dry(x, z) || (houses && houses.near(x, z, 4))) return false;
+// house: metres a spawn keeps from any building (the first zombie, seen rising, may come closer: AHEAD.house)
+export function spawnOk(ground, x, z, houses = null, others = null, house = 4) {
+  if (!ground.dry(x, z) || (houses && houses.near(x, z, house))) return false;
   if (ground.solids && ground.solids.blocked(x, z, SPAWN_ROOM)) return false;
   if (others) for (const o of others) if (o.alive && Math.abs(o.pos.x - x) < SPAWN_GAP && Math.abs(o.pos.z - z) < SPAWN_GAP && Math.hypot(o.pos.x - x, o.pos.z - z) < SPAWN_GAP) return false;
   const N = ground.nav; if (N && N.inside(x, z) && N.cost(x, z) < 0) return false; // cut off from the player (across water, boxed in)
@@ -827,6 +828,23 @@ export function findSpawn(ground, player, camDir, rmin = 30, rmax = 58, houses =
   if (ground.solids) for (let k = 0; k < 12; k++) { // last: search outwards from points on the ring
     const t = (k / 12) * Math.PI * 2, f = ground.solids.free(px + Math.sin(t) * rmin, pz + Math.cos(t) * rmin, SPAWN_ROOM, (x, z) => spawnOk(ground, x, z, houses, others), 16);
     if (f) return { x: f.x, z: f.z, tier: 4 };
+  }
+  return null;
+}
+
+// a spot in front of the player, in view, rmin-rmax metres off, where a zombie can stand and walk to the player (a new
+// player's first zombie, FIRST_ZOMBIE in gameplay.js). Straight ahead first; later tries go out to the screen's edges
+// (AHEAD.spread radians each side) and nearer (down to AHEAD.near x rmin), as a landing often faces a building; it may
+// rise AHEAD.house metres from a wall (a landing in Pine Hollow has buildings across most of the view).
+// see(x, z): nothing in the way between there and the player's eyes. null when there is no room; the caller looks again later.
+export const AHEAD = { spread: 0.95, near: 0.65, house: 1.5 };
+export function findAhead(ground, player, camDir, rmin, rmax, houses = null, others = null, see = null, tries = 60) {
+  const px = player.pos.x, pz = player.pos.z, a0 = Math.atan2(camDir.x, camDir.z);
+  for (let k = 0; k < tries; k++) {
+    const w = k / tries, r0 = rmin * (1 - (1 - AHEAD.near) * w);
+    const a = a0 + (Math.random() * 2 - 1) * (0.25 + (AHEAD.spread - 0.25) * w), r = r0 + Math.random() * (rmax - r0);
+    const x = px + Math.sin(a) * r, z = pz + Math.cos(a) * r;
+    if (spawnOk(ground, x, z, houses, others, AHEAD.house) && (!see || see(x, z))) return { x, z };
   }
   return null;
 }

@@ -217,7 +217,7 @@ const scenarios = {
     const evN = tm.ev.map((e) => e[0]), evOf = (n) => tm.ev.filter((e) => e[0] === n).map((e) => e[1]), idx = (n, k = 0) => evN.indexOf(n, k);
     const [rs1, rs2] = evOf('run_started'), [pf1, pf2] = evOf('progression_failed'), [re1] = evOf('run_ended'), ps = evOf('progression_started').pop(), pc = evOf('progression_completed').pop();
     check(/^\d+\.\d+\.\d+-b\d+$/.test(tm.ver || ''), `playgama: the game's version is on the Bridge before initialize (${tm.ver})`);
-    check(rs1 && rs2 && rs1.mode === 'classic' && rs1.continued === false && rs1.first_run === false && typeof rs1.difficulty === 'string', `playgama: run_started for Play and for Retry, with the mode and difficulty; a save with a best wave is no first run (${JSON.stringify(rs1)})`);
+    check(rs1 && rs2 && rs1.mode === 'classic' && rs1.continued === false && rs1.first_run === false && rs1.first_zombie === false && typeof rs1.difficulty === 'string', `playgama: run_started for Play and for Retry, with the mode and difficulty; a save with a best wave is no first run (${JSON.stringify(rs1)})`);
     check(pf1 && pf2 && pf1.step_id === 'wave' && pf1.step_index === 6 && pf1.phase === 'break' && pf1.reason === 'unknown' && pf1.revived === false, `playgama: progression_failed names the wave, the phase and the cause (${JSON.stringify(pf1)})`);
     check(re1 && re1.result === 'died' && re1.wave === 5 && idx('run_ended') > idx('progression_failed') && idx('run_started', idx('run_ended')) > idx('run_ended') && evOf('run_ended').length === 1, `playgama: one run_ended (died) after Give up, before the Retry's run_started; none for the revived run (${JSON.stringify(re1)})`);
     check(ps && ps.step_index === 6 && pc && pc.step_index === 6 && typeof pc.duration_sec === 'number' && idx('progression_completed') > evN.lastIndexOf('progression_started'), `playgama: a wave sends progression_started, then progression_completed when cleared (${JSON.stringify(pc)})`);
@@ -237,7 +237,9 @@ const scenarios = {
       return { tutAt, tut: D.save.tut, ev: pg.events.slice() };
     });
     const step = t1.ev.find((e) => e[0] === 'tutorial_step'), skip = t1.ev.find((e) => e[0] === 'tutorial_skipped'), rs = t1.ev.find((e) => e[0] === 'run_started');
-    check(t1.tutAt === 0 && rs && rs[1].first_run === true, `telemetry: a new save's first run sends run_started with first_run (${JSON.stringify(rs && rs[1])})`);
+    const k1 = await page.evaluate(() => { const D = window.__dbg, pg = window.__pg, n = pg.events.length; D.slay(D.spawn('walker', 7)); D.step(1); D.slay(D.spawn('walker', 7)); D.step(1); return pg.events.slice(n).filter((e) => e[0] === 'first_kill'); });
+    check(k1.length === 1 && k1[0][1].early === false && k1[0][1].head === true && Number.isInteger(k1[0][1].sec), `telemetry: the first kill ever sends first_kill once, with its second of play (${JSON.stringify(k1)})`);
+    check(t1.tutAt === 0 && rs && rs[1].first_run === true && rs[1].first_zombie === true, `telemetry: a new save's first run sends run_started with first_run (${JSON.stringify(rs && rs[1])})`);
     check(step && step[1].step_id === 'move' && step[1].step_index === 1 && skip && skip[1].step_id === 'shoot' && skip[1].step_index === 2 && t1.tut === 3, `telemetry: a tutorial step done and Skip, each with the step (${JSON.stringify([step && step[1], skip && skip[1]])})`);
     await sleep(12000); // real seconds of play: the performance sample needs 10 s of it before a run's end sends it
     const t2 = await page.evaluate(async () => {
@@ -602,6 +604,17 @@ const scenarios = {
       await bannerGone(page); // the landing banner (3.6 s of real time) goes first
       const c1 = await tutCard(page);
       check(b0 && !c0.show && c1.show && /Tutorial 1\/3/.test(c1.text) && /Move/.test(c1.text) && /W A S D/.test(c1.text), `tutorial: a new save's first run shows step 1 once the landing banner is gone, never under it (${c1.text})`);
+      const fz = await page.evaluate(() => {
+        const D = window.__dbg; for (let i = 0; i < 600 && D.run.firstAt == null; i++) D.step(1);
+        const z = D.zombies.find((q) => q.extra && q.alive && !(q.sleep > 0)), c = D.camera.position, d = D.camera.getWorldDirection(new c.constructor());
+        if (!z) return { at: D.run.firstAt, playT: D.run.playT };
+        const dx = z.pos.x - c.x, dz = z.pos.z - c.z, l = Math.hypot(dx, dz), q = z.pos.clone(); q.y += 1; q.project(D.camera);
+        return { at: D.run.firstAt, dist: +l.toFixed(1), sx: +q.x.toFixed(2), sy: +q.y.toFixed(2), wave: D.run.wave };
+      });
+      check(fz.at != null && fz.at <= 15 && fz.dist > 10 && fz.dist < 23 && fz.sx > -0.76 && fz.sx < 0.21 && fz.sy > -0.81 && fz.sy < 0.61 && fz.wave === 0, `tutorial: the first zombie rises on screen in front of a new player (left of the gun) within 15 s of play, before wave 1 (${JSON.stringify(fz)})`);
+      const fzSay = await page.evaluate(() => { const t = document.getElementById('toast'); return { show: t.classList.contains('show'), text: t.textContent, map: window.__dbg.map.ready }; });
+      check(fzSay.show && /A zombie is coming! Click to shoot it/.test(fzSay.text), `tutorial: a line says the zombie is coming and how to shoot it (${fzSay.text})`);
+      check(fzSay.map, 'tutorial: the island map is painted once a run starts, even when Play comes before the main page finished it');
       await page.keyboard.down('KeyW'); await page.evaluate(() => { for (let i = 0; i < 75; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyW');
       const c2 = await tutCard(page); const walked = await page.evaluate(() => window.__dbg.run.walked);
       check(c2.show && /2\/3/.test(c2.text) && /Shoot/.test(c2.text), `tutorial: walking 5 m moves it on to shooting (${walked.toFixed(1)} m: ${c2.text.slice(0, 30)})`);
@@ -612,10 +625,23 @@ const scenarios = {
       await page.keyboard.down('KeyE'); await page.evaluate(() => { for (let i = 0; i < 40; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyE'); await page.evaluate(() => window.__dbg.step(2));
       const c4 = await tutCard(page), toast = await page.evaluate(() => document.getElementById('toast').textContent), kept = await page.evaluate(() => JSON.parse(localStorage.getItem('islandOutbreak.save') || '{}').tut);
       check(!c4.show && c4.tut === 3 && kept === 3 && /press N/.test(toast), `tutorial: a search finishes it, it is saved, and the wave key comes next (${toast})`);
+      // the first kill ever pays a bonus once (FIRST_KILL in gameplay.js), and it is kept in the save
+      const fk = await page.evaluate(() => {
+        const D = window.__dbg, z = D.run.firstZ, alive = !!(z && z.alive), t = document.getElementById('toast');
+        const c0 = D.save.coins; if (alive) D.slay(z); D.step(1); const g1 = D.save.coins - c0, say1 = t.textContent;
+        t.textContent = ''; const z2 = D.spawn('walker', 7); D.step(1); const c1 = D.save.coins; D.slay(z2); D.step(1);
+        return { alive, g1, g2: D.save.coins - c1, say1, say2: t.textContent, fk: D.save.firstKill, kept: JSON.parse(localStorage.getItem('islandOutbreak.save') || '{}').firstKill };
+      });
+      check(fk.alive && fk.fk && fk.kept === true && /First kill! \+50 coins/.test(fk.say1) && fk.g1 >= 50, `tutorial: the first kill ever pays 50 coins more and says so, and the save keeps it (${JSON.stringify(fk)})`);
+      check(fk.g2 > 0 && fk.g2 < fk.g1 && !/First kill/.test(fk.say2), `tutorial: the next kill pays only its own coins (${fk.g1} then ${fk.g2})`);
       check(!errs.length, `tutorial: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
       await page.close(); }
     { const { page, errs } = await open({ w: 844, h: 390, touch: true, q: '&land=hollow' });
       await play(page); await bannerGone(page); await sleep(300);
+      const fz = await page.evaluate(() => { const D = window.__dbg; for (let i = 0; i < 600 && D.run.firstAt == null; i++) D.step(1); const z = D.zombies.find((q) => q.extra && q.alive && !(q.sleep > 0)); if (!z) return { at: D.run.firstAt }; const q = z.pos.clone(); q.y += 1; q.project(D.camera); return { at: D.run.firstAt, sx: +q.x.toFixed(2), sy: +q.y.toFixed(2) }; });
+      check(fz.at != null && fz.at <= 15 && fz.sx > -0.46 && fz.sx < 0.21, `tutorial: on a phone the first zombie rises right of the stick and left of the gun (${JSON.stringify(fz)})`);
+      const fzSay = await page.evaluate(() => document.getElementById('toast').textContent);
+      check(/Tap Fire to shoot it/.test(fzSay), `tutorial: on a phone the line names the Fire button (${fzSay})`);
       const c = await tutCard(page), r = await page.evaluate(() => { const b = document.getElementById('tutSkip').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
       const top = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, r);
       await page.touchscreen.tap(r.x, r.y); await sleep(300); await page.evaluate(() => window.__dbg.step(2));
@@ -702,8 +728,29 @@ const scenarios = {
   // the main page on a phone: one screen, a locked mode that says what opens it, run setup, unlocks that scroll by
   // finger, Settings tabs with sliders a finger can drag; then moving: the stick comes to a thumb that lands away from
   // it, and slow motion and a hit-stop slow the world, not the player
+  // a browser without WebGL: the loading screen says so plainly, in place of a bar that never fills
+  async noWebGL() {
+    const ctx = await browser.createBrowserContext(), page = await ctx.newPage(), errs = [], said = [];
+    await page.setViewport({ width: 1280, height: 720 });
+    page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.text().startsWith('[webgl]')) said.push(m.text()); });
+    await page.evaluateOnNewDocument(() => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, o) { return /webgl/i.test(k) ? null : g.call(this, k, o); }; });
+    await page.goto(`${URL}?debug`, { waitUntil: 'load' });
+    const ok = await page.waitForFunction(() => document.getElementById('loading').classList.contains('noGl'), { timeout: 60000 }).then(() => true, () => false);
+    const r = await page.evaluate(() => { const L = document.getElementById('loading'), bar = L.querySelector('.loadBar'); return { shown: !L.classList.contains('hidden') && getComputedStyle(L).display !== 'none', bar: bar ? getComputedStyle(bar).display : 'none', text: document.getElementById('loadText').textContent }; });
+    check(ok && r.shown && r.bar === 'none' && /needs 3D graphics \(WebGL\)/.test(r.text) && /hardware acceleration/.test(r.text), `noWebGL: the loading screen says the browser could not start 3D graphics and what to try (${r.text.slice(0, 60)})`);
+    check(said.length === 1 && !errs.length, `noWebGL: the error is logged once and nothing else breaks (${said[0] || 'no log'}${errs.length ? `; ${errs[0]}` : ''})`);
+    await page.close(); await ctx.close();
+  },
   async menu() {
     const { page, errs } = await open({ w: 844, h: 390, touch: true, save: { best: 4, coins: 640, primary: null } });
+    // the island map is painted a few rows a frame on the main page: it finishes there, and matches one painted at once
+    const mp = await page.waitForFunction(() => window.__dbg.map.ready, { timeout: 90000 }).then(() => page.evaluate(() => {
+      const D = window.__dbg, M = D.map, E = new M.constructor(D.ground, document.createElement('canvas'), document.createElement('canvas'), D.houses);
+      const px = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const a = px(M.img), b = px(E.img);
+      let diff = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff++;
+      return { state: D.state, w: M.img.width, h: M.img.height, n: a.length, diff };
+    }), () => null);
+    check(mp && mp.state === 'title' && mp.n > 0 && mp.n === mp.w * mp.h * 4 && mp.diff === 0, `menu: the island map finishes painting on the main page, the same picture as one painted at once (${JSON.stringify(mp)})`);
     // How to play on a phone: the buttons' names, no keyboard keys
     const how = await page.evaluate(async () => {
       document.querySelector('[data-panel="how"]').click(); await new Promise((r) => setTimeout(r, 300));
