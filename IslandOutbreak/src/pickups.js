@@ -3,6 +3,8 @@
 // after a wave (a gun and grenades inside). Walk over one to take it. A gun lying on the ground (the one a new gun
 // replaced) is taken the same way, once the player has stepped away from it (no swapping back and forth on the spot).
 // A crate and a gun carry a name tag over them (label), so the player knows what is there before walking to it.
+// When one is taken it flies to the player and shrinks (a crate shrinks where it stands), so the eye follows it to the
+// card the HUD shows (Hud.loot). With calm set (reduced motion) it just goes.
 // Grenades: thrown in an arc, bounce off the ground and walls, burst after a short fuse.
 import * as THREE from 'three';
 import { buildGunModel } from './gunModels.js';
@@ -68,7 +70,7 @@ function model(kind, extra = {}) {
 const TAG_FAR = { crate: 45, gun: 28 }; // the name tag shows within this far
 
 export class Pickups {
-  constructor(scene) { this.scene = scene; this.list = []; }
+  constructor(scene) { this.scene = scene; this.list = []; this.flying = []; this.calm = false; }
   // extra: anything the game wants back when it is taken (e.g. { gun, grenades } in a crate; { gun, weapon } for a gun
   // on the ground); label: its name tag; away: metres the player must first step away before it can be taken
   spawn(kind, x, z, ground, extra = {}) {
@@ -80,6 +82,7 @@ export class Pickups {
   }
   // onTake(pickup) returns false to leave it (e.g. full health); onLand(pickup) for a crate touching down
   update(dt, player, ground, onTake, onLand) {
+    this.fly(dt, player);
     for (let i = this.list.length - 1; i >= 0; i--) {
       const P = this.list[i];
       P.t += dt; P.life -= dt;
@@ -102,16 +105,34 @@ export class Pickups {
       const d = Math.hypot(player.pos.x - P.x, player.pos.z - P.z);
       const tg = P.m.getObjectByName('tag'); if (tg) tg.visible = d < (TAG_FAR[P.kind] || 20) && d > 1.6;
       if (P.away && d > P.away) P.away = 0; // stepped away once: now it can be taken
-      if (player.hp > 0 && !P.away && d < (P.kind === 'crate' ? 1.4 : 1.2) && Math.abs(player.pos.y - P.y) < 1.5 && onTake(P) !== false) { this.remove(i); continue; }
+      if (player.hp > 0 && !P.away && d < (P.kind === 'crate' ? 1.4 : 1.2) && Math.abs(player.pos.y - P.y) < 1.5 && onTake(P) !== false) { this.taken(i); continue; }
       if (P.life <= 0) this.remove(i);
+    }
+  }
+  // taken: off the list at once (it can't be taken twice); its model flies to the player for a moment, then goes
+  taken(i) {
+    const P = this.list[i]; this.list.splice(i, 1);
+    if (this.calm) { this.drop(P); return; }
+    const t = P.m.getObjectByName('tag'); if (t) t.visible = false;
+    P.m.visible = true; this.flying.push({ P, t: 0, from: P.m.position.clone(), s: P.m.scale.x });
+  }
+  fly(dt, player) {
+    for (let i = this.flying.length - 1; i >= 0; i--) {
+      const F = this.flying[i], P = F.P; F.t += dt;
+      const k = Math.min(1, F.t / FLY.t), e = k * k;
+      if (P.kind === 'crate') P.m.position.y = F.from.y + Math.sin(k * Math.PI) * 0.35; // a crate pops open where it is
+      else P.m.position.set(F.from.x + (player.pos.x - F.from.x) * e, F.from.y + (player.pos.y + FLY.up - F.from.y) * e + Math.sin(k * Math.PI) * 0.4, F.from.z + (player.pos.z - F.from.z) * e);
+      P.m.scale.setScalar(F.s * Math.max(0.05, 1 - e * 0.85)); P.m.rotation.y += dt * 8;
+      if (k >= 1) { this.drop(P); this.flying.splice(i, 1); }
     }
   }
   remove(i) { this.drop(this.list[i]); this.list.splice(i, 1); }
   drop(P) { this.scene.remove(P.m); const t = P.m.getObjectByName('tag'); if (t) t.material.dispose(); } // the tag's texture is kept for the next
   get crates() { return this.list.filter((p) => p.kind === 'crate'); }
   get guns() { return this.list.filter((p) => p.kind === 'gun'); }
-  clear() { for (const P of this.list) this.drop(P); this.list = []; }
+  clear() { for (const P of this.list) this.drop(P); for (const F of this.flying) this.drop(F.P); this.list = []; this.flying = []; }
 }
+const FLY = { t: 0.3, up: 1.1 }; // seconds a taken pickup takes to reach the player, and how high on them it ends
 
 // Grenades
 const NADE_GEO = new THREE.IcosahedronGeometry(0.11, 0), NADE_MAT = M(0x3e5a2a);

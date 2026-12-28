@@ -299,17 +299,58 @@ const scenarios = {
       const crate = D.pickups.spawn('crate', x, z, D.ground, { gun: 'shotgun', grenades: 2, label: 'Shotgun + 2 grenades', fall: 0 });
       const tagged = !!crate.m.getObjectByName('tag');
       P.spawn(x, z, P.yaw); D.step(3);
-      const g = D.pickups.guns[0], toast = document.getElementById('toast').textContent;
+      const card = () => { const c = document.querySelector('#lootFeed .loot'); return c ? [...c.querySelectorAll('b,em,small')].map((e) => e.textContent).join(' | ') : ''; };
+      const g = D.pickups.guns[0], toast = card();
       const after = { hand: D.arsenal.w.id, ground: g ? g.weapon.id : null, gtag: !!(g && g.m.getObjectByName('tag')), toast };
       for (let i = 0; i < 30; i++) D.step(1); const still = D.arsenal.w.id; // standing on it: no swap back
       P.spawn(g.x + 4, g.z, P.yaw); D.step(2); P.spawn(g.x, g.z, P.yaw); D.step(3);
       const g2 = D.pickups.guns[0];
-      return { tagged, after, still, back: D.arsenal.w.id, ammo: D.arsenal.w.ammo === ammo0, reserveKept: D.arsenal.w.reserve === reserve, now: g2 ? g2.weapon.id : null, toast2: document.getElementById('toast').textContent };
+      return { tagged, after, still, back: D.arsenal.w.id, ammo: D.arsenal.w.ammo === ammo0, reserveKept: D.arsenal.w.reserve === reserve, now: g2 ? g2.weapon.id : null, toast2: card() };
     });
-    check(r.tagged && r.after.hand === 'shotgun' && r.after.ground === 'rifle' && r.after.gtag && /Rifle is on the ground/.test(r.after.toast), `gunSwap: the drop's shotgun goes in hand, the rifle lies on the ground with its name (${JSON.stringify(r.after)})`);
-    check(r.still === 'shotgun' && r.back === 'rifle' && r.ammo && r.reserveKept && r.now === 'shotgun' && /Rifle back in hand/.test(r.toast2), `gunSwap: standing on it does nothing; stepping away and back swaps them, rounds as they were (${JSON.stringify({ still: r.still, back: r.back, ammo: r.ammo, now: r.now, toast: r.toast2 })})`);
+    check(r.tagged && r.after.hand === 'shotgun' && r.after.ground === 'rifle' && r.after.gtag && /^Shotgun \| NEW GUN \| .*Rifle is on the ground/.test(r.after.toast), `gunSwap: the drop's shotgun goes in hand with a NEW GUN card, the rifle lies on the ground with its name (${JSON.stringify(r.after)})`);
+    check(r.still === 'shotgun' && r.back === 'rifle' && r.ammo && r.reserveKept && r.now === 'shotgun' && /^Rifle \| BACK IN HAND \| Shotgun left on the ground/.test(r.toast2), `gunSwap: standing on it does nothing; stepping away and back swaps them, rounds as they were (${JSON.stringify({ still: r.still, back: r.back, ammo: r.ammo, now: r.now, toast: r.toast2 })})`);
     check(!errs.length, `gunSwap: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
+  },
+  // what was picked up: a card with its icon, name and amount, its icon then flies to its HUD spot; the pickup itself
+  // flies to the player; at most 3 cards; on a phone the cards sit top-centre, clear of the sticks and buttons
+  async loot() {
+    for (const touch of [false, true]) {
+      const tag = touch ? 'loot (phone)' : 'loot';
+      const { page, errs } = await open({ w: touch ? 844 : 1280, h: touch ? 390 : 720, touch, save: { coins: 100, best: 3, guns: ['rifle'], primary: 'rifle', tut: 3 } });
+      await play(page);
+      const r = await page.evaluate(() => {
+        const D = window.__dbg, P = D.player; D.calm(); D.step(2);
+        window.__flown = 0; new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) if (n.classList && n.classList.contains('lootFly')) window.__flown++; }).observe(document.body, { childList: true });
+        const w = D.arsenal.primary; w.reserve = 0; P.hp = P.maxHp - 50; D.run.grenades = 0;
+        const at = (k) => ({ x: P.pos.x + Math.sin(P.yaw) * (1 + k * 0.01), z: P.pos.z + Math.cos(P.yaw) * (1 + k * 0.01) });
+        const out = {}; const cards = () => [...document.querySelectorAll('#lootFeed .loot')].map((c) => `${c.className.replace('loot ', '')}: ${[...c.querySelectorAll('b,em')].map((e) => e.textContent).join(' ')}`);
+        let p = at(0); D.pickups.spawn('ammo', p.x, p.z, D.ground); D.step(1);
+        out.ammo = { cards: cards(), flying: D.pickups.flying.length, reserve: w.reserve };
+        for (let i = 0; i < 12; i++) D.step(1); out.flyDone = D.pickups.flying.length;
+        p = at(1); D.pickups.spawn('med', p.x, p.z, D.ground); D.step(1); p = at(2); D.pickups.spawn('grenade', p.x, p.z, D.ground); D.step(1);
+        p = at(3); D.pickups.spawn('grenade', p.x, p.z, D.ground); D.step(1);
+        out.four = cards(); out.hp = P.hp; out.nades = D.run.grenades;
+        const feed = document.getElementById('lootFeed').getBoundingClientRect();
+        const rects = [...document.querySelectorAll('#lootFeed .loot')].map((c) => c.getBoundingClientRect());
+        const hit = [...document.querySelectorAll('#touchUI .tBtn, #tStick')].filter((e) => e.offsetParent).filter((e) => { const b = e.getBoundingClientRect(); return b.width && rects.some((f) => b.left < f.right && b.right > f.left && b.top < f.bottom && b.bottom > f.top); }).map((e) => e.dataset.t || e.id);
+        out.at = { feed: { x: feed.left, y: feed.top, w: feed.width, h: feed.height }, vw: innerWidth, vh: innerHeight, hit, cards: rects.length };
+        return out;
+      });
+      check(r.ammo.cards.length === 1 && /^ammo: Rifle ammo \+\d+/.test(r.ammo.cards[0]) && r.ammo.reserve > 0 && r.ammo.flying === 1 && r.flyDone === 0, `${tag}: an ammo box shows "Rifle ammo +N" and flies to the player, then goes (${JSON.stringify(r.ammo)}, after: ${r.flyDone})`);
+      check(r.four.length === 3 && /^grenade: Grenade \+1/.test(r.four[0]) && r.four.some((c) => /^health: Medkit \+\d+ health/.test(c)) && r.nades === 2, `${tag}: medkit and grenades each show a card, newest on top, at most 3 (${JSON.stringify(r.four)})`);
+      // the icon leaves its card for its HUD spot, then goes (page timers run late in a test browser: wait for them)
+      await page.waitForFunction(() => window.__flown >= 1 && !document.querySelector('.lootFly'), { timeout: 15000 }).catch(() => {});
+      const f = await page.evaluate(() => ({ fly: window.__flown }));
+      const g = await page.evaluate(() => ({ fly: document.querySelectorAll('.lootFly').length }));
+      check(f.fly >= 1 && g.fly === 0, `${tag}: the card's icon flies to its HUD spot and is gone after (${f.fly} flew, ${g.fly} left)`);
+      const A = r.at; check(A.cards > 0 && !A.hit.length && (touch ? A.feed.x + A.feed.w < A.vw / 2 && A.feed.y > A.vh * 0.25 : A.feed.x > A.vw / 2 && A.feed.y > A.vh * 0.3 && A.feed.y < A.vh * 0.6), `${tag}: the cards sit ${touch ? 'left of the crosshair, under the Start wave button, clear of the stick and buttons' : 'right of the crosshair'} (${JSON.stringify(A.feed)}, over: ${A.hit.join(',') || 'nothing'})`);
+      await page.waitForFunction(() => !document.querySelector('#lootFeed .loot'), { timeout: 15000 }).catch(() => {});
+      const gone = await page.evaluate(() => document.querySelectorAll('#lootFeed .loot').length);
+      check(gone === 0, `${tag}: the cards go by themselves (${gone} left)`);
+      check(!errs.length, `${tag}: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+      await page.close();
+    }
   },
   // graphics presets x camera views x screen sizes: a wave runs without errors; the app going to the background
   // pauses the run, quiets the sound and saves
@@ -410,8 +451,8 @@ const scenarios = {
       D.player.spawn(L.x, L.z, 0); D.step(2); return { kind: L.kind, coins: D.save.coins, hp: D.player.hp, nades: D.run.grenades };
     });
     await page.keyboard.down('KeyE'); await page.evaluate(() => { for (let i = 0; i < 40; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyE');
-    const after = await page.evaluate(() => ({ coins: window.__dbg.save.coins, nades: window.__dbg.run.grenades, toast: document.getElementById('toast').textContent, left: [...window.__dbg.houses.lootSpots()].filter((q) => !q.stock).length }));
-    check(after.left === 1 && after.toast.length > 3, `sites: holding Use at a ${got.kind} searches it (${after.toast})`);
+    const after = await page.evaluate(() => ({ coins: window.__dbg.save.coins, nades: window.__dbg.run.grenades, card: (document.querySelector('#lootFeed .loot') || {}).textContent || '', left: [...window.__dbg.houses.lootSpots()].filter((q) => !q.stock).length }));
+    check(after.left === 1 && /From the/.test(after.card), `sites: holding Use at a ${got.kind} searches it, and a card says what was in it (${after.card})`);
     await page.keyboard.press('KeyN'); await sleep(150);
     const go = await page.evaluate(() => window.__dbg.run.phase);
     check(go === 'fight', 'sites: N starts the wave');

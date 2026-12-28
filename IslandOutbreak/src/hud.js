@@ -6,7 +6,14 @@ import { GUN_ICONS, ICON } from './icons.js';
 const $ = (id) => document.getElementById(id);
 const IDS = ['waveN', 'wavePlate', 'leftT', 'killChip', 'runCoins', 'safeT', 'hpFill', 'hpGhost', 'hpText', 'armorFill', 'armorT', 'lowhp', 'hurt',
   'slots', 'gunIco', 'gunName', 'ammoMag', 'ammoRes', 'rl', 'reload', 'nades', 'dropT', 'dropArrow', 'dropD', 'bossBar', 'bossFill', 'bossGhost', 'bossName', 'bossPhase',
-  'cross', 'hitmark', 'vIco', 'aIco', 'aRow', 'hitDir', 'killPop'];
+  'cross', 'hitmark', 'vIco', 'aIco', 'aRow', 'hitDir', 'killPop', 'lootFeed'];
+// what was picked up: the icon on its card and the HUD spot it flies to (Hud.loot)
+const LOOT = {
+  coins: { icon: ICON.coin, to: 'runCoins' }, ammo: { icon: ICON.ammo, to: 'ammoRes' }, bolt: { icon: ICON.bolt, to: 'ammoRes' },
+  health: { icon: ICON.cross, to: 'hpText' }, food: { icon: ICON.food, to: 'hpText' }, grenade: { icon: ICON.grenade, to: 'nades' },
+  flare: { icon: ICON.flame, to: null }, gun: { icon: null, to: 'gunIco' },
+};
+export const LOOT_SHOW = { card: 1.7, gun: 3, max: 3, fly: 0.55, wait: 0.35 }; // seconds a card shows, at most 3 at once
 
 export class Hud {
   constructor() {
@@ -92,6 +99,38 @@ export class Hud {
     this.el.killPop.appendChild(d); // newest at the bottom
     d.animate(this.reduced ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 0, transform: 'translateY(6px) scale(1.15)' }, { opacity: 1, transform: 'none', offset: 0.12 }, { opacity: 1, transform: 'none', offset: 0.75 }, { opacity: 0, transform: 'translateY(-6px)' }], { duration: 1300, easing: 'ease-out', fill: 'forwards' });
   }
+  // something picked up: a card with its icon, name and amount (o: { kind, title, amount, sub, gun }); then the icon
+  // flies to its place in the HUD (coins, ammo, grenades, health, the gun), which pulses. A gun gets a bigger card.
+  loot(o) {
+    const L = LOOT[o.kind] || LOOT.coins, feed = this.el.lootFeed; if (!feed) return null;
+    const card = document.createElement('div'); card.className = `loot ${o.kind}`;
+    const ico = document.createElement('i'); ico.innerHTML = o.kind === 'gun' ? GUN_ICONS[o.gun] || GUN_ICONS.pistol : L.icon; card.appendChild(ico);
+    const txt = document.createElement('span'); txt.className = 'lt';
+    const b = document.createElement('b'); b.textContent = o.title; txt.appendChild(b);
+    if (o.amount) { const e = document.createElement('em'); e.textContent = o.amount; txt.appendChild(e); }
+    if (o.sub) { const s = document.createElement('small'); s.textContent = o.sub; txt.appendChild(s); }
+    card.appendChild(txt);
+    feed.prepend(card); while (feed.children.length > LOOT_SHOW.max) feed.lastChild.remove();
+    const show = (o.kind === 'gun' ? LOOT_SHOW.gun : LOOT_SHOW.card) * 1000;
+    setTimeout(() => card.classList.add('out'), show); setTimeout(() => card.remove(), show + 400);
+    const to = L.to && this.el[L.to];
+    if (to && !this.reduced) setTimeout(() => this.fly(ico, to, o.kind), LOOT_SHOW.wait * 1000);
+    else if (to) this.pulse(to);
+    return card;
+  }
+  fly(ico, to, kind) {
+    if (!ico.isConnected || document.querySelectorAll('.lootFly').length > 4) { this.pulse(to); return; }
+    const a = ico.getBoundingClientRect(), t = to.getBoundingClientRect(); if (!a.width || !t.width) return;
+    const f = document.createElement('div'); f.className = `lootFly ${kind}`; f.innerHTML = ico.innerHTML;
+    Object.assign(f.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` });
+    document.body.appendChild(f);
+    const dx = t.left + t.width / 2 - (a.left + a.width / 2), dy = t.top + t.height / 2 - (a.top + a.height / 2);
+    const anim = f.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 30}px) scale(0.9)`, opacity: 1, offset: 0.5 }, { transform: `translate(${dx}px, ${dy}px) scale(0.45)`, opacity: 0.85 }],
+      { duration: LOOT_SHOW.fly * 1000, easing: 'cubic-bezier(.45,0,.75,.6)' });
+    let done = false; const end = () => { if (done) return; done = true; f.remove(); this.pulse(to); };
+    anim.onfinish = end; setTimeout(end, LOOT_SHOW.fly * 1000 + 120); // a hidden tab may hold the animation back: never leave it on screen
+  }
+  pulse(el) { el.animate([{ transform: 'scale(1)', filter: 'brightness(1)' }, { transform: 'scale(1.3)', filter: 'brightness(1.8)' }, { transform: 'scale(1)', filter: 'brightness(1)' }], { duration: 320, easing: 'ease-out' }); }
   // a hit on the boss: its bar flashes
   bossHit() { if (!this.reduced) this.el.bossFill.animate([{ filter: 'brightness(2.2)' }, { filter: 'none' }], { duration: 160, easing: 'ease-out' }); }
   // the counter ticks with every round fired; a dry fire shakes it red

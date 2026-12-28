@@ -45,6 +45,11 @@ export const ICON = {
   next: line('<path d="M9 5l7 7-7 7"/>'),
   minus: line('<path d="M5 12h14"/>'),
   plus: line('<path d="M5 12h14M12 5v14"/>'),
+  // what was picked up (the loot cards, Hud.loot)
+  coin: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor"/><circle cx="12" cy="12" r="6" fill="none" stroke="#0008" stroke-width="1.6"/><path d="M12 8v8M10 10h4" stroke="#0009" stroke-width="1.6"/></svg>',
+  ammo: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 9c0-3 1-5 2-6 1 1 2 3 2 6v12H5zM10 9c0-3 1-5 2-6 1 1 2 3 2 6v12h-4zM15 9c0-3 1-5 2-6 1 1 2 3 2 6v12h-4z"/><path d="M4 17h16v1.5H4z" fill="#0007"/></svg>',
+  bolt: line('<path d="M4 20L18 6"/><path d="M13 5h6v6"/><path d="M4 16l2 2M6 14l2 2"/>'),
+  food: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 6h10l-1 15H8z"/><path d="M6 3h12v3H6z" opacity=".7"/><path d="M9 11h6v4H9z" fill="#0006"/></svg>',
 };
 
 // touch controls (src/touch.js)

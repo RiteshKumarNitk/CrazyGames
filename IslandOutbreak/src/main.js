@@ -213,7 +213,7 @@ async function boot() {
   Platform.onSettings((s) => { if (s && 'muteAudio' in s) sfx.setPlatformMuted(!!s.muteAudio); });
   // the portal pauses the game (Playgama: another tab, its own overlay); its ads are handled where they are shown
   Platform.onPause((p) => { if (Platform.adShowing) return; if (p) { if (state === 'play' && !DEMO) pauseGame(); sfx.suspend(true); } else if (state !== 'pause' && !document.hidden) sfx.suspend(false); });
-  hud = new Hud();
+  hud = new Hud(); pickups.calm = hud.reduced; // reduced motion: a taken pickup just goes, and its card does not fly
   const store = () => Platform.save(save);
   const onSave = () => { store(); refreshCoins(); };
   const onClose = () => openPanel('home');
@@ -1127,14 +1127,15 @@ function dropGun(w, x, z) {
 // walking over a pickup; false leaves it on the ground
 function takePickup(P) {
   if (state !== 'play') return false;
-  if (P.kind === 'med') { if (player.hp >= player.maxHp) return false; const n = classOf(run.cls).med || 35; player.hp = Math.min(player.maxHp, player.hp + n); sfx.heal(); toast(`+${n} health`, 1); return true; }
-  if (P.kind === 'ammo') { const w = arsenal.primary; if (!w || !w.addAmmo(Math.ceil(w.G.reserve * 0.4))) return false; sfx.pickup(); toast(`${w.G.name} ammo`, 1); return true; }
-  if (P.kind === 'bolt') { const w = arsenal.primary; if (!w || w.id !== 'crossbow' || !w.addAmmo(1)) return false; sfx.pickup(); toast('+1 bolt', 0.8); return true; }
-  if (P.kind === 'grenade') { if (run.grenades >= MAX_NADES) return false; run.grenades++; sfx.pickup(); toast(touch ? '+1 grenade' : `+1 grenade (${K('grenade')} to throw)`, 1.2); return true; }
+  // each pickup shows a card with what it was (Hud.loot): its icon then flies to its place in the HUD
+  if (P.kind === 'med') { if (player.hp >= player.maxHp) return false; const n = classOf(run.cls).med || 35; player.hp = Math.min(player.maxHp, player.hp + n); sfx.heal(); hud.loot({ kind: 'health', title: 'Medkit', amount: `+${n} health` }); return true; }
+  if (P.kind === 'ammo') { const w = arsenal.primary, got = w ? w.addAmmo(Math.ceil(w.G.reserve * 0.4)) : 0; if (!got) return false; sfx.pickup(); hud.loot({ kind: 'ammo', title: `${w.G.name} ammo`, amount: `+${got}` }); return true; }
+  if (P.kind === 'bolt') { const w = arsenal.primary; if (!w || w.id !== 'crossbow' || !w.addAmmo(1)) return false; sfx.pickup(); hud.loot({ kind: 'bolt', title: 'Bolt', amount: '+1' }); return true; }
+  if (P.kind === 'grenade') { if (run.grenades >= MAX_NADES) return false; run.grenades++; sfx.pickup(); hud.loot({ kind: 'grenade', title: 'Grenade', amount: '+1', sub: touch ? null : `${K('grenade')} to throw` }); return true; }
   if (P.kind === 'gun') { // a gun left on the ground: swap it back in, the one in hand goes down in its place
     const old = arsenal.put(P.weapon); player.setGun(arsenal.w.id); dropGun(old, P.x, P.z);
     sfx.pickup(); haptics.fire('build');
-    toast(old && old.id !== 'pistol' ? `${P.weapon.G.name} back in hand. ${old.G.name} left on the ground` : `${P.weapon.G.name} back in hand`, 2.2);
+    hud.loot({ kind: 'gun', gun: P.weapon.id, title: P.weapon.G.name, amount: 'BACK IN HAND', sub: old && old.id !== 'pistol' ? `${old.G.name} left on the ground` : null });
     return true;
   }
   if (P.kind === 'crate') {
@@ -1143,7 +1144,9 @@ function takePickup(P) {
     run.grenades = Math.min(MAX_NADES, run.grenades + P.grenades);
     missionsDone(trackMission(save, 'crate'));
     sfx.buy(); fx.burst(new THREE.Vector3(P.x, P.y + 0.6, P.z), 16, 0xffe36a, { speed: 4, life: 0.5, size: 0.1 });
-    toast(got !== 'new' ? `${GUNS[P.gun].name} ammo refilled +${P.grenades} grenades` : left ? `${GUNS[P.gun].name}! Your ${old.G.name} is on the ground: walk back over it to swap` : `${GUNS[P.gun].name}! (1/2 or Q to switch) +${P.grenades} grenades`, 3);
+    if (P.grenades) hud.loot({ kind: 'grenade', title: 'Grenades', amount: `+${P.grenades}` });
+    if (got !== 'new') hud.loot({ kind: 'ammo', title: `${GUNS[P.gun].name} ammo`, amount: 'FULL' });
+    else hud.loot({ kind: 'gun', gun: P.gun, title: GUNS[P.gun].name, amount: 'NEW GUN', sub: left ? `Your ${old.G.name} is on the ground: walk back over it to swap` : touch ? null : '1/2 or Q to switch' });
     return true;
   }
   return false;
@@ -1358,15 +1361,16 @@ const SEARCH_T = 0.9, LOOT_RESTOCK = 0.35;
 const LOOT_NAME = { wardrobe: 'Wardrobe', shelf: 'Shelf', cabinet: 'Cupboard', fridge: 'Fridge', locker: 'Locker', rack: 'Rack', crate: 'Crate' };
 function lootFound(L) {
   const r = Math.random(), P = arsenal.primary, food = L.kind === 'fridge', hurt = player.hp < player.maxHp - 10;
-  let msg = null;
-  if (hurt && (food ? r < 0.65 : r < 0.16)) { const n = food ? 20 : 35; player.hp = Math.min(player.maxHp, player.hp + n); sfx.heal(); msg = food ? `Food: +${n} health` : `First aid kit: +${n} health`; }
-  else if (r < 0.45 && P && P.reserve !== Infinity && P.reserve < P.maxReserve) { const got = P.addAmmo(Math.ceil(P.G.mag * 1.5)); if (got) { sfx.pickup(); msg = `${P.G.name} ammo +${got}`; } }
-  else if (r < 0.58 && run.grenades < MAX_NADES && !food) { run.grenades++; sfx.pickup(); msg = 'A grenade'; }
-  else if (r < 0.64 && dayNight.night && run.flares < FLARE.max) { run.flares++; sfx.pickup(); msg = 'A flare'; }
-  else if (r < 0.68 && !food && (L.kind === 'locker' || L.kind === 'rack' || L.kind === 'crate')) { const ids = PRIMARIES.filter((id) => !P || id !== P.id); const id = ids[Math.floor(Math.random() * ids.length)]; if (id) { const old = arsenal.primary; arsenal.give(id); player.setGun(arsenal.w.id); sfx.pickup(); msg = `A ${GUNS[id].name}!${dropGun(old, player.pos.x, player.pos.z) ? ` Your ${old.G.name} is on the floor` : ''}`; } }
-  if (!msg) { const c = Math.round((6 + Math.random() * 10) * (1 + Math.max(1, run.wave) * 0.08) * run.rules.coinMul); save.coins += c; run.coins += c; sfx.coin(); msg = `+${c} coins`; }
+  let card = null; // what was found, shown as a loot card (Hud.loot); the card says where it came from
+  if (hurt && (food ? r < 0.65 : r < 0.16)) { const n = food ? 20 : 35; player.hp = Math.min(player.maxHp, player.hp + n); sfx.heal(); card = food ? { kind: 'food', title: 'Food', amount: `+${n} health` } : { kind: 'health', title: 'First aid kit', amount: `+${n} health` }; }
+  else if (r < 0.45 && P && P.reserve !== Infinity && P.reserve < P.maxReserve) { const got = P.addAmmo(Math.ceil(P.G.mag * 1.5)); if (got) { sfx.pickup(); card = { kind: 'ammo', title: `${P.G.name} ammo`, amount: `+${got}` }; } }
+  else if (r < 0.58 && run.grenades < MAX_NADES && !food) { run.grenades++; sfx.pickup(); card = { kind: 'grenade', title: 'Grenade', amount: '+1' }; }
+  else if (r < 0.64 && dayNight.night && run.flares < FLARE.max) { run.flares++; sfx.pickup(); card = { kind: 'flare', title: 'Flare', amount: '+1' }; }
+  else if (r < 0.68 && !food && (L.kind === 'locker' || L.kind === 'rack' || L.kind === 'crate')) { const ids = PRIMARIES.filter((id) => !P || id !== P.id); const id = ids[Math.floor(Math.random() * ids.length)]; if (id) { const old = arsenal.primary; arsenal.give(id); player.setGun(arsenal.w.id); sfx.pickup(); card = { kind: 'gun', gun: id, title: GUNS[id].name, amount: 'NEW GUN', sub: dropGun(old, player.pos.x, player.pos.z) ? `Your ${old.G.name} is on the floor` : null }; } }
+  if (!card) { const c = Math.round((6 + Math.random() * 10) * (1 + Math.max(1, run.wave) * 0.08) * run.rules.coinMul); save.coins += c; run.coins += c; sfx.coin(); card = { kind: 'coins', title: 'Coins', amount: `+${c}` }; }
   save.metrics.searched = (save.metrics.searched || 0) + 1; if (run.phase === 'break') run.breakSearch = (run.breakSearch || 0) + 1;
-  toast(`${LOOT_NAME[L.kind] || 'Searched'}: ${msg}`, 1.8); haptics.fire('build');
+  card.sub = card.sub || `From the ${(LOOT_NAME[L.kind] || 'search').toLowerCase()}`;
+  hud.loot(card); haptics.fire('build');
 }
 function useDoor() {
   const H = houses.doorNear(player.pos); if (!H || H.broken) return;
