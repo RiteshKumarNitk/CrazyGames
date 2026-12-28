@@ -449,6 +449,7 @@ const scenarios = {
       return { lo, hi, frame: D.player.rig.avatar.frame, hud: document.getElementById('leftT').textContent };
     });
     check(blink.frame === 'b', `survivor: the run starts with the saved look (body type ${blink.frame})`);
+    check(/held/.test(blink.hud) && !/\d{5,}/.test(blink.hud), `survivor: a countdown stopped by the debug tools reads held, not a huge number (${blink.hud})`);
     check(!errs.length, `survivor: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
     const tp = await open({ q: '&view=third', save: { coins: 500, best: 3, tut: 3, primary: null } });

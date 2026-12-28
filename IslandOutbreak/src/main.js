@@ -495,7 +495,7 @@ function startRun(mode = 'classic', C = null) {
   else if (run.land && run.land.id !== 'camp') { banner(`Landing: ${run.land.name}`, R.mode === 'classic' ? 'Search the buildings for supplies. Your camp cabin is on the map.' : `${modeName(R)}. Search the buildings for supplies.`, 3.6); if (R.mode === 'daily') setTimeout(() => state === 'play' && toast(dailyMods().map((m) => m.name).join(' + '), 2.6), 3700); }
   else banner(R.mode === 'classic' ? 'Survive the outbreak' : modeName(R), R.mode === 'daily' ? dailyMods().map((m) => m.name).join(' + ') : R.mode === 'nights' ? 'Every wave is a night. Coins x2.' : touch ? 'The cabin behind you is your camp. Use opens the door, Lock locks it.' : `The cabin behind you is your camp. ${K('use')} opens the door, ${K('lock')} locks it.`, 3);
   if (run.mut) setTimeout(() => run.mut && state === 'play' && run.wave <= 1 && toast(`Weekly mutator: ${run.mut.name}. ${run.mut.desc}.`, 3.2), 3200);
-  else if (!C && !DEMO && !(tut && tut.active)) setTimeout(() => state === 'play' && run.phase === 'break' && run.wave === 0 && toast(`The first wave comes in ${clock(run.breakT)}: look round, search, find a room to hold. ${waveKey()[0].toUpperCase()}${waveKey().slice(1)} to bring it sooner.`, 4), 3800);
+  else if (!C && !DEMO && !(tut && tut.active)) setTimeout(() => state === 'play' && run.phase === 'break' && run.wave === 0 && run.breakT < HELD && toast(`The first wave comes in ${clock(run.breakT)}: look round, search, find a room to hold. ${waveKey()[0].toUpperCase()}${waveKey().slice(1)} to bring it sooner.`, 4), 3800);
   if (!C && !DEMO) { const L = run.land || { x: home.x, z: home.z, yaw: home.yaw }; dropShip.start(L, ground.height(L.x, L.z)); sfx.heli && sfx.heli(); player.pitch = 0.3; } // dropped off by helicopter
   { const F = C ? { n: 6, minD: 30 } : sleepersFor(save.landings && save.landings[run.landId]); placeSleepers(F.n, F.minD); } // the dead asleep in the buildings, none right next to the player (fewer where runs often end)
   snapRun();
@@ -873,6 +873,7 @@ function startBreak(n) { const B = breakFor(n, run.rules); run.breakT = run.brea
 const breakHeld = () => !!(tut && tut.active && run.wave === 0);
 // what comes after the break, for the countdown: "Wave 4", "BOSS wave", "Horde", "Night wave"
 function breakLabel() { const w = run.breakWhy; return w === 'boss' ? 'BOSS wave' : w === 'horde' ? 'Horde' : w === 'night' || nightAt(run.rules, run.wave + 1) ? 'Night wave' : `Wave ${run.wave + 1}`; }
+const HELD = 1e6; // a countdown this long was stopped on purpose (__dbg.calm, tests): the wave line says held
 const clock = (s) => { const c = Math.max(0, Math.ceil(s)); return `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}`; };
 // the countdown called out: a toast at BREAK.warn seconds, a click on each of the last three
 function breakCues(before, now) {
@@ -1222,7 +1223,7 @@ function tutFrame() {
   if (on) {
     const s = tut.update(tutFacts());
     if (s) { telemetry.event('tutorial_step', { step_id: s.id, step_index: tut.index }); if (!tut.active) telemetry.event('tutorial_completed'); }
-    if (s) { sfx.pickup(); haptics.fire('build'); Platform.save(save); if (!tut.active) toast(run.phase === 'break' ? TUT_DONE(!!touch, K, clock(run.breakT)) : 'Tutorial done. Good luck out there.', 4); }
+    if (s) { sfx.pickup(); haptics.fire('build'); Platform.save(save); if (!tut.active) toast(run.phase === 'break' && run.breakT < HELD ? TUT_DONE(!!touch, K, clock(run.breakT)) : 'Tutorial done. Good luck out there.', 4); }
   }
   // the card waits while a banner (the landing's name, a wave, nightfall) is up: on a small screen they would overlap
   const show = on && tut.active && !(bannerT > 0), key = show ? `${tut.index}|${!!touch}` : '';
@@ -1909,7 +1910,7 @@ function update(dt, pdt = dt) {
   hud.grenades(run.grenades, MAX_NADES, touch ? '' : K('grenade'));
   const fight = run.phase === 'fight', night = run.W ? run.W.night && fight : false, nextNight = nightAt(run.rules, run.wave + 1);
   const waveN = fight ? run.wave : run.wave + (run.phase === 'break' ? 1 : 0);
-  const breakLine = DEMO ? `${nextNight ? 'Night wave' : 'Next wave'} in ${Math.ceil(run.breakT)}` : breakHeld() ? `Ready? ${waveKey()}` : `${run.breakWhy ? breakLabel() : nextNight ? 'Night wave' : 'Next wave'} in ${clock(run.breakT)}${touch ? '' : ` \u00B7 ${waveKey()}`}`; // the phone has its Start wave button; held: a test (__dbg.calm) stopped the countdown
+  const breakLine = DEMO ? `${nextNight ? 'Night wave' : 'Next wave'} in ${Math.ceil(run.breakT)}` : breakHeld() ? `Ready? ${waveKey()}` : `${run.breakWhy ? breakLabel() : nextNight ? 'Night wave' : 'Next wave'} ${run.breakT > HELD ? 'held' : `in ${clock(run.breakT)}`}${touch ? '' : ` \u00B7 ${waveKey()}`}`; // the phone has its Start wave button; held: a test (__dbg.calm) stopped the countdown
   hud.wave(waveN, fight ? night : run.phase === 'break' && nextNight, fight ? `${alive + run.toSpawn} zombies left` : run.phase === 'break' ? breakLine : 'Wave cleared', fight);
   let crate = null, cd = 1e9;
   for (const c of pickups.crates) { const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z); if (d < cd) { cd = d; crate = c; } }
