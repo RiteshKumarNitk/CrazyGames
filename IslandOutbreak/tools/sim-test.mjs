@@ -310,7 +310,39 @@ const w = new Weapon('pistol', m); check(w.G.mag > 12 && w.G.dmg > 34 && w.G.rel
   const { PRESETS } = await import('../src/survivorModel.js');
   check(PRESETS.length >= 6 && PRESETS.every((p) => { const c = cleanAvatar({ ...DEFAULT_AVATAR, ...p.look }); return Object.keys(p.look).every((k) => c[k] === p.look[k]); }), `ready-made outfits use real options (${PRESETS.map((p) => p.id).join(', ')})`);
   const ra = buildSurvivorRig(DEFAULT_AVATAR), rb = buildSurvivorRig(DEFAULT_AVATAR);
-  check(ra.meshes.length === rb.meshes.length && ra.meshes.every((x, i) => x.geometry === rb.meshes[i].geometry) && ra.meshes.length <= 12, `rigs of one look share cached geometry (${ra.meshes.length} meshes, one material)`);
+  check(ra.meshes.length === rb.meshes.length && ra.meshes.every((x, i) => x.geometry === rb.meshes[i].geometry) && ra.meshes.length <= 14, `rigs of one look share cached geometry (${ra.meshes.length} meshes, one material)`);
+
+  // the realistic survivor: a triangle budget, the new slots on old saves, eyes that blink, first-person hands
+  {
+    const { TRI_BUDGET, triangles, LIDS, outfitColors } = await import('../src/survivorModel.js');
+    const { BLINK } = await import('../src/player.js');
+    const heavy = { ...DEFAULT_AVATAR, hair: 'long', face: 'beard', hat: 'helmet', extra: 'goggles', top: 'jacket', pack: 'rucksack', vest: 'plate', camo: 'woodland' };
+    let most = Math.max(triangles(DEFAULT_AVATAR), triangles(heavy)), mostOpt = '';
+    for (const k of Object.keys(AVATAR)) for (const o of AVATAR[k].options || []) { const n = triangles({ ...heavy, [k]: o.id }); if (n > most) { most = n; mostOpt = `${k}=${o.id}`; } }
+    for (let i = 0; i < 60; i++) most = Math.max(most, triangles(cleanAvatar(randomAvatar())));
+    check(most <= TRI_BUDGET && triangles(DEFAULT_AVATAR) > 9000, `a survivor stays within ${TRI_BUDGET} triangles (default ${triangles(DEFAULT_AVATAR)}, most ${most}${mostOpt ? ` with ${mostOpt}` : ''})`);
+    { // the head has its own cache: new clothes reuse it, a new face or hat builds another
+      const h0 = buildSurvivorRig({ ...DEFAULT_AVATAR, topColor: 3, pantsColor: 4, shoes: 2 }), h1 = buildSurvivorRig({ ...DEFAULT_AVATAR, topColor: 5, pantsColor: 1, shoes: 4, camo: 'desert' }), h2 = buildSurvivorRig({ ...DEFAULT_AVATAR, topColor: 5, hat: 'cap' }), h3 = buildSurvivorRig({ ...DEFAULT_AVATAR, topColor: 6, hat: 'cap' });
+      check(h0.meshes[6].geometry === h1.meshes[6].geometry && h0.meshes[5].geometry !== h1.meshes[5].geometry && h2.meshes[6].geometry !== h0.meshes[6].geometry && h2.meshes[6].geometry !== h3.meshes[6].geometry, 'a new top, trousers, boots or camo reuse the head; a hat, or a cap in a new colour, builds its own');
+      let freed = 0; const g6 = h0.meshes[6].geometry; g6.addEventListener('dispose', () => freed++);
+      for (let i = 0; i < 50; i++) buildSurvivorRig({ ...DEFAULT_AVATAR, topColor: i % 13, pantsColor: (i * 7) % 9, shoes: i % 6, vestColor: i % 5 });
+      const still = buildSurvivorRig({ ...DEFAULT_AVATAR, topColor: 3, pantsColor: 4, shoes: 2 });
+      check(freed === 0 && still.meshes[6].geometry === g6, 'a head still in use is never freed while the looks around it come and go (50 outfits)');
+    }
+    check(oldSave.frame === 'a' && oldSave.faceShape === 'oval' && oldSave.eyeColor === DEFAULT_AVATAR.eyeColor && JSON.stringify(cleanAvatar({ ...DEFAULT_AVATAR, frame: 'c', faceShape: 'egg', eyeColor: 40 })) === JSON.stringify(cleanAvatar(DEFAULT_AVATAR)), 'old saves get body type A, an oval face and the default eyes; bad values fall back');
+    const fa = buildSurvivorRig({ ...DEFAULT_AVATAR, frame: 'a' }), fb = buildSurvivorRig({ ...DEFAULT_AVATAR, frame: 'b' }), shapes = new Set(AVATAR.faceShape.options.map((o) => buildSurvivorRig({ ...DEFAULT_AVATAR, faceShape: o.id }).meshes[6].geometry.uuid));
+    check(fa.meshes[5].geometry !== fb.meshes[5].geometry && fa.wk !== fb.wk && shapes.size === AVATAR.faceShape.options.length, `body types and the ${shapes.size} face shapes each build their own geometry`);
+    check(ra.lids && ra.eyes && ra.lids.parent === ra.head && ra.eyes.parent === ra.head && Math.abs(ra.lids.rotation.x - LIDS.open) < 1e-9, 'the rig has eyes and eyelids on the head, open at the start');
+    const PB = new Player(new THREE.Scene(), { height: () => 0, wading: () => false, walkable: () => true, ray: () => -1 }, null, DEFAULT_AVATAR); PB.spawn(0, 0, 0);
+    let lo = 9, hi = -9, moved = 0; const inp = { mx: 0, mz: 0 };
+    for (let i = 0; i < 600; i++) { PB.update(1 / 60, inp); lo = Math.min(lo, PB.rig.lids.rotation.x); hi = Math.max(hi, PB.rig.lids.rotation.x); moved = Math.max(moved, PB.rig.eyes.position.length()); }
+    const blinks = lo <= LIDS.open + 1e-6 && hi > LIDS.open + 0.9 * (LIDS.shut - LIDS.open);
+    let glance = 0; for (let i = 0; i < 900; i++) { PB.eyesStep(1 / 60, {}, false); glance = Math.max(glance, PB.rig.eyes.position.length()); }
+    PB.deathT = 1; PB.eyesStep(1 / 60, null, true);
+    check(blinks && moved < 1e-9 && glance > 0 && glance <= BLINK.glance * 1.2 && Math.abs(PB.rig.lids.rotation.x - LIDS.shut) < 1e-9, `the survivor blinks in play (lids ${lo.toFixed(2)} to ${hi.toFixed(2)}), glances only on the main page (${(glance * 1000).toFixed(2)} mm) and shuts the eyes when dead`);
+    const ct = outfitColors({ ...DEFAULT_AVATAR, gloves: 'tactical' }), cf = outfitColors({ ...DEFAULT_AVATAR, gloves: 'fingerless' }), cn = outfitColors({ ...DEFAULT_AVATAR, gloves: 'none' });
+    check(ct.tips === ct.glove && cf.tips === cf.skin && cf.glove !== cf.skin && cn.glove === cn.skin && cn.tips === cn.skin, 'fingertips are bare under fingerless gloves and none, covered by tactical gloves');
+  }
 
   // the animation layer never changes movement: same inputs, same path as the movement code alone
   const hills = { height: (x, z) => Math.sin(x * 0.3) * 0.6 + Math.cos(z * 0.21) * 0.4, wading: (x) => x > 30, walkable: (x, z) => Math.abs(z) < 60, ray: () => -1 };

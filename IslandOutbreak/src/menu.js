@@ -211,8 +211,8 @@ export class UnlocksPanel {
 // ------------------------------------------------------------------ survivor (avatar editor)
 export const AVATAR_TABS = [
   { id: 'looks', name: 'Outfits', keys: [] },
-  { id: 'body', name: 'Body', keys: ['build', 'skin'] },
-  { id: 'hair', name: 'Hair and face', keys: ['hair', 'hairColor', 'face'] },
+  { id: 'body', name: 'Body', keys: ['frame', 'build', 'skin'] },
+  { id: 'hair', name: 'Hair and face', keys: ['faceShape', 'eyeColor', 'hair', 'hairColor', 'face'] },
   { id: 'clothes', name: 'Clothes', keys: ['top', 'topColor', 'camo', 'pants', 'pantsColor', 'shoes', 'gloves'] },
   { id: 'gear', name: 'Gear', keys: ['vest', 'vestColor', 'pack', 'hat', 'extra'] },
 ];

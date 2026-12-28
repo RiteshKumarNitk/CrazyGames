@@ -401,6 +401,80 @@ const scenarios = {
       check(!errs.length, `small screens (844x390): no page errors${errs.length ? `: ${errs[0]}` : ''}`);
       await page.close(); }
   },
+  // the survivor editor: the new body, face and eye options, Random and Save look, the face close-up on the Hair and
+  // face tab, eyes that blink in play, third person, and the editor on a phone
+  async survivor() {
+    const old = { hair: 'short', skin: 2, top: 'jacket', topColor: 1, hat: 'cap', face: 'beard' }; // a look saved before body types and faces
+    const { page, errs } = await open({ save: { coins: 99999, best: 13, tut: 3, primary: null, avatar: old } });
+    const r0 = await page.evaluate(() => ({ a: { ...window.__dbg.save.avatar }, lids: !!window.__dbg.player.rig.lids }));
+    check(r0.a.frame === 'a' && r0.a.faceShape === 'oval' && r0.a.eyeColor === 1 && r0.a.hat === 'cap' && r0.a.skin === 2 && r0.lids, `survivor: an old save keeps its look and gets body type A, an oval face and the default eyes (${JSON.stringify(r0.a)})`);
+    const camD = () => page.evaluate(() => { const D = window.__dbg, p = D.player.pos, c = D.camera.position; return Math.hypot(c.x - p.x, c.y - (p.y + 1.6), c.z - p.z); });
+    const tabs = await page.evaluate(async () => {
+      const w = (ms) => new Promise((r) => setTimeout(r, ms)), P = document.getElementById('panelAvatar');
+      document.querySelector('[data-panel="avatar"]').click(); await w(300);
+      P.querySelector('[data-tab="body"]').click(); await w(150);
+      const body = [...P.querySelectorAll('[data-k="frame"]')].map((b) => b.textContent);
+      P.querySelector('[data-k="frame"][data-v="b"]').click(); await w(150);
+      const frameB = window.__dbg.player.rig.avatar.frame;
+      P.querySelector('[data-tab="hair"]').click(); await w(150);
+      const shapes = P.querySelectorAll('[data-k="faceShape"]').length, eyes = P.querySelectorAll('[data-k="eyeColor"]').length;
+      P.querySelector('[data-k="faceShape"][data-v="square"]').click(); await w(100);
+      P.querySelector('[data-k="eyeColor"][data-v="4"]').click(); await w(100);
+      const rig = window.__dbg.player.rig.avatar;
+      return { body, frameB, shapes, eyes, preview: rig.faceShape === 'square' && rig.eyeColor === 4, saved: window.__dbg.save.avatar.faceShape };
+    });
+    check(tabs.body.join() === 'Body A,Body B' && tabs.frameB === 'b' && tabs.shapes === 5 && tabs.eyes === 6 && tabs.preview && tabs.saved === 'oval', `survivor: Body has body types A and B, Hair and face has 5 face shapes and 6 eye colours, and a choice shows at once without saving (${JSON.stringify(tabs)})`);
+    // the Hair and face tab brings the camera to the face (the menu runs slowly in headless Chrome: wait for it)
+    const near = await page.waitForFunction(() => { const D = window.__dbg, p = D.player.pos, c = D.camera.position; return Math.hypot(c.x - p.x, c.y - (p.y + 1.6), c.z - p.z) < 1.6; }, { timeout: 90000, polling: 500 }).then(() => true, () => false);
+    const dNear = await camD();
+    await page.evaluate(() => document.querySelector('#panelAvatar [data-tab="clothes"]').click());
+    const back = await page.waitForFunction(() => { const D = window.__dbg, p = D.player.pos, c = D.camera.position; return Math.hypot(c.x - p.x, c.y - (p.y + 1.6), c.z - p.z) > 2; }, { timeout: 90000, polling: 500 }).then(() => true, () => false);
+    check(near && back, `survivor: the Hair and face tab moves the camera close to the face (${dNear.toFixed(2)} m) and the other tabs move it back`);
+    const rand = await page.evaluate(async () => {
+      const w = (ms) => new Promise((r) => setTimeout(r, ms)), P = document.getElementById('panelAvatar'), seen = new Set();
+      for (let i = 0; i < 6; i++) { P.querySelector('[data-act="random"]').click(); await w(80); seen.add(JSON.stringify(window.__dbg.player.rig.avatar)); }
+      P.querySelector('[data-tab="hair"]').click(); await w(100);
+      P.querySelector('[data-k="faceShape"][data-v="long"]').click(); P.querySelector('[data-k="eyeColor"][data-v="3"]').click(); await w(100);
+      P.querySelector('[data-tab="body"]').click(); await w(100); P.querySelector('[data-k="frame"][data-v="b"]').click(); await w(100);
+      P.querySelector('[data-act="done"]').click(); await w(300);
+      const S = window.__dbg.save.avatar;
+      return { looks: seen.size, frame: S.frame, shape: S.faceShape, eye: S.eyeColor, stored: /"faceShape":"long"/.test(localStorage.getItem('islandOutbreak.save') || '') };
+    });
+    check(rand.looks >= 4 && rand.frame === 'b' && rand.shape === 'long' && rand.eye === 3 && rand.stored, `survivor: Random makes new looks (${rand.looks} of 6) and Save look keeps body type, face shape and eyes in the save`);
+    // in play: the eyelids blink, and third person shows the survivor with that face
+    await play(page);
+    const blink = await page.evaluate(() => {
+      const D = window.__dbg; D.calm(); D.player.maxHp = D.player.hp = 1e9; let lo = 9, hi = -9;
+      for (let i = 0; i < 150; i++) { D.step(1); const x = D.player.rig.lids.rotation.x; lo = Math.min(lo, x); hi = Math.max(hi, x); }
+      return { lo, hi, frame: D.player.rig.avatar.frame, hud: document.getElementById('leftT').textContent };
+    });
+    check(blink.frame === 'b', `survivor: the run starts with the saved look (body type ${blink.frame})`);
+    check(!errs.length, `survivor: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+    const tp = await open({ q: '&view=third', save: { coins: 500, best: 3, tut: 3, primary: null } });
+    await play(tp.page);
+    const third = await tp.page.evaluate(() => {
+      const D = window.__dbg; D.calm(); D.player.maxHp = D.player.hp = 1e9; const R = D.player.rig; let lo = 9, hi = -9;
+      for (let i = 0; i < 150; i++) { D.step(1); lo = Math.min(lo, R.lids.rotation.x); hi = Math.max(hi, R.lids.rotation.x); }
+      return { view: D.player.view, shown: R.root.visible, meshes: R.meshes.length, lo: +lo.toFixed(2), hi: +hi.toFixed(2) };
+    });
+    check(third.view === 'third' && third.shown && third.meshes === 13 && third.hi - third.lo > 0.5 && !tp.errs.length, `survivor: third person shows the whole survivor, and the eyelids blink in play (${JSON.stringify(third)})`);
+    await tp.page.close();
+    // the editor on a phone: the tabs and the face and eye choices fit the screen
+    const ph = await open({ w: 844, h: 390, touch: true, save: { coins: 500, best: 3, tut: 3, primary: null } });
+    const fits = await ph.page.evaluate(async () => {
+      const w = (ms) => new Promise((r) => setTimeout(r, ms)), P = document.getElementById('panelAvatar');
+      document.querySelector('[data-panel="avatar"]').click(); await w(300);
+      P.querySelector('[data-tab="hair"]').click(); await w(200);
+      const inside = (el) => { const b = el.getBoundingClientRect(); return b.width > 10 && b.left >= 0 && b.right <= innerWidth + 1; };
+      const tabsOk = [...P.querySelectorAll('[data-tab]')].every(inside), chips = [...P.querySelectorAll('[data-k="faceShape"], [data-k="eyeColor"]')];
+      const save = P.querySelector('[data-act="done"]').getBoundingClientRect();
+      return { tabsOk, chips: chips.length, chipsOk: chips.every(inside), save: save.bottom <= innerHeight + 1 && save.top >= 0 };
+    });
+    check(fits.tabsOk && fits.chips === 11 && fits.chipsOk && fits.save, `survivor: on a phone the editor's tabs, the face and eye choices and Save look fit the screen (${JSON.stringify(fits)})`);
+    check(!ph.errs.length, `survivor (phone): no page errors${ph.errs.length ? `: ${ph.errs[0]}` : ''}`);
+    await ph.page.close();
+  },
   async oldSave() {
     const { page, errs } = await open({ save: { coins: 201, best: 0, sens: 1, vol: 1, primary: null } });
     const r = await page.evaluate(() => { const S = window.__dbg.save; return { coins: S.coins, cls: S.cls, dif: S.difficulty, tips: S.tipsOn, metrics: !!S.metrics, extra: S.subs === false && S.threatArrows === true && S.mutOn === false && S.melee === 'knife' && S.gunMods.length === 0 && !!S.records }; });

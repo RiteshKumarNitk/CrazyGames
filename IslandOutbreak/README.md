@@ -56,7 +56,8 @@ Done:
   closes the door, L locks or unlocks it. The roof hides while you are inside. Walls block players,
   zombies, bullets and the camera. Zombies push an unlocked door open; they bash a locked door
   (400 HP) until it breaks. Hold E at a broken door for 2.5 s to repair it.
-- Avatar: a low-poly military survivor built from parts. Build, skin, hair, hair colour, face, top, camo,
+- Avatar: a survivor built in code to look like a real person (a shaped face, eyes that blink, nose, lips, ears,
+  hair and beards). Body type (A or B), build, skin, face shape, eye colour, hair, hair colour, face, top, camo,
   trousers, boots, gloves, vest, backpack, hat and extra, plus six ready-made outfits. Random button. Saved.
   See "Player character" below.
 - Coins: 5 per kill (+2 for a headshot) and 10 x wave number for each cleared wave.
@@ -381,11 +382,31 @@ Looks only: movement, aiming, shooting, health, damage, weapons, zombies and wav
 (`npm test` replays 600 frames of walking, strafing, sprinting, jumping and wading against the old
 movement code and expects zero drift).
 
-**Model.** About 1.8 m tall, flat shaded like the island. Combat shirt with rolled sleeves, chest rig or
-plate carrier with magazine pouches, shoulder straps, belt with utility pouches and a knife, drop-leg
-holster, knee pads, cargo pockets, laced boots with soles, gloves, and a face with eyes, brows, nose,
-ears and mouth. Each bone is one merged, vertex-coloured mesh (11 meshes, one shared material), cached
+**Model.** About 1.8 m tall. Combat shirt with rolled sleeves, chest rig or plate carrier with magazine pouches,
+shoulder straps, belt with utility pouches and a knife, drop-leg holster, knee pads, cargo pockets, laced boots with
+soles and gloves. Each bone is one merged, vertex-coloured mesh (13 meshes, one shared `MeshStandardMaterial`), cached
 per look, so dressing up and rebuilding the avatar is cheap.
+
+**A real person's face and body** (`src/survivorHead.js`, `src/meshKit.js`). The head is one smooth shell shaped
+from an even sphere (an icosphere, so the hairline and the beard's edge have no steps): cheekbones, a brow ridge, eye
+sockets, a jaw and chin that follow the face shape (oval, round, square, long, angular). On it: eyes with an iris in
+the chosen colour and eyelids, a nose from one lofted shape with wings and nostrils, lips that curve with the face,
+ears with a rim, a lobe and a hollow, and brows. The hair is painted on the scalp under every style, so no skin shows
+at the hairline; long hair falls to the shoulders, the ponytail curves and has a tie, beards and stubble follow the
+jaw. The torso is lofted from rings (chest, shoulders, waist), the arms have a deltoid and the legs a thigh shape.
+Body type A and B (B is narrower at the shoulders, with a softer face) work with every option. `TRI_BUDGET`
+(19 000) is the most one survivor may have; the default look has about 13 200, the heaviest about 17 800 (checked
+in `npm test`). The head has its own cache, keyed by what it is made from, so a new top, trousers, boots or camo
+reuse it. Measured in Chrome with the GPU on a fast computer: a new outfit builds in 30-40 ms, a new face, skin or
+hair colour in about 80 ms (the old survivor took under 10 ms); the main page still draws at 60 fps; the page loads
+about 0.4 s slower (median of 13 loads, 3.7 to 4.1 s; the loads vary by 1-3 s). Not measured on a phone.
+
+**Eyes.** The eyelids blink every 2.2 to 5.8 s (`BLINK` in `src/player.js`), shut when the survivor dies, and on the
+main page the eyes glance about now and then. In first person nothing of this is drawn.
+
+**The editor.** Body: body type, build, skin. Hair and face: face shape, eye colour, hair, hair colour, face. On the
+Hair and face tab the camera comes close to the face (`FACE_CAM` in main.js) and the flashlight on the camera dims
+so the face is not washed out; the other tabs take it back.
 
 **Rig.** root (feet) > body > hips > legs > knees, and body > spine > head and arms > elbows > fists.
 The gun sits on `gunMount` in front of the chest. Both arms reach it with two-bone IK: the firing hand
@@ -410,8 +431,10 @@ Crouching is not part of the game's movement, so there is no crouch pose.
 **Cameras.** Third person: same controls, distance and shoulder offset. The height follows smoothly
 through jumps and steps (the aim stays exact). Hills behind the player now push the camera in like
 walls do; it pulls in at once and eases back out. If it is squeezed closer than 1 m, the avatar is
-hidden so the back of the head does not fill the screen. First person: the existing hands and gun, a
-small dip on landing, no extra shake. The sleeves and gloves take the outfit's colours.
+hidden so the back of the head does not fill the screen. First person: the hands and gun, a small dip on landing,
+no extra shake. The hands have a rounded palm, fingers in three joints, knuckles, nails, a thumb, a wrist strap and
+the sleeve's hem; they take the outfit's colours: fingerless gloves leave the fingertips bare, tactical gloves cover
+them, no gloves show the skin.
 
 **Outfits.** New slots: camo (woodland, desert, urban, tiger stripe, night), vest (chest rig, plate
 carrier), backpack (day pack, rucksack, radio pack), gloves (fingerless, tactical, none), vest colour,
@@ -839,6 +862,8 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/minimap.js` minimap and full map. `src/effects.js` particles, tracers, muzzle flash and smoke, casings, bullet impacts and holes.
 - `src/houses.js` safehouses: placement, models, doors, collision, bullet and camera rays, zombie paths.
 - `src/survivorModel.js` avatar options, ready-made outfits and the survivor model and rig. `src/shop.js` upgrades, outfits, coins.
+- `src/survivorHead.js` the survivor's head, face, hair and beards. `src/meshKit.js` the shape tools the survivor and the
+  first-person hands share (shells over a sphere, lofted rings, capsules, colours).
 - `src/menu.js` the main page and its panels (armory, loadout, upgrades, camp, missions, daily, settings).
 - `src/modes.js` modes and daily challenge. `src/missions.js` missions. `src/camp.js` camp upgrades and models.
 - `src/ground.js` ground height and water depth (cabin floors included).

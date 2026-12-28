@@ -109,7 +109,7 @@ const keys = {};
 const BASE_FOV = 62, MAX_NADES = 5;
 const home = { x: CAMP.x, z: CAMP.z, yaw: 0 }; // where runs start and where the avatar stands on the main page
 const MENU_ANGLE = 0.95; // the main page looks past the avatar into the clearing beside the cabin
-const menuCam = { spin: 0, drag: null, base: MENU_ANGLE };
+const menuCam = { spin: 0, drag: null, base: MENU_ANGLE, face: 0 };
 
 // ------------------------------------------------------------------ boot
 async function boot() {
@@ -1786,6 +1786,8 @@ function playerSteps() {
   if (wasGround && !player.onGround && player.vel.y > 2) sfx.jump();
   wasGround = player.onGround;
 }
+// the editor's close camera for the face: distance and heights above the feet (m)
+const FACE_CAM = { dist: 1.05, eye: 1.64, at: 1.6 };
 // main page: the camera looks at the avatar standing in front of the safehouse, framed to the right of the menu
 function titleCam(dt) {
   const edit = panel === 'avatar';
@@ -1796,11 +1798,16 @@ function titleCam(dt) {
   const wide = camera.aspect > 1.15;
   if (!menuCam.drag && !(DEBUG && params.has('spin'))) menuCam.spin *= Math.max(0, 1 - dt * 0.6);
   menuCam.base += ((edit ? 0.1 : MENU_ANGLE) - menuCam.base) * Math.min(1, dt * 3); // dressing up: face the camera
-  const dist = edit ? 2.7 : 4.2, a = player.yaw + menuCam.base + Math.sin(time * 0.18) * 0.22 + menuCam.spin;
+  // the Hair and face tab brings the camera in to the head; any other tab shows the whole survivor
+  const face = edit && panels.avatar.tab === 'hair' ? 1 : 0, fk = (menuCam.face += (face - menuCam.face) * Math.min(1, dt * 4));
+  const dist = (edit ? 2.7 : 4.2) + (FACE_CAM.dist - 2.7) * fk, a = player.yaw + menuCam.base + Math.sin(time * 0.18) * 0.22 * (1 - fk) + menuCam.spin;
+  // the flashlight rides on the camera and its cone narrows on the survivor as the camera comes in: dim it, so the face
+  // is lit by the evening and not washed out
+  dayNight.torchK = Math.min(1, (dist / 2.7) ** 1.2) * (1 - 0.85 * fk);
   const P = player.pos, cx = P.x + Math.sin(a) * dist, cz = P.z + Math.cos(a) * dist;
-  camera.position.set(cx, Math.max(P.y + (edit ? 1.35 : 1.55), ground.height(cx, cz) + 0.5), cz);
+  camera.position.set(cx, Math.max(P.y + (edit ? 1.35 : 1.55) + (FACE_CAM.eye - 1.35) * fk, ground.height(cx, cz) + 0.5), cz);
   const fx = (P.x - cx) / dist, fz = (P.z - cz) / dist, rx = -fz, rz = fx, off = wide ? dist * (edit ? 0.42 : 0.36) : 0;
-  camera.lookAt(P.x - rx * off, P.y + (edit ? 1.15 : 1.05), P.z - rz * off);
+  camera.lookAt(P.x - rx * off, P.y + (edit ? 1.15 : 1.05) + (FACE_CAM.at - 1.15) * fk, P.z - rz * off);
 }
 // dt: the world's time step (slow motion and hit-stop shrink it); pdt: the player's own (their moves, view and gun)
 function update(dt, pdt = dt) {
@@ -1902,7 +1909,7 @@ function update(dt, pdt = dt) {
   hud.grenades(run.grenades, MAX_NADES, touch ? '' : K('grenade'));
   const fight = run.phase === 'fight', night = run.W ? run.W.night && fight : false, nextNight = nightAt(run.rules, run.wave + 1);
   const waveN = fight ? run.wave : run.wave + (run.phase === 'break' ? 1 : 0);
-  const breakLine = DEMO ? `${nextNight ? 'Night wave' : 'Next wave'} in ${Math.ceil(run.breakT)}` : breakHeld() ? `Ready? ${waveKey()}` : `${run.breakWhy ? breakLabel() : nextNight ? 'Night wave' : 'Next wave'} in ${clock(run.breakT)}${touch ? '' : ` \u00B7 ${waveKey()}`}`; // the phone has its Start wave button
+  const breakLine = DEMO ? `${nextNight ? 'Night wave' : 'Next wave'} in ${Math.ceil(run.breakT)}` : breakHeld() ? `Ready? ${waveKey()}` : `${run.breakWhy ? breakLabel() : nextNight ? 'Night wave' : 'Next wave'} in ${clock(run.breakT)}${touch ? '' : ` \u00B7 ${waveKey()}`}`; // the phone has its Start wave button; held: a test (__dbg.calm) stopped the countdown
   hud.wave(waveN, fight ? night : run.phase === 'break' && nextNight, fight ? `${alive + run.toSpawn} zombies left` : run.phase === 'break' ? breakLine : 'Wave cleared', fight);
   let crate = null, cd = 1e9;
   for (const c of pickups.crates) { const d = Math.hypot(c.x - player.pos.x, c.z - player.pos.z); if (d < cd) { cd = d; crate = c; } }

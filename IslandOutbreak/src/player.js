@@ -8,7 +8,7 @@
 // Also here: the dodge roll (a burst of speed with a moment of safety), the melee slash, the limp and heavy breathing
 // of a badly hurt survivor (with dirt and blood darkening the clothes), and the main page's emotes.
 import * as THREE from 'three';
-import { buildSurvivorRig, disposeRig, SKEL } from './survivorModel.js';
+import { buildSurvivorRig, disposeRig, SKEL, LIDS } from './survivorModel.js';
 import { buildGunModel } from './gunModels.js';
 import { GunAnimator } from './viewmodel.js';
 
@@ -41,6 +41,9 @@ const HOLD = {
 const TITLE_READY = { ready: true }, TITLE_RELAX = { ready: false };
 const CHEER = [-0.12, 0.3, 0.12, -1.25, 0.1, 0]; // emote: the gun raised overhead
 const KICK = { pistol: 0.7, smg: 0.35, shotgun: 1.3, rifle: 1.1, crossbow: 0.6, flamer: 0.08 }; // how hard each shot shoves the gun back (looks only)
+// a blink: how long the lids take to shut and open (s), the wait between blinks (min, extra random) and how far the
+// eyes glance on the main page (m: a small slide of the irises)
+export const BLINK = { time: 0.16, gap: [2.2, 3.6], glance: 0.0016 };
 const PIVOT_Y = SKEL.shoulderY, L1 = SKEL.upper, L2 = SKEL.fore + SKEL.grip;
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -210,6 +213,22 @@ export class Player {
     this.rig.body.visible = true;
     this.pose(dt, ready ? TITLE_READY : TITLE_RELAX);
   }
+  // ---------------------------------------------------------------- the eyes: a blink every few seconds (shut once
+  // dead), and on the main page a glance now and then
+  eyesStep(dt, title, dead) {
+    const R = this.rig, E = this.eyesK || (this.eyesK = { next: 1.5, u: 1, gx: 0, gy: 0, tx: 0, ty: 0, gt: 2 });
+    if (!R.lids) return;
+    E.next -= dt;
+    if (E.next <= 0) { E.next = BLINK.gap[0] + Math.random() * BLINK.gap[1]; E.u = 0; }
+    E.u = Math.min(1, E.u + dt / BLINK.time);
+    const shut = dead ? Math.min(1, this.deathT / 0.25) : Math.sin(E.u * Math.PI);
+    R.lids.rotation.x = LIDS.open + (LIDS.shut - LIDS.open) * shut;
+    E.gt -= dt;
+    if (E.gt <= 0) { E.gt = 0.8 + Math.random() * 2.2; const away = title && Math.random() < 0.6; E.tx = away ? (Math.random() * 2 - 1) * BLINK.glance : 0; E.ty = away ? (Math.random() * 2 - 1) * BLINK.glance * 0.5 : 0; }
+    const k = 1 - Math.exp(-18 * dt);
+    E.gx += (E.tx - E.gx) * k; E.gy += (E.ty - E.gy) * k;
+    R.eyes.position.set(E.gx, E.gy, 0);
+  }
   // ---------------------------------------------------------------- the pose, from smoothed layers
   pose(dt, title) {
     const R = this.rig, K = this.k, S = SKEL, pistol = this.gunId === 'pistol', H = pistol ? HOLD.pistol : HOLD.long;
@@ -280,6 +299,7 @@ export class Player {
     // ---- head: level with the aim, cheek on the stock when aiming a long gun, looks around on the main page
     const look = title ? 1 : 0;
     R.head.rotation.set(-pitch * 0.45 + (pistol ? 0.03 : 0.12) * K.aim - hurt * 0.25 + 0.45 * fall + look * Math.sin(t * 0.5) * 0.06, -blade + look * Math.sin(t * 0.37) * 0.35 * (title && title.ready ? 0.5 : 1), (pistol ? 0 : 0.1) * K.aim, 'YXZ');
+    this.eyesStep(dt, title, dead);
     // ---- the gun: blend the holds, swing it about the shoulders with the aim, add recoil and breathing
     for (let i = 0; i < 6; i++) _h[i] = H.hip[i];
     mix(_h, H.aim, ease(K.aim)); mix(_h, H.sprint, K.sprint * (1 - K.aim)); mix(_h, H.reload, K.reload); mix(_h, H.low, low); mix(_h, H.relax, Math.max(K.relax, Math.min(1, dying * 3)));

@@ -307,7 +307,40 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-**Branch `feat/endless-and-feel`** (made from `feat/first-zombie-early` at `66e50c7`; not merged, not on Playgama).
+**Branch `feat/realistic-survivor`** (made from `feat/endless-and-feel` at `7df03d0`; not committed yet when this was
+written, not merged, not on Playgama). The owner, 2026-12-28: "next charector customization implement karo / it should
+look like real person not just a simple person", and why the HUD said "Wave 1 in 16666666"; the plan (route A, built
+in code; body types A/B, the first-person hands in this round, the zombies in a later round) was agreed with "haan
+commit push karo aur character plan implement karo".
+- **Survivor**: `src/survivorHead.js` (head, face, hair, beards), `src/meshKit.js` (shared shape tools), new avatar slots
+  `frame`, `faceShape`, `eyeColor` (old saves get A, oval and eye colour 1), the Body and Hair and face tabs
+  (`AVATAR_TABS` in `src/menu.js`), eyes and eyelids in the rig with a blink (`BLINK`, `eyesStep` in `src/player.js`),
+  the editor's face close-up (`FACE_CAM`, `menuCam.face` in main.js, the camera flashlight dimmed by `torchK` there).
+- **First-person hands** (`handGeo`, `handMats`, `buildHand` in `src/viewmodel.js`): palm, jointed fingers, knuckles,
+  nails, thumb, wrist strap, sleeve hem, three vertex-coloured materials (glove, tips, sleeve); `outfitColors().tips`.
+  The hands keep the old boxes' places on every gun.
+- **"Wave 1 in 16666666"** was not a bug players see: `__dbg.calm()` holds the countdown at 1e9 s for screenshots. The
+  HUD now says "held" for a countdown over `HELD` (1e6 s), and the two toasts that print the countdown skip it.
+- **Checks**: sim-test (triangle budget for the default, the heaviest look, every option and 60 random looks; old
+  saves; body types and face shapes build their own geometry; eyes and lids on the rig; blink, glance only on the
+  main page, eyes shut when dead; fingertips by glove; the first-person hands' meshes and colours); the `survivor` e2e
+  (old save, the new tabs and choices, preview without saving, the face close-up and back, Random, Save look in the
+  save, the run with the saved look, the held label, third person with blinking eyes, the editor on a phone).
+- **Cost** (Chrome with the GPU, fast computer): a new outfit builds in 30-40 ms (the head is cached apart:
+  `cachedHead`, `HEADS` in `src/survivorModel.js`), a new face or skin in about 80 ms, the old survivor under 10 ms; the
+  main page still at 60 fps; loading about 0.4 s slower (median of 13 loads each, noisy). A phone may be 3-4 times
+  slower: if the editor stutters there, build the look on the next frame or in an idle callback.
+- **Not done**: the zombies (next round, as agreed), the third-person fists (still the old simple fist inside the
+  glove), a real phone, anyone looking at the faces but the agent. Headless Chrome runs the menu at about one frame a
+  second, so the editor's camera eases in slowly there.
+- **Traps**: `UNIT` in meshKit is an icosphere (detail 12): a UV sphere stepped the hairline. Keep a new look under
+  `TRI_BUDGET`; the sim-test reports the heaviest option. `SKEL.grip` is 0.06 and the shoulder joint sits at
+  `shoulderX * wk - 0.008`: the arm IK reads them. The survivor's material is `MeshStandardMaterial` (the player
+  clones it for grime). main.js and viewmodel.js are CRLF; survivorHead.js, meshKit.js, survivorModel.js, player.js
+  and menu.js are LF.
+
+**Branch `feat/endless-and-feel`** (made from `feat/first-zombie-early` at `66e50c7`; six commits pushed on 2026-12-28,
+`d249ba9` to `7df03d0`; not merged, not on Playgama).
 The owner, 2026-12-28, after playing: "you have cleared all 10 levels ... puchna he nhi chaiye tha / this game is
 unstopable", the pickups unclear ("pta hi chal paa rha hai ki wo kya utha raha hai"), stairs with no feel, "tree bhut
 jyada ho gye hai / ghar bhut kam hai", and an air drop that should drop the current gun rather than take it. The plan
