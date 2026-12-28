@@ -342,6 +342,11 @@ const w = new Weapon('pistol', m); check(w.G.mag > 12 && w.G.dmg > 34 && w.G.rel
     check(blinks && moved < 1e-9 && glance > 0 && glance <= BLINK.glance * 1.2 && Math.abs(PB.rig.lids.rotation.x - LIDS.shut) < 1e-9, `the survivor blinks in play (lids ${lo.toFixed(2)} to ${hi.toFixed(2)}), glances only on the main page (${(glance * 1000).toFixed(2)} mm) and shuts the eyes when dead`);
     const ct = outfitColors({ ...DEFAULT_AVATAR, gloves: 'tactical' }), cf = outfitColors({ ...DEFAULT_AVATAR, gloves: 'fingerless' }), cn = outfitColors({ ...DEFAULT_AVATAR, gloves: 'none' });
     check(ct.tips === ct.glove && cf.tips === cf.skin && cf.glove !== cf.skin && cn.glove === cn.skin && cn.tips === cn.skin, 'fingertips are bare under fingerless gloves and none, covered by tactical gloves');
+    const hv = new ViewModel(), hm = hv.model('pistol'); let hands = 0, handTris = 0;
+    const handGroups = hm.M.root.children.filter((g) => g.isGroup && g.children.length === 3 && g.children.every((m) => m.isMesh && m.material.vertexColors));
+    for (const g of handGroups) for (const o of g.children) { hands++; handTris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }
+    hv.setOutfit({ ...DEFAULT_AVATAR, gloves: 'tactical' }); const tg = handGroups.map((g) => g.children.map((m) => m.material.color.getHex()));
+    check(hands === 6 && handTris < 9000 && tg.length === 2 && tg.every((c) => c[0] === c[1] && c[0] === 0x2a2a28), `first-person hands: glove, fingertips and sleeve for each hand (${hands} meshes, ${handTris} triangles), coloured by the outfit`);
   }
 
   // the animation layer never changes movement: same inputs, same path as the movement code alone

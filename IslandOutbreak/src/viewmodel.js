@@ -4,9 +4,10 @@
 // reloading; the third-person gun uses one too. Everything here only reads the weapon's state: damage, fire
 // rate, reload time and ammo all stay in weapons.js.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { buildGunModel, gunMaterials, flashTexture } from './gunModels.js';
+import { buildGunModel, flashTexture } from './gunModels.js';
 import { outfitColors } from './survivorModel.js';
+import { smooth, capsule, at, mg } from './meshKit.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
@@ -116,44 +117,77 @@ function smokeTexture() {
   return SMOKE;
 }
 
-// ------------------------------------------------------------------ gloved hands and sleeves
-// the sleeves and gloves take the colours of the avatar's outfit (setOutfit); one pair of materials for every gun
-let SLEEVE = null, GLOVE = null;
+// ------------------------------------------------------------------ hands and sleeves
+// three meshes per hand: the glove (palm, knuckles, the fingers' first joints, the wrist strap), the fingertips (bare
+// skin under fingerless gloves, with nails) and the sleeve. Their colours come from the avatar's outfit (setOutfit);
+// the vertex colours only shade seams and nails, so one set of materials serves every gun
+let SLEEVE = null, GLOVE = null, TIPS = null;
 const HANDS = {};
+const handMat = (color, roughness) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, vertexColors: true });
+const WHITE = 0xffffff, STRAP = 0x8e8e8e, NAIL = 0xf0dcd6, HEM = 0xe2e2e2;
 function handGeo(side) {
   if (HANDS[side]) return HANDS[side];
-  const glove = [], sleeve = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3();
-  const box = (list, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => { const g = new THREE.BoxGeometry(w, h, d); g.applyMatrix4(m.compose(p.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), s.set(1, 1, 1))); list.push(g); };
-  const along = (list, r0, r1, len, from, dir, seg = 10) => { // a tapered cylinder from 'from' along 'dir'
-    const g = new THREE.CylinderGeometry(r1, r0, len, seg); g.translate(0, len / 2, 0);
-    g.applyMatrix4(m.compose(p.copy(from), q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize()), s.set(1, 1, 1))); list.push(g);
+  const glove = [], tips = [], sleeve = [], V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const palm = (w, h, d, x, y, z, rx = 0) => glove.push(smooth(at(new RoundedBoxGeometry(w, h, d, 2, 0.013), x, y, z, rx), WHITE, 0.03));
+  const bone = (list, a, b, r, c = WHITE) => list.push(smooth(capsule(a, b, r, 8, 2), c, 0.02));
+  const knuckle = (x, y, z, r = 0.0102) => glove.push(smooth(at(new THREE.SphereGeometry(r, 8, 6), x, y, z), WHITE, 0.02));
+  const nail = (x, y, z, ry = 0, rz = 0) => tips.push(smooth(at(new THREE.SphereGeometry(1, 8, 5).scale(0.0026, 0.005, 0.0062), x, y, z, 0, ry, rz), NAIL, 0));
+  // a finger in three joints: the first in the glove, the last two in the fingertip mesh (fingerless gloves end there)
+  const finger = (p0, p1, p2, p3, r) => { bone(glove, p0, p1, r); bone(tips, p1, p2, r * 0.94); bone(tips, p2, p3, r * 0.86); };
+  const tube = (list, r0, r1, len, from, dir, seg, c = WHITE) => { // a tapered cylinder from 'from' along 'dir'
+    const g = new THREE.CylinderGeometry(r1, r0, len, seg, 2); g.translate(0, len / 2, 0);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir.clone().normalize())); g.translate(from.x, from.y, from.z);
+    list.push(smooth(g, c, 0.02));
   };
-  if (side === 'R') { // the firing hand: wrapped round a grip at the origin, index finger by the trigger
-    box(glove, 0.046, 0.088, 0.062, 0, -0.03, 0.026, -0.32);
-    for (let i = 0; i < 3; i++) box(glove, 0.05, 0.02, 0.022, 0, -0.024 - i * 0.022, -0.008 + i * 0.007, -0.32); // knuckles at the front of the grip
-    box(glove, 0.016, 0.016, 0.05, -0.024, 0.01, -0.006, 0.1, 0.12); // thumb along the frame
-    box(glove, 0.015, 0.015, 0.04, 0.02, 0.016, -0.04, 0, -0.08); // index finger
-    const dir = new THREE.Vector3(0.3, -0.55, 1);
-    along(glove, 0.03, 0.033, 0.06, new THREE.Vector3(0.004, -0.05, 0.05), dir); // wrist
-    along(sleeve, 0.034, 0.042, 0.5, new THREE.Vector3(0.02, -0.08, 0.1), dir, 12);
-    box(sleeve, 0.09, 0.022, 0.1, 0.02, -0.08, 0.1, -0.55, 0.3); // cuff
-  } else { // the support hand: a fist round the forend or under the grip
-    box(glove, 0.052, 0.045, 0.085, 0, -0.012, 0);
-    for (let i = 0; i < 4; i++) box(glove, 0.02, 0.03, 0.017, 0.022, 0.0, -0.03 + i * 0.019); // fingers wrapped over the right side
-    box(glove, 0.016, 0.016, 0.06, -0.026, 0.008, -0.01, 0, -0.1); // thumb
-    const dir = new THREE.Vector3(-0.65, -0.55, 0.75);
-    along(glove, 0.03, 0.033, 0.06, new THREE.Vector3(-0.01, -0.03, 0.03), dir);
-    along(sleeve, 0.033, 0.04, 0.5, new THREE.Vector3(-0.035, -0.055, 0.06), dir, 12);
+  if (side === 'R') { // the firing hand: wrapped round a grip at the origin, the index finger along the trigger guard
+    palm(0.046, 0.088, 0.062, 0, -0.03, 0.026, -0.32);
+    // middle, ring and little finger across the front of the grip, their tips curling round its far side
+    [[0, 0.0106], [1, 0.0101], [2, 0.0088]].forEach(([i, r]) => {
+      const y = -0.024 - i * 0.022, z = -0.008 + i * 0.007;
+      finger(V(0.024, y, z + 0.006), V(0.002, y, z - 0.004), V(-0.016, y - 0.001, z - 0.002), V(-0.025, y - 0.002, z + 0.012), r);
+      knuckle(0.023, y + 0.002, z + 0.012);
+    });
+    finger(V(0.022, 0.015, -0.014), V(0.02, 0.016, -0.034), V(0.017, 0.015, -0.048), V(0.011, 0.011, -0.058), 0.0082); // index, by the trigger
+    knuckle(0.023, 0.012, -0.006);
+    nail(0.0175, 0.0195, -0.054, 0.3, -0.5);
+    bone(glove, V(-0.018, -0.012, 0.03), V(-0.025, 0.006, 0.004), 0.0125); // the ball of the thumb
+    bone(glove, V(-0.025, 0.006, 0.004), V(-0.026, 0.01, -0.016), 0.009);
+    bone(tips, V(-0.026, 0.01, -0.016), V(-0.024, 0.012, -0.031), 0.0083);
+    nail(-0.0285, 0.0165, -0.027, 0.15, 0.55);
+    const dir = V(0.3, -0.55, 1), w = V(0.004, -0.05, 0.05);
+    tube(glove, 0.03, 0.033, 0.06, w, dir, 14);
+    tube(glove, 0.0345, 0.0345, 0.016, w.clone().addScaledVector(dir.clone().normalize(), 0.03), dir, 14, STRAP); // the wrist strap
+    tube(sleeve, 0.034, 0.042, 0.5, V(0.02, -0.08, 0.1), dir, 16);
+    tube(sleeve, 0.0375, 0.039, 0.022, V(0.02, -0.08, 0.1), dir, 16, HEM); // the hem
+  } else { // the support hand: a fist round the forend or under the grip, the fingers over its right side
+    palm(0.052, 0.045, 0.085, 0, -0.012, 0);
+    [[0, 0.0098], [1, 0.0102], [2, 0.0096], [3, 0.0084]].forEach(([i, r]) => {
+      const z = -0.03 + i * 0.019;
+      finger(V(0.012, -0.022, z), V(0.026, -0.004, z), V(0.025, 0.013, z), V(0.015, 0.023, z), r);
+      knuckle(0.014, -0.026, z, 0.0098);
+      nail(0.0175, 0.0265, z, 0, -0.9);
+    });
+    bone(glove, V(-0.022, -0.02, 0.03), V(-0.026, 0.004, 0), 0.0122);
+    bone(glove, V(-0.026, 0.004, 0), V(-0.026, 0.009, -0.025), 0.0088);
+    bone(tips, V(-0.026, 0.009, -0.025), V(-0.022, 0.011, -0.04), 0.008);
+    nail(-0.0285, 0.0145, -0.036, 0.15, 0.6);
+    const dir = V(-0.65, -0.55, 0.75), w = V(-0.01, -0.03, 0.03);
+    tube(glove, 0.03, 0.033, 0.06, w, dir, 14);
+    tube(glove, 0.0345, 0.0345, 0.016, w.clone().addScaledVector(dir.clone().normalize(), 0.03), dir, 14, STRAP);
+    tube(sleeve, 0.033, 0.04, 0.5, V(-0.035, -0.055, 0.06), dir, 16);
+    tube(sleeve, 0.0365, 0.038, 0.022, V(-0.035, -0.055, 0.06), dir, 16, HEM);
   }
-  const out = { glove: mergeGeometries(glove, false), sleeve: mergeGeometries(sleeve, false) };
-  for (const g of [...glove, ...sleeve]) g.dispose();
-  return (HANDS[side] = out);
+  return (HANDS[side] = { glove: mg(glove), tips: mg(tips), sleeve: mg(sleeve) });
+}
+function handMats() {
+  SLEEVE ||= handMat(0x4b5235, 0.95);
+  GLOVE ||= handMat(0x7a6548, 0.92);
+  TIPS ||= handMat(0xc98f62, 0.8);
 }
 function buildHand(side) {
-  const M = gunMaterials(), G = handGeo(side), g = new THREE.Group();
-  SLEEVE ||= new THREE.MeshStandardMaterial({ color: 0x4b5235, roughness: 0.95, metalness: 0 });
-  GLOVE ||= M.glove.clone();
-  g.add(new THREE.Mesh(G.glove, GLOVE), new THREE.Mesh(G.sleeve, SLEEVE));
+  const G = handGeo(side), g = new THREE.Group();
+  handMats();
+  g.add(new THREE.Mesh(G.glove, GLOVE), new THREE.Mesh(G.tips, TIPS), new THREE.Mesh(G.sleeve, SLEEVE));
   return g;
 }
 
@@ -215,13 +249,14 @@ export class ViewModel {
       sp.material.rotation = Math.random() * 6; sp.visible = true;
     }
   }
-  // the outfit: sleeve colour (camo base, or bare arms for a T-shirt) and gloves (tactical, fingerless or none)
+  // the outfit: sleeve colour (camo base, or bare arms for a T-shirt), the gloves (tactical, fingerless or none) and
+  // the fingertips (bare skin unless the gloves are tactical)
   setOutfit(avatar) {
-    const c = outfitColors(avatar), M = gunMaterials();
-    SLEEVE ||= new THREE.MeshStandardMaterial({ color: 0x4b5235, roughness: 0.95, metalness: 0 });
-    GLOVE ||= M.glove.clone();
+    const c = outfitColors(avatar);
+    handMats();
     SLEEVE.color.setHex(c.sleeve); SLEEVE.roughness = c.bareSleeve ? 0.7 : 0.95;
-    GLOVE.color.setHex(c.glove);
+    GLOVE.color.setHex(c.glove); GLOVE.roughness = c.glove === c.skin ? 0.75 : 0.92;
+    TIPS.color.setHex(c.tips);
   }
   setAspect(a) { this.cam.aspect = a; this.cam.updateProjectionMatrix(); }
   // for a shader compile before play: the guns given, with the hands and the muzzle flash, in the scene (the knife and
