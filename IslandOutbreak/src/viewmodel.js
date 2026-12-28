@@ -195,7 +195,10 @@ function buildHand(side) {
 // hip: grip position in front of the eye (m); ads: distance from the eye to the sight when aiming;
 // kick: [back (m), muzzle climb (rad)] per shot; spring / damp: how fast it settles; scope: full aim hides the gun;
 // roll: the gun twists in the hands (rad, rifle and shotgun); buzz: the automatic's vibration while it fires
-const FEEL = {
+// a scoped gun hides and the scope picture shows from this far into the aim: later, the optic's dark back filled the view
+// for a moment
+export const SCOPE_AT = 0.6;
+export const FEEL = {
   pistol: { hip: [0.125, -0.13, -0.42], ads: 0.27, kick: [0.035, 0.13], spring: 230, damp: 19, roll: 0.03, buzz: 0 },
   shotgun: { hip: [0.16, -0.19, -0.42], ads: 0.2, kick: [0.085, 0.24], spring: 120, damp: 12, roll: 0.09, buzz: 0 },
   smg: { hip: [0.15, -0.175, -0.39], ads: 0.2, kick: [0.017, 0.035], spring: 300, damp: 24, roll: 0.012, buzz: 1 },
@@ -399,8 +402,8 @@ export class ViewModel {
       const a = u.t / u.max; sp.position.addScaledVector(u.v, dt); const sc = u.s * (1 + (1 - a) * 5); sp.scale.set(sc, sc, sc);
       sp.material.opacity = 0.32 * a * Math.min(1, (1 - a) * 8);
     }
-    // a magnified optic fills the screen when fully aimed
-    this.scoped = !!(F.scope && this.ads > 0.9);
+    // a magnified optic fills the screen once the aim is most of the way in
+    this.scoped = !!(F.scope && this.ads > SCOPE_AT);
     this.holder.visible = !this.scoped;
     // match the world's light so the gun darkens at night
     if (st.light) {

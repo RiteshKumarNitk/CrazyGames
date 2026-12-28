@@ -51,7 +51,7 @@ export function modeCards(S, D = initDaily(S), today = dailyMods()) {
       desc: `Every wave is a night and coins pay double.${S.bestNights ? ` Best wave ${S.bestNights}.` : ''}` },
     { id: 'daily', name: 'Daily', icon: 'daily', open: true, status: D.claimed ? 'Done today' : `${reward} coins today`,
       desc: `${today.map((m) => m.name).join(' + ')}. ${D.claimed ? 'Today\u2019s reward is claimed.' : `Reach wave ${DAILY_GOAL} for ${reward} coins.`}` },
-  ];
+  ].map((c) => { const C = c.open && savedRun(S, undefined, c.id); return C ? { ...c, status: `Saved, wave ${C.wave + 1}`, saved: true } : c; }); // a mode's card says when it has a saved run
 }
 // everything there is to earn: what it takes, how far along (have of need), and whether it is done
 export function unlockList(S) {
@@ -73,7 +73,7 @@ export function nextUnlock(S) {
 // ------------------------------------------------------------------ home
 // the mode cards, Play (and Continue), the run setup in one line, the next unlock, and six tiles; daily rewards,
 // settings and help sit as icons beside the profile
-// ctx: { save, sfx, toast(text), onPlay(mode), onPanel(id), onContinue() }
+// ctx: { save, sfx, toast(text), onPlay(mode) (the mode's saved run, else a new one), onNew(mode), onPanel(id), onContinue(mode) }
 export class HomeMenu {
   constructor(ctx) {
     this.ctx = ctx; this.mode = MODE_NAMES[ctx.save.lastMode] ? ctx.save.lastMode : 'classic';
@@ -88,7 +88,18 @@ export class HomeMenu {
       this.pick(open[(i + k + open.length) % open.length]); const on = $('modeSel').querySelector('.on'); if (on) on.focus();
     });
     $('btnPlay').addEventListener('click', () => ctx.onPlay(this.mode));
-    $('btnContinue').addEventListener('click', () => ctx.onContinue());
+    // the row under Play: with a saved run of this mode it starts over, on a second press within 4 s (the saved run is
+    // lost); otherwise it goes on with another mode's saved run
+    $('btnContinue').addEventListener('click', () => {
+      const b = $('btnContinue');
+      if (b.dataset.act !== 'new') { ctx.onContinue(b.dataset.mode || null); return; }
+      if (!this.armed) {
+        this.armed = true; ctx.sfx.click(); clearTimeout(this.armT); this.armT = setTimeout(() => { this.armed = false; this.render(); }, 4000);
+        b.classList.add('armed'); b.querySelector('b').textContent = 'Press again to start over'; $('contSub').textContent = `Your saved run at wave ${b.dataset.wave} will be lost`;
+        return;
+      }
+      clearTimeout(this.armT); this.armed = false; ctx.onNew(this.mode);
+    });
     $('btnSetup').addEventListener('click', () => ctx.onPanel('run'));
     $('nextUp').addEventListener('click', () => ctx.onPanel('unlocks'));
     onButton($('tiles'), (b, d) => ctx.onPanel(d.panel));
@@ -127,10 +138,18 @@ export class HomeMenu {
     $('playSub').textContent = cur.desc;
     const play = $('btnPlay'); play.classList.toggle('night', this.mode === 'nights'); play.classList.toggle('daily', this.mode === 'daily');
     play.setAttribute('aria-label', `Play ${MODE_NAMES[this.mode]}`);
-    // continue: the run the player quit, from the break where they left it (Play starts a new one)
-    const C = savedRun(S);
-    $('btnContinue').classList.toggle('hidden', !C);
-    if (C) { $('contSub').textContent = `${MODE_NAMES[C.mode]}, wave ${C.wave + 1} next`; $('playSub').textContent = `New run. ${cur.desc}`; }
+    // a saved run of this mode: Play goes on from it (the break where the player left it) and the row under it starts
+    // over; with none, the row offers the run of another mode that was saved last
+    const mine = savedRun(S, undefined, this.mode), other = mine ? null : savedRun(S), row = $('btnContinue');
+    play.classList.toggle('goOn', !!mine); play.querySelector('.pl').textContent = mine ? 'CONTINUE' : 'PLAY';
+    $('playIco').innerHTML = mine ? ICON.resume : ICON.play;
+    if (mine) { $('playSub').textContent = `Wave ${mine.wave + 1} next. Your ${MODE_NAMES[this.mode]} run is saved.`; play.setAttribute('aria-label', `Continue ${MODE_NAMES[this.mode]}, wave ${mine.wave + 1} next`); }
+    clearTimeout(this.armT); this.armed = false; row.classList.remove('armed');
+    row.classList.toggle('hidden', !mine && !other);
+    Object.assign(row.dataset, { act: mine ? 'new' : 'other', mode: (mine || other || {}).mode || '', wave: mine ? mine.wave + 1 : '' });
+    $('contIco').innerHTML = mine ? ICON.play : ICON.resume;
+    row.querySelector('b').textContent = mine ? 'New run' : 'Continue survival';
+    $('contSub').textContent = mine ? `Start ${MODE_NAMES[this.mode]} again from wave 1` : other ? `${MODE_NAMES[other.mode]}, wave ${other.wave + 1} next` : '';
     // the run setup line and the next unlock
     $('setupChips').innerHTML = this.setupChips();
     const N = nextUnlock(S), gun = N && N.group === 'Guns';

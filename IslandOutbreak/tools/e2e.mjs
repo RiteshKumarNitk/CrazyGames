@@ -43,7 +43,8 @@ async function open({ w = 1280, h = 720, touch = false, save = null, q = '', pre
   await page.setViewport({ width: w, height: h, isMobile: touch, hasTouch: touch, deviceScaleFactor: 1 });
   const errs = []; page.on('pageerror', (e) => errs.push(e.message));
   if (block) { await page.setRequestInterception(true); page.on('request', (r) => (block.test(r.url()) ? r.respond({ status: 404, body: 'gone' }) : r.continue())); }
-  if (save) await page.evaluateOnNewDocument((s) => localStorage.setItem('islandOutbreak.save', s), JSON.stringify(save));
+  // the seed goes in once per tab, so a reload keeps what the game saved since
+  if (save) await page.evaluateOnNewDocument((s) => { if (!sessionStorage.getItem('e2eSeeded')) { localStorage.setItem('islandOutbreak.save', s); sessionStorage.setItem('e2eSeeded', '1'); } }, JSON.stringify(save));
   if (pre) await page.evaluateOnNewDocument(pre.fn, pre.arg);
   await page.goto(`${URL}?debug${touch ? '&touch' : ''}${q}`, { waitUntil: 'load' });
   await page.waitForFunction(() => document.getElementById('loading')?.classList.contains('hidden'), { timeout: 180000 });
@@ -536,12 +537,53 @@ const scenarios = {
     await clearWave(page); await sleep(200);
     await page.evaluate(() => document.querySelector('#cardRow .ucard').click()); await sleep(300);
     await page.keyboard.press('KeyP'); await sleep(300); await page.evaluate(() => document.getElementById('btnQuit').click()); await sleep(800);
-    const home = await page.evaluate(() => ({ cont: !document.getElementById('btnContinue').classList.contains('hidden'), sub: document.getElementById('contSub').textContent }));
-    check(home.cont && /wave 2 next/.test(home.sub), `sites: after Save and quit the main page offers Continue (${home.sub})`);
+    const homeBtns = () => page.evaluate(() => ({ pl: document.querySelector('#btnPlay .pl').textContent, sub: document.getElementById('playSub').textContent, row: !document.getElementById('btnContinue').classList.contains('hidden'), rowB: document.querySelector('#btnContinue b').textContent, rowSub: document.getElementById('contSub').textContent, mode: window.__dbg.save.runs && Object.keys(window.__dbg.save.runs).join(',') }));
+    const home = await homeBtns();
+    check(home.pl === 'CONTINUE' && /Wave 2 next/.test(home.sub) && home.row && home.rowB === 'New run' && home.mode === 'classic', `sites: after Save and quit the big button says CONTINUE, wave 2 next, and the row under it is New run (${JSON.stringify(home)})`);
+    await page.evaluate(() => document.getElementById('btnPlay').click()); await sleep(1200);
+    const back = await page.evaluate(() => ({ wave: window.__dbg.run.wave, phase: window.__dbg.run.phase, picks: Object.keys(window.__dbg.save.runs.classic.stats.picks).length, state: window.__dbg.state }));
+    check(back.state === 'play' && back.wave === 1 && back.phase === 'break' && back.picks === 1, 'sites: the big button picks the run up at the same break with its card');
+    // Save and quit, reload the page: still CONTINUE; New run needs a second press, and then starts at wave 1
+    await page.keyboard.press('KeyP'); await sleep(300); await page.evaluate(() => document.getElementById('btnQuit').click()); await sleep(800);
+    await page.reload({ waitUntil: 'load' }); await page.waitForFunction(() => document.getElementById('loading')?.classList.contains('hidden') && window.__dbg && window.__dbg.state === 'title', { timeout: 180000 }); await sleep(500);
+    const again = await homeBtns();
+    check(again.pl === 'CONTINUE' && /Wave 2 next/.test(again.sub), `sites: after a reload the saved run is still offered (${again.pl}, ${again.sub})`);
+    await page.evaluate(() => document.getElementById('btnContinue').click()); await sleep(300);
+    const armed = await page.evaluate(() => ({ state: window.__dbg.state, b: document.querySelector('#btnContinue b').textContent, sub: document.getElementById('contSub').textContent }));
+    check(armed.state === 'title' && /Press again/.test(armed.b) && /wave 2 will be lost/.test(armed.sub), `sites: one press of New run only asks again (${armed.b}; ${armed.sub})`);
     await page.evaluate(() => document.getElementById('btnContinue').click()); await sleep(1200);
-    const back = await page.evaluate(() => ({ wave: window.__dbg.run.wave, phase: window.__dbg.run.phase, picks: Object.keys(window.__dbg.save.cont.stats.picks).length, state: window.__dbg.state }));
-    check(back.state === 'play' && back.wave === 1 && back.phase === 'break' && back.picks === 1, 'sites: Continue picks the run up at the same break with its card');
+    const fresh = await page.evaluate(() => ({ state: window.__dbg.state, wave: window.__dbg.run.wave, picks: Object.keys(window.__dbg.save.runs.classic.stats.picks).length }));
+    check(fresh.state === 'play' && fresh.wave === 0 && fresh.picks === 0, `sites: the second press starts a new run from wave 1 (${JSON.stringify(fresh)})`);
     check(!errs.length, `sites: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
+  // each mode keeps its own saved run: Classic, Endless Nights and Daily each go on from their own wave, and playing one
+  // does not wipe the others
+  async continueModes() {
+    const { page, errs } = await open({ save: { best: 8, coins: 0, tut: 3 } });
+    await play(page); await page.evaluate(() => window.__dbg.step(10));
+    await page.keyboard.press('KeyP'); await sleep(300); await page.evaluate(() => document.getElementById('btnQuit').click()); await sleep(800);
+    // the Classic run is saved at its first break; copy it as an Endless Nights run at wave 4 and a Daily run at wave 2
+    await page.evaluate(() => { const S = window.__dbg.save, C = S.runs.classic; S.runs.nights = { ...JSON.parse(JSON.stringify(C)), mode: 'nights', wave: 4, t: C.t + 1 }; S.runs.daily = { ...JSON.parse(JSON.stringify(C)), mode: 'daily', wave: 2, t: C.t + 2 }; window.__dbg.home().render(); });
+    const pick = async (mode) => { await page.evaluate((m) => document.querySelector(`.mCard[data-mode="${m}"]`).click(), mode); await sleep(200);
+      return page.evaluate((m) => ({ pl: document.querySelector('#btnPlay .pl').textContent, sub: document.getElementById('playSub').textContent, card: document.querySelector(`.mCard[data-mode="${m}"] small`).textContent }), mode); };
+    const quit = async () => { await page.keyboard.press('KeyP'); await sleep(300); await page.evaluate(() => document.getElementById('btnQuit').click()); await sleep(800); };
+    for (const [mode, wave] of [['nights', 4], ['daily', 2], ['classic', 0]]) {
+      const h = await pick(mode);
+      check(h.pl === 'CONTINUE' && h.sub.includes(`Wave ${wave + 1} next`) && h.card === `Saved, wave ${wave + 1}`, `continue (${mode}): its card and the big button offer its own saved run (${h.pl}; ${h.sub}; ${h.card})`);
+      await page.evaluate(() => document.getElementById('btnPlay').click()); await sleep(1200);
+      const r = await page.evaluate(() => ({ state: window.__dbg.state, mode: window.__dbg.run.rules.mode, wave: window.__dbg.run.wave, phase: window.__dbg.run.phase }));
+      check(r.state === 'play' && r.mode === mode && r.wave === wave && r.phase === 'break', `continue (${mode}): the run goes on at its own wave (${JSON.stringify(r)})`);
+      await quit();
+    }
+    const left = await page.evaluate(() => Object.keys(window.__dbg.save.runs).sort().join(','));
+    check(left === 'classic,daily,nights', `continue: all three saved runs are still there after playing each (${left})`);
+    // dying ends only that mode's run
+    await pick('nights'); await page.evaluate(() => document.getElementById('btnPlay').click()); await sleep(1200);
+    await page.evaluate(() => window.__dbg.kill()); await sleep(500);
+    const dead = await page.evaluate(() => Object.keys(window.__dbg.save.runs).sort().join(','));
+    check(dead === 'classic,daily', `continue: dying in Endless Nights frees only its slot (${dead})`);
+    check(!errs.length, `continue: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
   // what waits on the island: sleepers in the buildings (a shot wakes them), a boarded doorway, stragglers in a long

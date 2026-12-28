@@ -358,6 +358,24 @@ monetization.
   by the bolt, and stepping there took both (11 rounds, not 1); the check now clears other pickups first. Each ran 3
   times in 3 after its change, and a full run with the retry passed (196 checks; `fire` FLAKY there, from before its
   fix). `packs` was FLAKY once on CI before; no failure text was kept, so it is not changed.
+- **Continue per mode, and see-through sights** (the owner, 2026-12-28, after playing the LAN build on a phone: "game
+  perfetct hai ... save karne k baad toh waves whi se start hogi for all 3 / wo work nhi kar rha hai starting se start
+  kar rha hai / next smg ka scop bhi black dikh rha hai / and dusre guns bhi check karo ... fix kar do fir live karte
+  hai"). The old Continue worked (a reproduction resumed at the right break), but the big PLAY button always started a
+  new run from wave 1, Continue was a small row under it, and the three modes shared one slot (`save.cont`), so
+  playing another mode lost the run. Now: one slot per mode (`save.runs`, `initRuns` migrates `save.cont`), the big
+  button reads CONTINUE for a mode with a saved run (`playMode` in main.js: Play, Enter, Run setup and the daily
+  card), the row under it is a two-press New run (`onNew`), the mode cards say "Saved, wave N", and dying clears only
+  that mode's slot (`dropRun`). The sights: the red dot pane of the SMG and the crossbow (`glass` in
+  `src/gunModels.js`) was opaque near-black, and the shotgun's ghost ring was a block with a dark square for a hole;
+  the glass is now see-through (`SIGHT_GLASS`), the ring is open, the pistol's and the flamethrower's aim points sit on
+  the tops of their sights, and the rifle shows its scope picture from `SCOPE_AT` (0.6) of the aim instead of 0.9 (the
+  optic's dark back filled the view for a moment). Measured by casting rays from the aiming eye, the share of the view
+  just above the aim point that the gun covered: shotgun 98%, SMG and crossbow 100% (with the old glass) before; 0% for
+  every gun after (sim-test check). Screenshots of all six guns aimed before and after, and of the menu at 1280 x 720,
+  844 x 390 and 640 x 640, were looked at. e2e: `sites` (CONTINUE, a reload, the two-press New run) and the new
+  `continueModes` (each mode on from its own wave, the others kept, a death frees only its slot); `open()` seeds a
+  save only once per tab now, so a reload keeps what the game saved. Not tested: a real phone.
 - **Traps**: `flatShading` gives the faceted low-poly look on smooth (indexed) geometry; keep new parts indexed or
   painted per vertex with `soft()`. `mergeGeometries` needs the same attributes on every part (the skinned mesh fills
   a colour of 1 for parts without one). For the left arm (+X) a negative `rotation.z` moves the hand inward.

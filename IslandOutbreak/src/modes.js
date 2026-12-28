@@ -110,14 +110,25 @@ export function finishDaily(save, wave, key = todayKey()) {
   return 0;
 }
 
-// ---------------------------------------------------------------- a saved run: quitting keeps it, Continue picks it up
-// The game writes save.cont at the start of every break between waves (and when the player quits during one):
+// ---------------------------------------------------------------- saved runs: quitting keeps one per mode, Play picks it up
+// The game writes save.runs[mode] at the start of every break between waves (and when the player quits during one):
 // the wave reached, cards, guns and ammo, health, grenades, where the player stood. Quitting mid-wave goes back to
-// the break before it. Dying ends the run and clears it (there is no last wave). A daily run only continues on the same day.
+// the break before it. Dying ends the run and clears its mode's slot (there is no last wave). Each mode keeps its own,
+// so a Classic run waits while the player tries Endless Nights. A daily run only continues on the same day.
+// Saves before this kept one run in save.cont; initRuns moves it into its mode's slot.
 export const CONT_V = 1;
-export function savedRun(S, key = todayKey()) {
-  const C = S && S.cont;
-  if (!C || C.v !== CONT_V || !['classic', 'nights', 'daily'].includes(C.mode) || !(C.wave >= 0) || !Array.isArray(C.guns)) return null;
-  if (C.mode === 'daily' && C.day !== key) return null;
-  return C;
+export const RUN_MODES = ['classic', 'nights', 'daily'];
+const whole = (C, key) => !!C && C.v === CONT_V && RUN_MODES.includes(C.mode) && C.wave >= 0 && Array.isArray(C.guns) && !(C.mode === 'daily' && C.day !== key);
+export function initRuns(S, key = todayKey()) {
+  if (!S.runs || typeof S.runs !== 'object' || Array.isArray(S.runs)) S.runs = {};
+  if (S.cont) { if (whole(S.cont, key) && !S.runs[S.cont.mode]) S.runs[S.cont.mode] = S.cont; delete S.cont; }
+  for (const m of Object.keys(S.runs)) if (!whole(S.runs[m], key) || S.runs[m].mode !== m) delete S.runs[m]; // a daily of another day, a broken one
+  return S.runs;
+}
+// mode's saved run; with no mode, the one played last (t, the time it was saved)
+export function savedRun(S, key = todayKey(), mode = null) {
+  if (!S) return null;
+  const all = RUN_MODES.map((m) => (S.runs && S.runs[m]) || (S.cont && S.cont.mode === m ? S.cont : null)).filter((C) => whole(C, key));
+  if (mode) return all.find((C) => C.mode === mode) || null;
+  return all.sort((a, b) => (b.t || 0) - (a.t || 0))[0] || null;
 }

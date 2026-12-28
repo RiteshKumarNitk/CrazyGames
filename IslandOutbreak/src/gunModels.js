@@ -31,6 +31,8 @@ function wearTextures() {
   return { map: tex(a, true), rough: tex(r, false) };
 }
 
+// how much of the world a sight's glass lets through when aiming is 1 - this (sim-test checks the sight pictures)
+export const SIGHT_GLASS = 0.14;
 export function gunMaterials() {
   if (MAT) return MAT;
   const W = wearTextures(), std = (o, worn = true) => new THREE.MeshStandardMaterial({ ...o, ...(worn && W ? { map: W.map, roughnessMap: W.rough } : {}) });
@@ -43,7 +45,9 @@ export function gunMaterials() {
     dark: new THREE.MeshStandardMaterial({ color: 0x060606, metalness: 0.2, roughness: 0.9 }), // bores, ports, slots
     brass: std({ color: 0xc9a24e, metalness: 1, roughness: 0.3 }, false),
     shell: std({ color: 0x9a1c16, metalness: 0.1, roughness: 0.55 }, false), // shotgun shell hull
-    glass: new THREE.MeshStandardMaterial({ color: 0x0b1820, metalness: 0.9, roughness: 0.05, emissive: 0x020509 }),
+    // sight and optic glass: see-through with a faint tint and a little shine (an opaque pane turned the red dot's
+    // window into a black square when aiming)
+    glass: new THREE.MeshStandardMaterial({ color: 0x9cc8dc, metalness: 0, roughness: 0.05, transparent: true, opacity: SIGHT_GLASS, depthWrite: false }),
     dot: new THREE.MeshBasicMaterial({ color: 0xff3a24 }),
     glove: std({ color: 0x7a6548, metalness: 0, roughness: 0.92 }), // coyote tan, reads apart from the black gun
   };
@@ -155,7 +159,8 @@ const DESIGNS = {
     k.box('mag', 'metal', 0.021, 0.1, 0.031, 0, -0.035, 0.02, -0.32);
     k.box('mag', 'poly', 0.032, 0.009, 0.052, 0, -0.088, 0.038, -0.32);
     k.anchor('muzzle', 'slide', 0, Y + 0.002, -0.178); k.anchor('eject', 'slide', 0.016, Y + 0.012, -0.06);
-    k.anchor('sight', 'body', 0, Y + 0.024, 0.012); k.anchor('magBase', 'mag', 0, -0.092, 0.04); k.anchor('grab', 'slide', -0.016, Y, 0.0);
+    // the sight anchor is level with the tops of both sights: the front post's top is the aim point
+    k.anchor('sight', 'body', 0, Y + 0.026, 0.012); k.anchor('magBase', 'mag', 0, -0.092, 0.04); k.anchor('grab', 'slide', -0.016, Y, 0.0);
     k.anchor('support', 'body', -0.012, -0.03, 0.03);
     return k.done({ magDir: [0, -Math.cos(0.32), Math.sin(0.32)], magTravel: 0.22, slide: 0.026, flash: 0.7, size: 0.22 });
   },
@@ -167,7 +172,9 @@ const DESIGNS = {
     k.box('body', 'dark', 0.026, 0.003, 0.075, 0, 0.0035, -0.085); // loading port
     for (const z of [-0.015, -0.125]) k.pinX('body', 'steel', 0.003, 0.044, 0, 0.016, z);
     k.rail('body', 'metal', 0, 0.068, 0.025, -0.14, 0.022);
-    k.box('body', 'metal', 0.02, 0.014, 0.008, 0, 0.082, 0.02); k.box('body', 'dark', 0.008, 0.008, 0.009, 0, 0.084, 0.02);
+    // the ghost ring: a frame round an open 8 mm hole (a dark square there filled the middle of the view when aiming)
+    for (const x of [-0.007, 0.007]) k.box('body', 'metal', 0.006, 0.016, 0.008, x, 0.083, 0.02);
+    k.box('body', 'metal', 0.008, 0.005, 0.008, 0, 0.0775, 0.02); k.box('body', 'metal', 0.008, 0.003, 0.008, 0, 0.0895, 0.02);
     // barrel with a vented heat shield, magazine tube and clamp
     k.cyl('body', 'metal', 0.0125, 0.5, 0, Y, -0.41, 14);
     k.muzzle('body', 0.0128, 0, Y, -0.66);
@@ -344,7 +351,7 @@ const DESIGNS = {
     k.cyl('mag', 'steel', 0.03, 0.02, 0, -0.045, -0.225, 12);
     // the valve wheel on the left (turned on a reload)
     k.pinX('bolt', 'steel', 0.016, 0.01, -0.03, 0.04, -0.02); k.box('bolt', 'poly', 0.012, 0.03, 0.006, -0.036, 0.04, -0.02);
-    k.anchor('muzzle', 'body', 0, Y, -0.585); k.anchor('eject', 'body', 0.02, Y, -0.05); k.anchor('sight', 'body', 0, Y + 0.044, -0.01);
+    k.anchor('muzzle', 'body', 0, Y, -0.585); k.anchor('eject', 'body', 0.02, Y, -0.05); k.anchor('sight', 'body', 0, Y + 0.0505, -0.01); // the top of the post, so it does not stand over the aim point
     k.anchor('support', 'body', 0, -0.016, -0.24); k.anchor('magBase', 'mag', 0, -0.09, -0.12); k.anchor('grab', 'bolt', -0.036, 0.04, -0.02);
     return k.done({ magDir: [0, -1, 0.1], magTravel: 0.25, bolt: 0.03, flash: 0, size: 0.85, noEject: true });
   },

@@ -13,7 +13,7 @@ import { Zombie, findSpawn, findAhead, spawnOk, Acid, TYPES, ZOMBIE_MODS, Corpse
 import { buildZombieRig, KINDS, zombieWarmer, poolStats, setZombieGore } from './zombieModel.js';
 import { waveSpec, bossFor, PACK, breakFor, BREAK } from './waves.js';
 const waveDmg = () => (run.W && run.W.dmgMul) || 1; // past wave 10 every wave hits a little harder (RAMP in waves.js)
-import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, todayKey, weeklyMutator, initWeekly, finishWeekly, weekKey, WEEKLY_UNLOCK, WEEKLY_GOAL, WEEKLY, CONT_V, savedRun } from './modes.js';
+import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, todayKey, weeklyMutator, initWeekly, finishWeekly, weekKey, WEEKLY_UNLOCK, WEEKLY_GOAL, WEEKLY, CONT_V, savedRun, initRuns } from './modes.js';
 import { initMissions, track as trackMission, missionText } from './missions.js';
 import { Camp, initCamp, MED_HPS, TOWER_RANGE } from './camp.js';
 import { Pickups, Grenades } from './pickups.js';
@@ -124,7 +124,7 @@ async function boot() {
   Platform.loadingStart();
   save = Platform.load();
   save.best = save.best || 0; save.kills = save.kills || 0;
-  initShop(save); initCamp(save); initMissions(save); initDaily(save); initWeekly(save); syncUnlocks(save); // outfits earned by missions
+  initShop(save); initCamp(save); initMissions(save); initDaily(save); initWeekly(save); initRuns(save); syncUnlocks(save); // outfits earned by missions
   save.bestNights = save.bestNights || 0;
   if (DEBUG && params.has('coins')) save.coins = +params.get('coins');
   if (DEBUG && params.has('campall')) for (const k in save.camp) save.camp[k] = +params.get('campall') || 3;
@@ -217,10 +217,10 @@ async function boot() {
   const store = () => Platform.save(save);
   const onSave = () => { store(); refreshCoins(); };
   const onClose = () => openPanel('home');
-  const onPlay = (mode) => startRun(mode);
+  const onPlay = (mode) => playMode(mode); // a mode with a saved run goes on from it; New run starts over
   const onPanel = (id) => (id === 'mute' ? toggleMute() : openPanel(id));
   const onWear = (slot, value) => { save.avatar[slot] = value; player.setAvatar(save.avatar); };
-  home$ = new HomeMenu({ save, sfx, toast, onPlay, onPanel, onContinue: () => continueRun() });
+  home$ = new HomeMenu({ save, sfx, toast, onPlay, onNew: (mode) => startRun(mode), onPanel, onContinue: (mode) => continueRun(mode) });
   tips = new Tips(save); tips.key = K; refreshKeys();
   tut = new Tutorial(save);
   $('tutSkip').addEventListener('click', (e) => { e.stopPropagation(); if (tut.active) telemetry.event('tutorial_skipped', { step_id: tut.step.id, step_index: tut.index + 1 }); tut.skip(); Platform.save(save); tutFrame.key = null; toast('Tutorial skipped. Settings > Tips brings the hints back.', 2.4); });
@@ -275,7 +275,7 @@ async function boot() {
     get zombies() { return zombies; }, get heli() { return dropShip; }, dogPack: () => placeDogPack(), slay: (z) => { if (z.damage(1e6, null, true)) killReward(z, true, 'debug'); }, get ground() { return ground; }, get run() { return run; }, get renderer() { return renderer; }, pool: poolStats, res: RES, get arena() { return arena; }, wave: (n) => startWave(n),
     // collision shapes within r metres drawn as orange outlines at knee height (and again at head height)
     solidsView: (cx, cz, r = 40) => { const S = ground.solids, v = []; for (const o of S.S) { if (Math.hypot(o.x - cx, o.z - cz) > r) continue; const y = ground.height(o.x, o.z); const pts = []; if (o.k === 0) for (let i = 0; i <= 16; i++) { const a = (i / 16) * 6.283; pts.push([o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r]); } else for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) { const lu = u * o.hx, lw = w * o.hz; pts.push([o.x + lu * o.c + lw * o.s, o.z - lu * o.s + lw * o.c]); } for (const h of [0.5, 1.6]) for (let i = 1; i < pts.length; i++) v.push(pts[i - 1][0], y + h, pts[i - 1][1], pts[i][0], y + h, pts[i][1]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xff7a00, depthTest: false })); m.renderOrder = 999; scene.add(m); return m; },
-    spots: () => env && env.props && env.props.spots, blobs: () => blobs, gp: () => ({ barricades, flares, objective, haptics, meleeCool, autoShot, torchOn }), tips: () => tips, get state() { return state; }, kill: () => { player.hp = 0; gameOver(); }, revive: { ad: () => reviveAd(), coins: () => reviveCoins(), no: () => reviveDecline() },  retry: () => retryRun(), melee: () => doMelee(), roll: () => doRoll(), build: () => buildBarricade(), flare: () => throwFlare(), torch: () => toggleTorch(), objDone: () => objectiveDone(), get save() { return save; }, get camera() { return camera; }, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
+    spots: () => env && env.props && env.props.spots, blobs: () => blobs, gp: () => ({ barricades, flares, objective, haptics, meleeCool, autoShot, torchOn }), tips: () => tips, home: () => home$, get state() { return state; }, kill: () => { player.hp = 0; gameOver(); }, revive: { ad: () => reviveAd(), coins: () => reviveCoins(), no: () => reviveDecline() },  retry: () => retryRun(), melee: () => doMelee(), roll: () => doRoll(), build: () => buildBarricade(), flare: () => throwFlare(), torch: () => toggleTorch(), objDone: () => objectiveDone(), get save() { return save; }, get camera() { return camera; }, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
     hit: (z, dmg, head = false) => { const d = new THREE.Vector3().subVectors(z.pos, player.pos).setY(0).normalize(); const p = head ? z.headPoint(new THREE.Vector3()) : z.center(new THREE.Vector3()); const k = z.damage(dmg, d, head); fx.hit(p, d, { head, kill: k, kind: z.type }); return k; },
     step: (n = 1) => { for (let i = 0; i < n; i++) { update(1 / 30); fx.update(1 / 30); } },
     // environment checks: weather by name, time of day (0 day .. 0.5 sunset .. 1 night), a fixed camera, the env itself
@@ -582,8 +582,8 @@ function straggle(dt) {
 // ------------------------------------------------------------------ the saved run (Continue on the main page; see savedRun in modes.js)
 function snapRun() {
   if (DEMO || !arsenal || !player || player.hp <= 0) return;
-  save.cont = {
-    v: CONT_V, mode: run.rules.mode, day: todayKey(), mut: run.mut ? run.mut.id : null, cls: run.cls, dif: run.rules.difficulty || save.difficulty, wave: run.wave,
+  initRuns(save)[run.rules.mode] = {
+    v: CONT_V, t: Date.now(), mode: run.rules.mode, day: todayKey(), mut: run.mut ? run.mut.id : null, cls: run.cls, dif: run.rules.difficulty || save.difficulty, wave: run.wave,
     stats: JSON.parse(JSON.stringify(stats)), cur: arsenal.cur,
     guns: arsenal.slots.map((w) => w && { id: w.id, ammo: w.ammo, reserve: w.reserve === Infinity ? -1 : w.reserve }),
     land: run.landId, hp: Math.round(player.hp), grenades: run.grenades, flares: run.flares, battery: run.battery,
@@ -600,7 +600,10 @@ function pickLanding() {
   const p = pool[Math.floor(Math.random() * pool.length)] || L[0];
   save.lastLand = p.id; return p;
 }
-function continueRun() { const C = savedRun(save); if (C) startRun(C.mode, C); else home$.render(); }
+function continueRun(mode = null) { const C = savedRun(save, todayKey(), mode); if (C) startRun(C.mode, C); else home$.render(); }
+// Play on the main page (and Enter, Run setup, the daily card): the mode's saved run if it has one, else a new run
+function playMode(mode) { const C = savedRun(save, todayKey(), mode); if (C) startRun(C.mode, C); else startRun(mode); }
+const dropRun = () => { if (run.rules && save.runs) delete save.runs[run.rules.mode]; }; // the run is over: its mode's slot is free
 // shop upgrades (permanent) and this run's cards, applied to the gun, health, speed and doors
 function applyLoadout() {
   const M = mods(save), S = stats;
@@ -644,7 +647,7 @@ function gameOver() {
   telemetry.event('progression_failed', { ...waveData(), duration_sec: Math.round(inWave ? run.playT - (run.waveT0 ?? run.playT) : run.idleT || 0), phase: run.phase, reason: run.lastBy || 'unknown', revived: !!run.revived });
   state = 'dead'; fireHeld = false;
   if (!DEMO) landingStat(run.landId, (L) => { L.deaths++; });
-  delete save.cont; Platform.save(save); // the run is over unless the second chance brings it back
+  dropRun(); Platform.save(save); // the run is over unless the second chance brings it back
   closeMap();
   Platform.gameplayStop();
   if (document.pointerLockElement) document.exitPointerLock();
@@ -656,7 +659,7 @@ function gameOver() {
 // the game-over screen: best waves, missions, coins (after the second chance was turned down, or with none)
 function finishRun(delay = 900) {
   if (!run.ended) { run.ended = true; runEnded('died'); }
-  state = 'dead'; delete save.cont;
+  state = 'dead'; dropRun();
   if (!DEMO) landingStat(run.landId, (L) => { L.best = Math.max(L.best, run.wave); });
   const reached = Math.max(1, run.wave), cleared = Math.max(0, run.phase === 'fight' ? reached - 1 : reached);
   const R = run.rules, key = R.mode === 'nights' ? 'bestNights' : 'best';
@@ -1997,7 +2000,7 @@ function bindInput() {
       if (A === 'jump' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     } else if (state === 'pause' && (keyMap.get(e.code) === 'pause' || e.code === 'Enter')) resumeGame();
     else if (state === 'cards' && /^Digit[1-3]$/.test(e.code)) pickCard(+e.code.slice(5) - 1);
-    else if (state === 'title') { if (e.code === 'Enter' && panel === 'home' && !(e.target && e.target.closest && e.target.closest('button'))) startRun(home$.mode); if (e.code === 'Escape' && !Platform.noEsc && panel !== 'home') { if (panel === 'avatar') panels.avatar.click({ dataset: { act: 'back' } }); else openPanel('home'); } }
+    else if (state === 'title') { if (e.code === 'Enter' && panel === 'home' && !(e.target && e.target.closest && e.target.closest('button'))) playMode(home$.mode); if (e.code === 'Escape' && !Platform.noEsc && panel !== 'home') { if (panel === 'avatar') panels.avatar.click({ dataset: { act: 'back' } }); else openPanel('home'); } }
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; fireHeld = false; aiming = false; if (state === 'play' && !DEMO) pauseGame(); });

@@ -14,7 +14,7 @@ import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
 import { Pickups, Grenades, FUSE } from '../src/pickups.js';
 import { buildGun } from '../src/characters.js';
 import { buildGunModel, GUN_IDS } from '../src/gunModels.js';
-import { GunAnimator, ViewModel } from '../src/viewmodel.js';
+import { GunAnimator, ViewModel, FEEL, SCOPE_AT } from '../src/viewmodel.js';
 import { WEEKLY, weekKey, weeklyMutator, initWeekly, finishWeekly, WEEKLY_GOAL, WEEKLY_REWARD } from '../src/modes.js';
 import { rulesFor, dailyMods, nightAt, initDaily, finishDaily, DAILY_GOAL, DAILY_REWARD, DAILY_MODS } from '../src/modes.js';
 import { initMissions, track as trackMission, MISSIONS } from '../src/missions.js';
@@ -41,7 +41,7 @@ import { playgamaHtml, BRIDGE, CONFIG as PG_CONFIG, WAIT_CSS as PG_WAIT_CSS } fr
 import { threats, viewAngle, sideOf, Captions, CAP_GAP, CAP_TIME, initAlerts, THREAT } from '../src/alerts.js';
 import { NavField } from '../src/nav.js';
 import { SITES, STEP } from '../src/buildings.js';
-import { CONT_V, savedRun } from '../src/modes.js';
+import { CONT_V, savedRun, initRuns, RUN_MODES } from '../src/modes.js';
 import { buildArena, ARENA_RULES } from '../src/arena.js';
 import { buildVegetation } from '../src/island/world.js';
 import { makeMaterials } from '../src/island/util.js';
@@ -54,7 +54,7 @@ import { getTrail } from '../src/island/course.js';
 import { DIFFICULTY, applyDifficulty, CLASSES, aimTarget, assistStep, MELEE, meleeTargets, BATTERY, batteryStep, torchLevel, BARRICADE, barricadeRefund, Barricades, FLARE, lureFor, objectiveWave, objectiveKind, objectiveReward } from '../src/gameplay.js';
 import { Haptics } from '../src/haptics.js';
 import { syncUnlocks, missionsCompleted, GUN_SKINS, skinUnlocked } from '../src/shop.js';
-import { setGunSkin, gunMaterials } from '../src/gunModels.js';
+import { setGunSkin, gunMaterials, SIGHT_GLASS } from '../src/gunModels.js';
 import { EMOTES } from '../src/player.js';
 import { baseRules } from '../src/modes.js';
 import { ROLL } from '../src/player.js';
@@ -535,6 +535,24 @@ check(Object.keys(GUNS).every((id) => GUN_IDS.includes(id)), 'every gun id has a
   for (const id of ['pistol', 'shotgun', 'smg', 'rifle']) { vm.setGun(id); for (let i = 0; i < 40; i++) vm.update(1 / 60, { w, aiming: false, speed: 5, onGround: true, walkT: i * 0.1 }); }
   vm.update(1 / 60, { w, aiming: true, speed: 0, onGround: true }); for (let i = 0; i < 60; i++) vm.update(1 / 60, { w, aiming: true, speed: 0, onGround: true });
   check(vm.cur.id === 'rifle' && vm.scoped, 'first-person view switches through every gun and the rifle aims through its scope');
+  // the sight picture when aiming: from the eye (the gun's ADS distance behind its sight), rays 0.4-1 degree above the
+  // sight line must pass the gun (a ghost ring's frame starts beyond that); an opaque red dot pane and a filled ghost ring once turned the middle of the view black
+  { const MM = gunMaterials(), ray = new THREE.Raycaster(), bad = [];
+    for (const id of Object.keys(FEEL)) {
+      if (FEEL[id].scope) continue; // the scope picture replaces the gun (SCOPE_AT)
+      const M = buildGunModel(id), solid = []; M.root.updateMatrixWorld(true);
+      M.root.traverseVisible((o) => { if (o.isMesh && o.material !== MM.glass && o.material !== MM.dot) solid.push(o); });
+      const sp = M.anchors.sight.getWorldPosition(new THREE.Vector3()), eye = sp.clone().add(new THREE.Vector3(0, 0, FEEL[id].ads)); let n = 0, hit = 0;
+      for (let a = 0.4; a <= 1.0001; a += 0.1) for (let k = -6; k <= 6; k++) {
+        const t = Math.PI / 2 + (k / 6) * (Math.PI / 3), r = (a * Math.PI) / 180;
+        ray.set(eye, new THREE.Vector3(Math.sin(r) * Math.cos(t), Math.sin(r) * Math.sin(t), -Math.cos(r)).normalize()); ray.far = 1; n++;
+        if (ray.intersectObjects(solid, false).length) hit++;
+      }
+      if (process.env.SIGHTS) console.log('sight picture', id, Math.round((100 * hit) / n));
+      if (hit / n > 0.15) bad.push(`${id} ${Math.round((100 * hit) / n)}%`);
+    }
+    check(!bad.length && MM.glass.transparent && MM.glass.opacity === SIGHT_GLASS && SIGHT_GLASS <= 0.2, `aiming down every gun's sights leaves the view above the aim point open, and sight glass is see-through (${bad.join(', ') || 'all clear'})`);
+    check(SCOPE_AT <= 0.6, 'a scoped gun shows its scope picture before the optic\'s dark back fills the view'); }
 }
 const lineUp = (dists) => { const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0); p.placeCamera(cam); cam.updateMatrixWorld();
   const f = cam.getWorldDirection(new THREE.Vector3()); const zs = dists.map((d) => { const z = new Zombie('walker', scene); z.place(cam.position.x + f.x * d, cam.position.z + f.z * d, ground); z.rise = 0; return z; });
@@ -1648,6 +1666,17 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   const C = { v: CONT_V, mode: 'classic', wave: 4, guns: [{ id: 'pistol', ammo: 5, reserve: -1 }, null] };
   check(savedRun({ cont: C }) === C && !savedRun({}) && !savedRun({ cont: { ...C, v: 0 } }) && !savedRun({ cont: { ...C, mode: 'nope' } }), 'a saved run is kept only when it is whole and of a known mode');
   check(!savedRun({ cont: { ...C, mode: 'daily', day: '2020-01-01' } }, '2020-01-02') && !!savedRun({ cont: { ...C, mode: 'daily', day: '2020-01-02' } }, '2020-01-02'), "a daily run can be continued only on its own day");
+  // one saved run per mode (Classic, Endless nights, Daily): playing one mode keeps the others' runs
+  { const day = '2020-01-02', N = { ...C, mode: 'nights', wave: 7, t: 200 }, Cl = { ...C, t: 100 }, Dy = { ...C, mode: 'daily', day, wave: 2, t: 50 };
+    const S = { runs: { classic: Cl, nights: N, daily: Dy } };
+    check(RUN_MODES.length === 3 && savedRun(S, day, 'classic') === Cl && savedRun(S, day, 'nights') === N && savedRun(S, day, 'daily') === Dy, 'each of the three modes keeps its own saved run');
+    check(savedRun(S, day) === N && !savedRun(S, '2020-01-03', 'daily') && savedRun(S, '2020-01-03') === N, 'with no mode named the latest saved run is offered; a daily run of another day is not');
+    check(!savedRun({ runs: { classic: Cl } }, day, 'nights'), 'a mode with no saved run of its own gets none (another mode\'s run is not used)');
+    const old = { cont: { ...C, wave: 6 } }; initRuns(old, day);
+    check(!old.cont && old.runs.classic && old.runs.classic.wave === 6, 'an old save with one saved run (cont) moves it to its mode\'s slot');
+    const bad = { runs: { classic: { ...C, v: 0 }, nights: { ...C }, daily: { ...Dy, day: '2020-01-01' }, nope: C } }; initRuns(bad, day);
+    check(Object.keys(bad.runs).length === 0, 'initRuns drops a broken run, a run filed under the wrong mode, an old daily and an unknown mode');
+    const bare = { runs: [] }; initRuns(bare, day); check(bare.runs && !Array.isArray(bare.runs), 'a save with a broken runs field gets an empty one'); }
   check(KEY_ACTIONS.some((a) => a.id === 'wave' && a.def === 'KeyN'), 'the next wave has its own key (N), which starts it before its countdown ends');
   // the break counts down by itself: a minute before the first wave and before a boss, a horde or nightfall, half that otherwise
   { const C = rulesFor('classic'), Nn = rulesFor('nights'), b = (n, R = C) => breakFor(n, R);

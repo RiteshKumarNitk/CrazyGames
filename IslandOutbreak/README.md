@@ -9,7 +9,7 @@ Done:
 - The survivor: third-person over-the-shoulder camera, walk, sprint, jump, slower in shallow water,
   stops at deep water and at the island edge.
 - Guns: pistol (always, endless ammo) plus one primary: shotgun (9 pellets, weak at range), SMG (automatic),
-  rifle (aiming zooms the whole screen inside a lens ring, the world round it only dimmed, with four ticks and a red dot in the middle; goes through 2 zombies), crossbow (silent, through 3) or flamethrower (a cone of fire). Unlock in the Shop's Guns tab and equip one; supply drops hand
+  rifle (aiming zooms the whole screen inside a lens ring, the world round it only dimmed, with four ticks and a red dot in the middle, from 60% of the way into the aim (`SCOPE_AT`); goes through 2 zombies), crossbow (silent, through 3) or flamethrower (a cone of fire). Unlock in the Shop's Guns tab and equip one; supply drops hand
   out any gun for the run. Switch with 1 / 2 / Q / mouse wheel. All guns: hitscan from the crosshair, headshots x2, reload, recoil, muzzle flash, tracers,
   hit marker and damage numbers. Hills block bullets.
 - Walkers look like dead men: thin, hunched low-poly bodies in one piece (neck, shoulders, elbows, wrists, knees and
@@ -855,10 +855,17 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   under Pause) still starts the wave sooner; the pill can be moved but not hidden in the layout editor, and like
   Grenade it acts when the finger lifts. While the first-run tutorial is on, the first break waits for it ("Ready?
   press N"). The headless demo keeps its short count. (Before, the break waited for N.)
-- **Continue**: at the start of every break the run is written to the save (`save.cont`). It holds the wave, the
-  cards, guns and ammo, health, grenades, flares, battery, barricades and where you stand. Pause > Save and quit
-  keeps it; quitting mid-wave goes back to the break before that wave. The main page then shows Continue
-  survival ("Classic, wave 7 next"), and Play starts a new run. Dying (before the second chance) clears it. A daily run continues only on its own day. Quitting also keeps the best wave reached.
+- **Continue**: at the start of every break the run is written to the save, one slot per mode (`save.runs.classic`,
+  `.nights`, `.daily`; `initRuns` and `savedRun` in `src/modes.js`; an old save's single `save.cont` moves to its
+  mode's slot). It holds the wave, the cards, guns and ammo, health, grenades, flares, battery, barricades and where you
+  stand. Pause > Save and quit keeps it; so does closing the page; quitting mid-wave goes back to the break before that
+  wave. On the main page a mode with a saved run says so on its card ("Saved, wave 7"), and its big button reads
+  CONTINUE ("Wave 7 next. Your Classic run is saved."), as do Enter, Run setup and the daily card. The row under it is
+  New run, which starts over only on a second press within 4 s ("Press again to start over"). A mode with no saved run
+  shows Play, and the row offers the latest other mode's run ("Continue survival"). Playing one mode leaves the other
+  modes' runs alone. Dying (before the second chance) clears only that mode's run. A daily run continues only on its
+  own day. Quitting also keeps the best wave reached. (Before, there was one slot for all three modes, and the big
+  button always started a new run from wave 1 while Continue was a small row under it.)
 - **Sleepers**: the dead lie on the floors of the buildings, in front of the furniture you search: up to 8 at the
   start of a run (none within 16 m of where you land) and 3 more at every break, at sites over 40 m away (at most 10
   at once; 6 on phones). They get up when you come within 2.6 m, or within 6.5 m in plain sight (not through a
@@ -881,7 +888,11 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   wind-up, death falls, and the corpses that sink away after (looks only, the AI is untouched). `src/waves.js` wave table. `src/cards.js` upgrade cards.
 - `src/pickups.js` pickups, supply crates, grenades, crossbow bolts. `src/barrels.js` the fuel drums. `src/characters.js` the old box rig and hand gun (tests only).
 - `src/gunModels.js` the detailed gun models (cached, merged geometry; slide, pump, magazine and charging
-  handle as moving parts) and their shared metal and polymer materials.
+  handle as moving parts) and their shared metal and polymer materials. Sight glass is see-through (`SIGHT_GLASS`,
+  a faint tint): the SMG's and the crossbow's red dot window used to be an opaque dark pane that filled the middle of
+  the view when aiming, and the shotgun's ghost ring had a dark square where its hole should be. The pistol's and the
+  flamethrower's aim points sit on top of their sights. A sim-test check casts rays from each gun's aiming eye and
+  keeps the view just above the aim point open.
 - `src/viewmodel.js` the first-person hands and gun (poses, sway, recoil, reload, switching, scope) and the
   part animator the third-person gun uses too.
 - `src/hud.js` the in-run HUD (cached writes). `src/icons.js` SVG icons. `src/armory.js` armory stats.
