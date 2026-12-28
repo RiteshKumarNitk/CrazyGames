@@ -327,8 +327,9 @@ npm run promo -- --out somewhere/                    # anywhere but promo/, for 
   "link in bio" and sits above a Reels caption.
 - `promo/island-outbreak-trailer-16x9.mp4` (1920x1080) the store trailer; `promo/screens/*.jpg` (1920x1080, no text)
   the store screenshots, frames of the same capture.
-- Both are about 22 s: a night horde, scoped headshots, the flamethrower, a fuel drum blast, a wave 10 boss, and an
-  end card on the main page's island with the logo. H.264 and AAC at -14 LUFS, the moov first (Playgama wants a
+- Both are about 24 s: a night horde of every type (runners, walkers, spitters, bloaters, brutes), a hound pack with
+  its Alpha rushing the shotgun, scoped headshots, the flamethrower, a fuel drum blast, a wave 10 boss, and an end
+  card on the main page's island with the logo. H.264 and AAC at -14 LUFS, the moov first (Playgama wants a
   non-fragmented MP4).
 - **To change them, edit `tools/promo/shots.mjs` only**: the shots (where, which zombies, which gun, how the camera
   aims), the cut, the text of each format, the screenshots' frames and the music. Its header says how a shot works.
@@ -342,6 +343,12 @@ npm run promo -- --out somewhere/                    # anywhere but promo/, for 
   shot finds its own blast frame for the "BOOM!".
 - Needs Google Chrome (`CHROME_PATH`), ffmpeg (`FFMPEG` or on the PATH) and the Impact font (`PROMO_FONT`; Windows
   and macOS have it). The capture's frames and sound logs stay in `.promo-work/` (git-ignored, about 300 MB).
+- A thumbnail for each (`thumb.mjs`, `THUMBS` in `shots.mjs`): `promo/thumb-youtube-1280x720.jpg` for the trailer on
+  YouTube and `promo/cover-reels-1080x1920.jpg` for the Reel or Short. They come from a still that is filmed but not
+  in the videos (`thumb`: every type walking in under the flashlight, the HUD hidden), cropped in, more contrast and
+  colour, a dark edge, "CAN YOU SURVIVE?" in Impact and the game's name on an orange tag; the cover's words sit inside
+  the 3:4 crop a profile grid shows. `promo:render` makes them again from the last capture.
+- The end card plays only its own hits: a page just loaded once fired 33 of the game's sounds at once there.
 - A new video adds about 20 MB to the repository each time it is committed: commit the ones that were published.
 
 ## Island environment (`src/env/`)
@@ -907,7 +914,8 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `tools/sim-test.mjs` the Node tests (`npm test`); `tools/e2e.mjs` the browser checks (`npm run e2e`).
 - `tools/promo/` the promo videos (`npm run promo`, see above): `shots.mjs` what they show, `make.mjs` the command,
   `capture.mjs` the filming, `shim.js` virtual time and the sound log, `helpers.js` the shots' page helpers,
-  `mix.mjs` the sound, `render.mjs` the text and the encode. `promo/` the finished videos and screenshots.
+  `mix.mjs` the sound, `render.mjs` the text and the encode, `thumb.mjs` the thumbnails. `promo/` the finished videos,
+  screenshots and thumbnails.
 - `tools/version.mjs` the version in step everywhere; `src/version.js` written by it. `tools/android.mjs` the
   Android debug and signed release builds and the upload key.
 - `src/touch.js` phone controls. `src/collision.js` solid shapes. `src/nav.js` zombie flow field. `src/arena.js` the play area checks.

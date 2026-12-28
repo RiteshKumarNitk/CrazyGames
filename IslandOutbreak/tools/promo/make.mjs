@@ -1,8 +1,8 @@
 // Makes the promo videos and store screenshots from the real game: npm run promo (README: "Promo video").
 // Films the shots in shots.mjs (capture.mjs), mixes the sound (mix.mjs), draws the text and encodes (render.mjs).
 //   node tools/promo/make.mjs [vertical|landscape|all] [--render-only] [--out <dir>]
-//   vertical   island-outbreak-promo-9x16.mp4, for Reels and Shorts
-//   landscape  island-outbreak-trailer-16x9.mp4, the store trailer, plus screens/*.jpg
+//   vertical   island-outbreak-promo-9x16.mp4, for Reels and Shorts, plus its cover (THUMBS in shots.mjs)
+//   landscape  island-outbreak-trailer-16x9.mp4, the store trailer, plus screens/*.jpg and a YouTube thumbnail
 //   --render-only  keeps the last capture (.promo-work/) and only mixes and renders again: for a change of text or music
 //   --out          where the videos go (default promo/)
 // Needs dist/ (npm run build), Google Chrome (CHROME_PATH), ffmpeg (FFMPEG, or on the PATH) and Impact (PROMO_FONT).
@@ -13,10 +13,11 @@ import { existsSync, mkdirSync, rmSync, copyFileSync, readFileSync, statSync } f
 import { fileURLToPath } from 'node:url';
 import { dirname, join, normalize, extname, sep, relative } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { FORMATS, SHOTS, SCREENS } from './shots.mjs';
+import { FORMATS, SHOTS, SCREENS, THUMBS } from './shots.mjs';
 import { capture } from './capture.mjs';
 import { mix } from './mix.mjs';
 import { render } from './render.mjs';
+import { thumb } from './thumb.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const args = process.argv.slice(2);
@@ -48,7 +49,8 @@ if (!renderOnly) {
   url = `http://127.0.0.1:${server.address().port}/?debug&autoplay`;
 }
 
-const cut = SHOTS.map(({ tag, from, to, rain, hits }) => ({ tag, from, to, rain, hits }));
+// a still (the thumbnails' frame) is filmed but not in the videos
+const cut = SHOTS.filter((s) => !s.still).map(({ tag, from, to, rain, hits, title }) => ({ tag, from, to, rain, hits, title }));
 const made = [];
 try {
   for (const format of formats) {
@@ -69,6 +71,10 @@ try {
     const v = render({ work, cut, format, meta, ff, dest });
     made.push(`${relative(root, dest)}  ${v.total.toFixed(1)} s, ${(statSync(dest).size / 1048576).toFixed(1)} MB`);
     console.log(`  ${format}: ${JSON.stringify({ sounds: m.voices, blast: +v.blast.toFixed(2) })}, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    if (THUMBS[format]) {
+      const tp = join(out, THUMBS[format].file), r = thumb({ work, format, meta, ff, dest: tp });
+      made.push(`${relative(root, tp)}  (${THUMBS[format].shot} frame ${r.frame}, ${(r.bytes / 1024).toFixed(0)} KB)`);
+    }
     if (format === 'landscape') {
       const dir = join(out, 'screens'); mkdirSync(dir, { recursive: true });
       for (const [tag, frame, name] of SCREENS) {

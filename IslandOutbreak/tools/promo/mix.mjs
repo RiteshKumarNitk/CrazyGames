@@ -49,7 +49,8 @@ export function mix({ work, cut, audioDir, ff }) {
   for (const s of cut) {
     const dur = (s.to - s.from) / FPS, f0 = s.from / FPS;
     const file = join(work, 'audio', `${s.tag}.json`);
-    const events = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).events : [];
+    // the end card plays only its hits: a page just loaded can fire a burst of the game's own sounds at once
+    const events = !s.title && existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).events : [];
     let n = 0;
     for (const e of events) {
       if (!e.h || !(e.g > 1e-4)) continue;

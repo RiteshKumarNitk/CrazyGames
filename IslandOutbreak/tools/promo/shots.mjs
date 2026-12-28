@@ -32,9 +32,9 @@ export const SHOTS = [
     // the hook: a night horde in a storm, the SMG opening up after a beat
     tag: 's1_hook', frames: 105, from: 0, to: 105, rain: 0.10,
     opts: {
-      vertical: { horde: [['runner', 12, -3], ['runner', 15, 2.5], ['walker', 10, 0.5], ['runner', 17, -1], ['brute', 20, 4], ['runner', 16, -5.5], ['walker', 13, 5], ['runner', 21, 0], ['runner', 19, -3.5], ['walker', 11, -5], ['runner', 23, 2], ['runner', 22, -6]] },
+      vertical: { horde: [['runner', 12, -3], ['bloater', 15, 2.5], ['walker', 10, 0.5], ['spitter', 17, -1], ['brute', 20, 4], ['runner', 16, -5.5], ['walker', 13, 5], ['runner', 21, 0], ['spitter', 19, -3.5], ['walker', 11, -5], ['runner', 23, 2], ['brute', 22, -6]] },
       // closer in the wide frame, or they are specks
-      landscape: { horde: [['runner', 8, -2.2], ['runner', 10, 1.8], ['walker', 7, 0.4], ['runner', 12, -0.8], ['brute', 14, 3], ['runner', 11, -4], ['walker', 9, 3.6], ['runner', 15, 0], ['runner', 13, -2.6], ['walker', 8, -3.6], ['runner', 16, 1.6], ['runner', 15.5, -4.5]] },
+      landscape: { horde: [['runner', 8, -2.2], ['bloater', 10, 1.8], ['walker', 7, 0.4], ['spitter', 12, -0.8], ['brute', 14, 3], ['runner', 11, -4], ['walker', 9, 3.6], ['runner', 15, 0], ['spitter', 13, -2.6], ['walker', 8, -3.6], ['runner', 16, 1.6], ['brute', 15.5, -4.5]] },
     },
     setup: (o) => {
       const P = window.__P, Y = o.yaw + 3 * Math.PI / 2;
@@ -48,6 +48,28 @@ export const SHOTS = [
       if (i < 26) { D.hold(false); D.player.pitch += 0.0008; return; }
       const z = P.nearest(); if (!z) { D.hold(false); return; }
       const e = P.aimAt(P.head(z), 0.33); D.hold(e < 0.06);
+    },
+  },
+  {
+    // a hound pack and its Alpha rushing in out of the rain, the shotgun at close range. Both formats at the landscape's
+    // spot: at the vertical's own, a cabin stands just right of the view and the aim swung onto its wall
+    tag: 's1b_pack', frames: 84, from: 0, to: 68, rain: 0.09,
+    opts: { vertical: { base: [268.52, 565.19] } },
+    setup: (o) => {
+      const P = window.__P, Y = o.yaw + 3 * Math.PI / 2 - 0.05;
+      P.goto(o.base); P.face(Y, -0.03); P.gun('shotgun');
+      P.wave(12, o.night, 'rain');
+      for (const [k, d, s] of [['hound', 10, -1.6], ['alpha', 13, 0.2], ['hound', 11, 1.8], ['hound', 14, -3.2]]) P.at(k, Y, d, s);
+      window.__S = { cd: 0, Y };
+      P.idle(2);
+    },
+    act: (i) => {
+      const D = window.__dbg, P = window.__P, S = window.__S; P.keep(); S.cd--;
+      // only a hound in front: one that runs round the side would turn the camera to a wall
+      const ahead = (q) => Math.abs(Math.atan2(Math.sin(P.yawTo(q.pos.x, q.pos.z) - S.Y), Math.cos(P.yawTo(q.pos.x, q.pos.z) - S.Y))) < 0.45;
+      const z = P.nearest((q) => q.pos.distanceTo(D.player.pos) < 13 && ahead(q)); if (!z) return;
+      const e = P.aimAt(P.head(z), i < 14 ? 0.12 : 0.45);
+      if (i >= 16 && e < 0.1 && S.cd <= 0) { D.fire(); S.cd = 11; }
     },
   },
   {
@@ -137,6 +159,27 @@ export const SHOTS = [
       D.hold(i >= 24 && e < 0.09);
     },
   },
+  {
+    // the thumbnails' frame (THUMBS): not in the videos. Every type walks in under the flashlight, the HUD hidden, no
+    // shots; landscape keeps them by the gun for the words on the left (a positive side is left here), vertical below
+    // the words
+    tag: 'thumb', still: true, frames: 60, from: 0, to: 0,
+    opts: {
+      vertical: { pose: [['brute', 7.5, 0.2], ['runner', 9.5, -1.3], ['spitter', 7.0, 1.4], ['bloater', 9.5, 1.9], ['walker', 6.5, -1.0], ['walker', 10, -2.4]] },
+      landscape: { pose: [['brute', 6, 1.4], ['runner', 8, 0.2], ['spitter', 5.5, 2.6], ['bloater', 8, 3.2], ['walker', 5, 0.4], ['walker', 8.5, -0.8]] },
+    },
+    setup: (o) => {
+      const P = window.__P, Y = o.yaw + 3 * Math.PI / 2 - 0.05;
+      P.goto(o.base); P.face(Y, 0.04); P.gun('shotgun');
+      P.wave(8, o.night, 'storm');
+      const st = document.createElement('style');
+      st.textContent = '#hud,#toast,#banner,#lootFeed,#tut{visibility:hidden!important}';
+      document.head.appendChild(st);
+      for (const [k, d, sd] of o.pose) P.at(k, Y, d, sd);
+      P.idle(2);
+    },
+    act: () => { window.__P.keep(); },
+  },
   // the end card: the main page's island and survivor with only the logo, the text drawn over it by render.mjs
   { tag: 'end', title: true, frames: 110, from: 0, to: 105, hits: [['imp_boss_1.mp3', 0.0, 0.55]] },
 ];
@@ -146,8 +189,10 @@ export const SHOTS = [
 // end card's start), total (the video's length), blast (the drum blast's first frame), ORANGE
 export const TEXT = {
   vertical: ({ line, button, at, end, total, blast, ORANGE }) => [
-    line('THEY COME', 0.15, at.s2_head - 0.12, 300, 140),
-    line('AT NIGHT', 0.35, at.s2_head - 0.12, 450, 175, ORANGE),
+    line('THEY COME', 0.15, at.s1b_pack - 0.12, 300, 140),
+    line('AT NIGHT', 0.35, at.s1b_pack - 0.12, 450, 175, ORANGE),
+    line('THEY HUNT', at.s1b_pack + 0.15, at.s2_head - 0.12, 300, 140),
+    line('IN PACKS', at.s1b_pack + 0.3, at.s2_head - 0.12, 450, 175, ORANGE),
     line('AIM FOR', at.s2_head + 0.15, at.s3_flame - 0.12, 300, 140),
     line('THE HEAD', at.s2_head + 0.3, at.s3_flame - 0.12, 450, 175, ORANGE),
     line('BURN', at.s3_flame + 0.15, at.s4_boom - 0.12, 300, 140),
@@ -161,8 +206,10 @@ export const TEXT = {
     button('PLAY FREE  \u2022  LINK IN BIO', end + 1.0, total + 1, 1418, 64, 660, 112),
   ],
   landscape: ({ line, button, at, end, total, blast, ORANGE }) => [
-    line('THEY COME', 0.15, at.s2_head - 0.12, 140, 110),
-    line('AT NIGHT', 0.35, at.s2_head - 0.12, 255, 140, ORANGE),
+    line('THEY COME', 0.15, at.s1b_pack - 0.12, 140, 110),
+    line('AT NIGHT', 0.35, at.s1b_pack - 0.12, 255, 140, ORANGE),
+    line('THEY HUNT', at.s1b_pack + 0.15, at.s2_head - 0.12, 140, 110),
+    line('IN PACKS', at.s1b_pack + 0.3, at.s2_head - 0.12, 255, 140, ORANGE),
     line('AIM FOR', at.s2_head + 0.15, at.s3_flame - 0.12, 140, 110),
     line('THE HEAD', at.s2_head + 0.3, at.s3_flame - 0.12, 255, 140, ORANGE),
     line('BURN', at.s3_flame + 0.15, at.s4_boom - 0.12, 140, 110),
@@ -186,3 +233,13 @@ export const SCREENS = [
   ['s4_boom', (m) => (m.blast ?? 29) + 9, '04-barrel-blast'],
   ['s5_boss', 110, '05-boss'],
 ];
+
+// thumbnails (thumb.mjs): one frame of a shot (the still 'thumb', not in the videos) with no text, cropped in toward focus ([x, y], 0-1 of the frame) by zoom,
+// with more contrast and a dark edge, a few big words and the game's name on an orange tag. lines: [text, color, y,
+// size] centred, or with an x; tag: [text, size, y] centred, or with an x. YouTube takes 1280 x 720 under 2 MB; a Reels or Shorts cover is the video's own size.
+export const THUMBS = {
+  landscape: { file: 'thumb-youtube-1280x720.jpg', w: 1280, h: 720, shot: 'thumb', frame: 40, zoom: 1.45, focus: [0.3, 0.62],
+    lines: [['CAN YOU', 'white', 170, 120, 60], ['SURVIVE?', '0xFF8A1E', 285, 165, 50]], tag: ['ISLAND OUTBREAK', 40, 520, 76] },
+  vertical: { file: 'cover-reels-1080x1920.jpg', w: 1080, h: 1920, shot: 'thumb', frame: 50, zoom: 1.12, focus: [0.5, 0.55],
+    lines: [['CAN YOU', 'white', 260, 160], ['SURVIVE', '0xFF8A1E', 405, 240], ['THE NIGHT?', 'white', 640, 140]], tag: ['ISLAND OUTBREAK', 54, 1560] },
+};

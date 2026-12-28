@@ -338,6 +338,16 @@ monetization.
   `rotateX`), a tube neck and tail, a skull and a lofted snout with gums and teeth, a lofted jaw, muscled legs, paws
   with claws; the same `HOUND` joints, so `T.quad` animates them as before.
 - **Not done**: a real phone; anyone but the agent looking at them in play.
+- **Promo with the new zombies** (the owner, 2026-12-28: "ab video recreate karo and better thumnail bnao / or ek bar
+  test karo"): the hook's horde now has every type, a new shot `s1b_pack` (a hound pack and its Alpha rushing the
+  shotgun, "THEY HUNT / IN PACKS"), and thumbnails (`tools/promo/thumb.mjs`, `THUMBS` in `shots.mjs`): a YouTube
+  thumbnail 1280 x 720 and a Reels cover 1080 x 1920, made from a still shot `thumb` that is filmed but not in the
+  videos (`still: true`, the HUD hidden). Filmed into `release/promo-new/` first; `promo/` keeps the published files
+  until the owner has seen the new ones. Found on the way: at the vertical spot a cabin (from `feat/endless-and-feel`)
+  stands just right of the view, so the pack's aim swung onto its pink wall; the pack is filmed at the landscape's spot
+  in both formats and aims only at hounds within 0.45 rad of ahead. The end card now plays only its `hits`: a page just
+  loaded once fired 33 of the game's sounds at once there (5 dB louder). Shotgun hits close to the camera throw big
+  dust chunks over the view (Blood off), so the shots fire at range.
 - **Traps**: `flatShading` gives the faceted low-poly look on smooth (indexed) geometry; keep new parts indexed or
   painted per vertex with `soft()`. `mergeGeometries` needs the same attributes on every part (the skinned mesh fills
   a colour of 1 for parts without one). For the left arm (+X) a negative `rotation.z` moves the hand inward.
