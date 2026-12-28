@@ -42,7 +42,13 @@ export class Ground {
   }
   // houses add raised floors: inside a house footprint the ground is its floor
   setHouses(h) { this.houses = h; }
-  height(x, z) { if (this.houses) { const f = this.houses.floorAt(x, z); if (f === f) return f; } return this._lerp(this.H, x, z); }
+  // and on the steps up to a doorway, each tread (or the ground, where it stands higher)
+  height(x, z) {
+    if (this.houses) { const f = this.houses.floorAt(x, z); if (f === f) return f; const t = this._lerp(this.H, x, z), s = this.houses.stepAt ? this.houses.stepAt(x, z) : NaN; return s > t ? s : t; }
+    return this._lerp(this.H, x, z);
+  }
+  // on a flight of steps (not where the ground has risen over them)
+  onStairs(x, z) { if (!this.houses || !this.houses.stepAt) return false; const s = this.houses.stepAt(x, z); return s === s && s > this._lerp(this.H, x, z) + 0.03; }
   terrain(x, z) { return this._lerp(this.H, x, z); }
   depth(x, z) { if (this.houses && this.houses.floorAt(x, z) === this.houses.floorAt(x, z)) return 0; return this._lerp(this.D, x, z); }
   wading(x, z) { return this.depth(x, z) > WADE_DEPTH; }

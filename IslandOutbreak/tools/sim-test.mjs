@@ -40,7 +40,7 @@ import { Telemetry, EVENTS, TELEMETRY, clean, waveType, perfSample } from '../sr
 import { playgamaHtml, BRIDGE, CONFIG as PG_CONFIG, WAIT_CSS as PG_WAIT_CSS } from './playgama-zip.mjs';
 import { threats, viewAngle, sideOf, Captions, CAP_GAP, CAP_TIME, initAlerts, THREAT } from '../src/alerts.js';
 import { NavField } from '../src/nav.js';
-import { SITES } from '../src/buildings.js';
+import { SITES, STEP } from '../src/buildings.js';
 import { CONT_V, savedRun } from '../src/modes.js';
 import { buildArena, ARENA_RULES } from '../src/arena.js';
 import { buildVegetation } from '../src/island/world.js';
@@ -187,6 +187,40 @@ check(houses.list.length >= 3, `safehouses placed (${houses.list.length}: ${hous
 const H = houses.list[0];
 const hp2 = new Player(scene, ground, houses);
 const walkTo = (pl, tx, tz, secs) => { for (let i = 0; i < secs * 60; i++) { pl.yaw = Math.atan2(tx - pl.pos.x, tz - pl.pos.z); pl.update(1 / 60, { mx: 0, mz: 1 }); } };
+// ---- steps: every flight up to a doorway climbs in even treads, and the player walks up them smoothly
+{
+  const flights = [...houses.list.map((h) => h.stair), ...houses.blds.flatMap((b) => b.stairs || [])].filter((S) => S && S.n > 0);
+  const at = (S, d, a = (S.a0 + S.a1) / 2) => { const lf = S.fixed + S.out * d; return S.horiz ? S.owner.toWorld(a, lf) : S.owner.toWorld(lf, a); };
+  let worst = 0, where = '', onFlight = 0;
+  for (const S of flights) {
+    let prev = null, top = 0; // from 1 m past the last tread to the floor: each rise up one tread
+    for (let d = S.s0 + S.n * STEP.d; d >= -0.3; d -= 0.02) { const [x, z] = at(S, d), y = ground.height(x, z); if (prev !== null && y - prev > top) top = y - prev; prev = y; }
+    if (top > worst) { worst = top; where = `${S.owner.tplId || 'cabin'} ${S.n} treads`; }
+    if (Math.abs(prev - S.top) < 1e-6) onFlight++;
+  }
+  check(flights.length >= 4 && worst <= STEP.h + 0.005 && onFlight === flights.length, `steps: up all ${flights.length} flights of steps no tread is over ${STEP.h} m (highest ${worst.toFixed(3)} m, ${where}), and each ends at its floor`);
+  const walkUp = (S) => {
+    if (S.owner.open === false) S.owner.open = true;
+    const p = new Player(scene, ground, houses), [sx, sz] = at(S, S.s0 + S.n * STEP.d + 1.2), [tx, tz] = at(S, -0.8);
+    p.spawn(sx, sz, Math.atan2(tx - sx, tz - sz)); p.view = 'first'; const cam = new THREE.PerspectiveCamera();
+    for (let i = 0; i < 10; i++) { p.update(1 / 60, { mx: 0, mz: 0 }); p.dt = 1 / 60; p.placeCamera(cam); }
+    let feet = 0, eye = 0, treads = 0, slow = 99, py = p.pos.y, ey = cam.position.y;
+    for (let i = 0; i < 180; i++) {
+      p.yaw = Math.atan2(tx - p.pos.x, tz - p.pos.z); p.update(1 / 60, { mx: 0, mz: 1 }); p.dt = 1 / 60; p.placeCamera(cam);
+      feet = Math.max(feet, p.pos.y - py); eye = Math.max(eye, Math.abs(cam.position.y - ey)); py = p.pos.y; ey = cam.position.y;
+      if (p.stepped) treads++; if (p.onStairs) slow = Math.min(slow, p.speed);
+    }
+    if (S.owner.open === true) S.owner.open = false;
+    return { up: +(p.pos.y - S.top).toFixed(3), feet: +feet.toFixed(3), eye: +eye.toFixed(3), treads, slow: +slow.toFixed(2) };
+  };
+  const open = (S) => { for (let k = 0; k < S.n; k++) { const [x, z] = at(S, S.s0 + (k + 0.5) * STEP.d); if (!ground.onStairs(x, z)) return false; } return true; }; // every tread above the ground
+  const cabin = flights.find((S) => !S.owner.tplId && open(S)), bld = flights.find((S) => S.owner.tplId && S.n >= 2 && open(S));
+  for (const [name, S] of [['cabin', cabin], ['building', bld]]) {
+    if (!S) { check(false, `steps: a ${name} with steps to walk up`); continue; }
+    const r = walkUp(S);
+    check(Math.abs(r.up) < 0.02 && r.feet <= STEP.h + 0.01 && r.eye < 0.09 && r.treads >= S.n && r.slow > 0 && r.slow < 4.6, `steps: walking up a ${name}'s ${S.n} steps, the feet rise a tread at a time, the eyes glide up (at most ${r.eye} m a frame), each tread is a footstep, a little slower (${JSON.stringify(r)})`);
+  }
+}
 // inside: floor height, roof check
 const inP = H.doorPoint('in', 2);
 hp2.spawn(inP.x, inP.z, 0);

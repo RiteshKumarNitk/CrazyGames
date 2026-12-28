@@ -16,6 +16,40 @@ import * as THREE from 'three';
 import { part, merge, MAT, rng } from './island/util.js';
 
 export const T = 0.24; // wall thickness
+// entrance steps (cabins and site buildings): treads 0.4 m deep, every riser the same and never over STEP.h, so the
+// player and zombies walk up them one tread at a time; slow: speed on steps; the walkable heights come from stairY
+export const STEP = { h: 0.28, d: 0.4, slow: 0.85 };
+export const stepCount = (rise) => (rise > STEP.h ? Math.ceil(rise / STEP.h) - 1 : 0);
+// the tread tops of n steps between a floor and the ground rise below it: tread k (0 at the door) stands k + 1
+// equal risers down
+export const treadTop = (rise, n, k) => -rise * (k + 1) / (n + 1);
+// a flight of steps out of a doorway, in its owner's local frame: along the wall from a0 to a1, the wall's face at
+// fixed (local z if horiz, else local x), going out (out: +1 or -1), the first tread s0 past the face; top: the floor
+export function stairs(owner, horiz, fixed, out, a0, a1, s0, top, rise) {
+  const n = stepCount(rise), len = s0 + n * STEP.d + 0.02;
+  if (!n && s0 < 0.01) return null;
+  const [p0, p1] = horiz ? [owner.toWorld(a0, fixed), owner.toWorld(a1, fixed + out * len)] : [owner.toWorld(fixed, a0), owner.toWorld(fixed + out * len, a1)];
+  return { owner, horiz, fixed, out, a0, a1, s0, n, top, rise, len, x0: Math.min(p0[0], p1[0]), x1: Math.max(p0[0], p1[0]), z0: Math.min(p0[1], p1[1]), z1: Math.max(p0[1], p1[1]) };
+}
+// the lowest ground in front of a doorway, out to where the longest flight ends: the steps go down to it, so the last
+// riser onto the ground is no higher than the others
+export function lowGround(owner, horiz, fixed, out, a0, a1, ground) {
+  let lo = Infinity;
+  for (let d = 0; d <= 2.2; d += 0.25) for (const a of [a0, (a0 + a1) / 2, a1]) {
+    const lf = fixed + out * d, [x, z] = horiz ? owner.toWorld(a, lf) : owner.toWorld(lf, a), y = ground.terrain ? ground.terrain(x, z) : ground.height(x, z);
+    if (y < lo) lo = y;
+  }
+  return lo;
+}
+// the height to stand at on a flight of steps (NaN off it): the floor on the threshold, then each tread
+export function stairY(S, x, z) {
+  if (x < S.x0 || x > S.x1 || z < S.z0 || z > S.z1) return NaN;
+  const [lx, lz] = S.owner.toLocal(x, z), a = S.horiz ? lx : lz, d = ((S.horiz ? lz : lx) - S.fixed) * S.out;
+  if (a < S.a0 || a > S.a1 || d < -0.002 || d > S.len) return NaN; // (a hair inside the wall: no gap to the floor)
+  if (d < S.s0) return S.top;
+  if (!S.n) return NaN;
+  return S.top + treadTop(S.rise, S.n, Math.min(S.n - 1, Math.floor((d - S.s0) / STEP.d)));
+}
 export const DOOR_H = 2.25, SILL = 0.95, WIN_TOP = 2.05;
 const _m4 = new THREE.Matrix4();
 
@@ -170,6 +204,9 @@ export class Building {
     // walls: 3D pieces (rays), 2D runs between doorways (movement), the openings
     this.pieces = []; this.runs = []; this.ops = [];
     for (const W of tpl.walls) this.wall(W);
+    // the steps out of each outside doorway (or just its threshold, when the floor is near the ground); build() sets
+    // them again from the ground in front of each doorway
+    this.setStairs(() => minG);
     if (tpl.container && !tpl.walls.length) { const b = [-tpl.w / 2, tpl.w / 2, -tpl.d / 2, tpl.d / 2, 0, tpl.h * (tpl.stack ? 2 : 1)]; this.pieces.push(b); this.runs.push(b); }
     if (tpl.roof === 'canopy') for (const [x, z] of this.posts()) { const b = [x - 0.18, x + 0.18, z - 0.18, z + 0.18, 0, tpl.h]; this.pieces.push(b); this.runs.push(b); }
     this.nWall = this.pieces.length; // pieces past this are the container roof and furniture (not drawn as walls)
@@ -183,6 +220,16 @@ export class Building {
     this.w2 = this.runs.map((b) => this.worldBox(b));
     const m = 0.4; this.outer = this.worldBox([-tpl.w / 2 - m, tpl.w / 2 + m, -tpl.d / 2 - m, tpl.d / 2 + m, -1, tpl.h * (tpl.upper ? 2 : tpl.stack ? 2 : 1) + 2]);
     this.foot = this.worldBox([-tpl.w / 2, tpl.w / 2, -tpl.d / 2, tpl.d / 2, 0, 0]);
+  }
+  // the steps out of each outside doorway: low(o) gives the ground they go down to
+  setStairs(low) {
+    this.stairs = [];
+    for (const o of this.ops) {
+      if (o.k === 'w' || !o.ext) continue;
+      const a0 = o.c - (o.w + 0.4) / 2, a1 = o.c + (o.w + 0.4) / 2, r = this.floorY - low(o, a0, a1), rise = r > 0.25 ? Math.min(1.2, r) : 0;
+      o.stair = stairs(this, o.horiz, o.fixed, Math.sign(o.fixed), a0, a1, T / 2 + 0.01, this.floorY, rise);
+      if (o.stair) this.stairs.push(o.stair);
+    }
   }
   // local <-> world, as for a cabin (a quarter turn about the centre)
   toWorld(lx, lz) { return [this.cx + lx * this.c + lz * this.s, this.cz - lx * this.s + lz * this.c]; }
@@ -278,7 +325,8 @@ export class Building {
   onFloor(x, z) { const [lx, lz] = this.toLocal(x, z); return Math.abs(lx) < this.tpl.w / 2 + 0.05 && Math.abs(lz) < this.tpl.d / 2 + 0.05; }
 
   // ------------------------------------------------------------ meshes
-  build(scene) {
+  build(scene, ground = null) {
+    if (ground) this.setStairs((o, a0, a1) => lowGround(this, o.horiz, o.fixed, Math.sign(o.fixed), a0, a1, ground));
     const g = new THREE.Group(); g.position.set(this.cx, this.floorY, this.cz); g.rotation.y = this.rot;
     const S = [], RS = [], tpl = this.tpl, H = this.H, R = this.rand, inner = tpl.metal ? 0x9aa0a4 : tpl.barn ? 0x7a5236 : 0xd9d3c5;
     const box = (list, w, h, d, c, x, y, z, ry = 0, j = 0.05) => list.push(part(new THREE.BoxGeometry(w, h, d), c, [x, y, z], [0, ry, 0], [1, 1, 1], j));
@@ -306,9 +354,9 @@ export class Building {
         else if (look < 0.8) { for (const a of [0.5, -0.4]) { const L = o.w + 0.1; if (o.horiz) S.push(part(new THREE.BoxGeometry(L, 0.12, T + 0.14), 0xb08a5a, [o.c, (SILL + WIN_TOP) / 2, o.fixed], [0, 0, a], [1, 1, 1], 0.1)); else S.push(part(new THREE.BoxGeometry(T + 0.14, 0.12, L), 0xb08a5a, [o.fixed, (SILL + WIN_TOP) / 2, o.c], [a, 0, 0], [1, 1, 1], 0.1)); } }
       } else {
         along(0.1, o.h, o.h / 2, -o.w / 2 - 0.04, trim); along(0.1, o.h, o.h / 2, o.w / 2 + 0.04, trim); if (H > o.h) along(o.w + 0.2, 0.12, o.h - 0.05, 0, trim); // the frame laps 1 cm over the wall's edges (no flicker)
-        if (o.ext && this.floorY - this.minG > 0.25) { // a step or two down to the ground outside
-          const rise = Math.min(1.2, this.floorY - this.minG), n = Math.ceil(rise / 0.28), out = Math.sign(o.fixed);
-          for (let k = 0; k < n; k++) { const hh = 0.28 * (n - k), off = out * (T / 2 + 0.22 + 0.4 * k); if (o.horiz) box(S, o.w + 0.4, hh, 0.42, 0x7a7a72, o.c, -rise + hh / 2, o.fixed + off); else box(S, 0.42, hh, o.w + 0.4, 0x7a7a72, o.fixed + off, -rise + hh / 2, o.c); }
+        if (o.stair && o.stair.n) { // steps down to the ground outside (their treads: see stairs)
+          const { rise, n, out } = o.stair;
+          for (let k = 0; k < n; k++) { const hh = rise + treadTop(rise, n, k), off = out * (T / 2 + 0.22 + 0.4 * k); if (o.horiz) box(S, o.w + 0.4, hh, 0.42, 0x7a7a72, o.c, -rise + hh / 2, o.fixed + off); else box(S, 0.42, hh, o.w + 0.4, 0x7a7a72, o.fixed + off, -rise + hh / 2, o.c); }
         }
       }
     }

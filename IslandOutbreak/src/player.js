@@ -18,6 +18,9 @@ export const ROLL = { time: 0.55, speed: 10, safe: 0.35, cool: 1.2 };
 export const INJURED = 0.35; // below this share of health the survivor limps and breathes hard (looks only)
 export const EMOTES = ['wave', 'salute', 'cheer'];
 const CAM_BACK = 4.0, CAM_UP = 1.75, CAM_SIDE = 0.85, EYE = 1.62;
+// steps: a little slower on them, each tread up or down is a footstep (stepped), and the eyes follow the feet over
+// STAIRS.ease s or so (no jolt at each tread); a change over STAIRS.snap m (a jump off, a spawn) is followed at once
+const STAIRS = { slow: 0.85, tread: 0.12, ease: 16, snap: 0.7 };
 const _d = new THREE.Vector3();
 
 // third-person guns at a believable size in the hands
@@ -132,7 +135,7 @@ export class Player {
   spawn(x, z, yaw) {
     this.pos.set(x, this.ground.height(x, z), z); this.vel.set(0, 0, 0);
     this.yaw = yaw; this.pitch = -0.08; this.hp = this.maxHp; this.onGround = true; this.hurtT = 0;
-    this.deathT = 0; this.shieldT = 0; this.camY = null; this.rollT = 0; this.rollCool = 0; this.meleeT = 0; this.emote = null; this.grime = 0;
+    this.deathT = 0; this.shieldT = 0; this.camY = null; this.eyeY = null; this.stepped = false; this.rollT = 0; this.rollCool = 0; this.meleeT = 0; this.emote = null; this.grime = 0;
     if (this.oldGun) { this.oldGun.removeFromParent(); this.oldGun = null; } this.gun.visible = true; this.swT = 1; this.camBackS = CAM_BACK; this.kick.x = this.kick.v = this.land.x = this.land.v = 0;
   }
   forward(out) { return out.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); }
@@ -157,8 +160,9 @@ export class Player {
     const G = this.ground;
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), rx = -fz, rz = fx;
     let mx = inp.mx, mz = inp.mz; const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
-    const wading = G.wading(this.pos.x, this.pos.z);
-    const speed = (inp.sprint && mz > 0.2 && !wading ? SPRINT : WALK) * (wading ? 0.55 : 1) * this.speedMul;
+    const wading = G.wading(this.pos.x, this.pos.z), stairs = !!(G.onStairs && G.onStairs(this.pos.x, this.pos.z));
+    const speed = (inp.sprint && mz > 0.2 && !wading ? SPRINT : WALK) * (wading ? 0.55 : 1) * (stairs ? STAIRS.slow : 1) * this.speedMul;
+    const y0 = this.pos.y; this.onStairs = stairs;
     let wx = (fx * mz + rx * mx) * speed, wz = (fz * mz + rz * mx) * speed;
     this.rollCool = Math.max(0, this.rollCool - dt); this.shieldT = Math.max(0, this.shieldT - dt);
     if (this.rollT > 0) { this.rollT = Math.max(0, this.rollT - dt); const v = ROLL.speed * (0.45 + 0.55 * (this.rollT / ROLL.time)) * this.speedMul; wx = this.rollX * v; wz = this.rollZ * v; }
@@ -181,6 +185,7 @@ export class Player {
     else if (this.onGround && this.pos.y - h < 0.6 && this.vel.y <= 0) this.pos.y = h; // walk down slopes and porch steps
     else this.onGround = false;
     this.landed = !was && this.onGround && fall < -4;
+    const dy = Math.abs(this.pos.y - y0); this.stepped = was && this.onGround && dy > STAIRS.tread && dy < 0.6; // up or down a tread
     // a long drop while running ends in a landing roll the way you were going (no cooldown used)
     if (this.landed && fall < -10 && this.rollT <= 0) { const v = Math.hypot(this.vel.x, this.vel.z); if (v > 2) { this.rollX = this.vel.x / v; this.rollZ = this.vel.z / v; this.rollT = ROLL.time * 0.85; this.landRoll = true; } }
     const sp = Math.hypot(this.vel.x, this.vel.z); this.speed = sp;
@@ -320,7 +325,9 @@ export class Player {
     if (this.view === 'first') {
       const bob = this.onGround ? Math.min(1, this.speed / 5) : 0;
       const dip = Math.max(-0.08, this.land.x * 0.3) - (this.rollT > 0 ? 0.75 * Math.sin((1 - this.rollT / ROLL.time) * Math.PI) : 0); // a small give when landing; down low in a roll
-      this.camPos.set(this.pos.x, this.pos.y + EYE + (Math.abs(Math.cos(this.walkT)) - 0.5) * 0.045 * bob + dip - (EYE - 0.32) * fall, this.pos.z);
+      const fy = this.pos.y; // up the steps the eyes rise smoothly, not a tread at a time
+      if (this.eyeY == null || !this.onGround || Math.abs(fy - this.eyeY) > STAIRS.snap) this.eyeY = fy; else this.eyeY += (fy - this.eyeY) * Math.min(1, dt * STAIRS.ease);
+      this.camPos.set(this.pos.x, this.eyeY + EYE + (Math.abs(Math.cos(this.walkT)) - 0.5) * 0.045 * bob + dip - (EYE - 0.32) * fall, this.pos.z);
       cam.position.copy(this.camPos);
       cam.lookAt(this.camPos.x + this.dir.x * 20, this.camPos.y + this.dir.y * 20 + 6 * fall, this.camPos.z + this.dir.z * 20);
       if (fall > 0) cam.rotateZ(0.5 * fall); // killed: down to the ground, the view tips over

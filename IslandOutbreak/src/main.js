@@ -1779,8 +1779,8 @@ function editLayoutCmd(cmd) {
 function playerSteps() {
   if (player.onGround && player.speed > 0.8 && stepCrossed(lastWalkT, player.walkT)) {
     const x = player.pos.x, z = player.pos.z, sprint = player.speed > 6;
-    sfx.step(houses.indoorAt(x, z) ? 'wood' : ground.depth(x, z) > 0.06 ? 'water' : 'grass', sprint ? 0.75 : 0.5, sprint);
-  }
+    sfx.step(houses.indoorAt(x, z) || player.onStairs ? 'wood' : ground.depth(x, z) > 0.06 ? 'water' : 'grass', sprint ? 0.75 : 0.5, sprint);
+  } else if (player.stepped && player.speed > 0.5) sfx.step('wood', 0.55, false); // each tread up or down the steps
   lastWalkT = player.walkT;
   if (player.landed) sfx.land(player.land.v < -2.5);
   if (wasGround && !player.onGround && player.vel.y > 2) sfx.jump();

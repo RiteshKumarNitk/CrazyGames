@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { part, merge, MAT } from './island/util.js';
 import { courseClear } from './island/course.js';
-import { planSites } from './buildings.js';
+import { planSites, stairs, stairY, stepCount, treadTop, lowGround } from './buildings.js';
 import { CAMP, PLAINS, LAGOON, VALLEY, LAKE, VOLCANO, RUINS, HELIX, CLIFF, shoreZ } from './island/track.js';
 
 export const W = 7.2, D = 5.6, H = 2.8, T = 0.22; // outer size, wall height and thickness (metres)
@@ -45,6 +45,7 @@ export class House {
     this.furniture = this.localFurniture.map((b) => this.worldBox(b));
     const o = this.worldBox([-W / 2, W / 2, -D / 2, D / 2, -1, H + 2]);
     this.outer = o;
+    this.stair = stairs(this, true, fz, 1, DOOR_X - (DOOR_W + 0.6) / 2, DOOR_X + (DOOR_W + 0.6) / 2, 0, floorY, Math.max(0, floorY - outsideY)); // the porch steps
   }
   // local <-> world (rotation by a multiple of 90 degrees about the house centre)
   toWorld(lx, lz) { return [this.cx + lx * this.c + lz * this.s, this.cz - lx * this.s + lz * this.c]; }
@@ -76,6 +77,11 @@ export class House {
     const g = new THREE.Group();
     g.position.set(this.cx, this.floorY, this.cz); g.rotation.y = this.rot;
     const S = [], logA = 0x8a5a36, logB = 0x7a4e2e, fz = D / 2;
+    if (ground) { // the porch steps go down to the lowest ground in front of the door
+      const a0 = DOOR_X - (DOOR_W + 0.6) / 2, a1 = DOOR_X + (DOOR_W + 0.6) / 2;
+      this.outsideY = Math.min(this.outsideY, lowGround(this, true, fz, 1, a0, a1, ground));
+      this.stair = stairs(this, true, fz, 1, a0, a1, 0, this.floorY, Math.max(0, this.floorY - this.outsideY));
+    }
     const logs = (x0, x1, z0, z1, y0, y1) => { // a wall of stacked logs between two corners
       for (let y = y0, k = 0; y < y1 - 0.01; y += 0.4, k++) {
         const h = Math.min(0.4, y1 - y);
@@ -103,9 +109,8 @@ export class House {
     const fh = this.floorY - this.minG + 0.7;
     S.push(part(new THREE.BoxGeometry(W + 0.3, fh, D + 0.3), 0x7a7a72, [0, -0.1 - fh / 2, 0], [0, 0, 0], [1, 1, 1], 0.1));
     // porch steps if the floor stands above the ground at the door
-    const rise = this.floorY - this.outsideY;
-    const steps = Math.max(0, Math.ceil(rise / 0.28));
-    for (let k = 0; k < steps; k++) S.push(part(new THREE.BoxGeometry(DOOR_W + 0.6, 0.28 * (steps - k), 0.42), 0x7a7a72, [DOOR_X, -rise + 0.14 * (steps - k), fz + 0.2 + 0.4 * k], [0, 0, 0], [1, 1, 1], 0.08));
+    const rise = this.floorY - this.outsideY, steps = stepCount(rise);
+    for (let k = 0; k < steps; k++) { const hh = rise + treadTop(rise, steps, k); S.push(part(new THREE.BoxGeometry(DOOR_W + 0.6, hh, 0.42), 0x7a7a72, [DOOR_X, -rise + hh / 2, fz + 0.2 + 0.4 * k], [0, 0, 0], [1, 1, 1], 0.08)); }
     // furniture: bed, table and stools, shelf with tins, crate, rug, lantern
     const bx = -W / 2 + T + 0.52, bz = -fz + T + 1.02;
     S.push(part(new THREE.BoxGeometry(1.0, 0.32, 2.0), 0x6e4a2c, [bx, 0.16, bz]));
@@ -207,7 +212,8 @@ export class Houses {
   }
   build(scene, ground) {
     for (const h of this.list) h.build(scene, ground);
-    for (const b of this.blds) b.build(scene);
+    for (const b of this.blds) b.build(scene, ground);
+    this.stN = -1; // the steps were set again from the ground
     if (ground.solids) this.addSolids(ground.solids);
   }
   // the buildings' walls and big furniture are solid for bodies (and so for the zombie flow field); top: how tall each stands
@@ -249,6 +255,26 @@ export class Houses {
     return best;
   }
   // ground hooks
+  // the height of the porch and doorway steps at x, z (NaN off them): the highest flight there
+  stepAt(x, z) {
+    const L = this.stairCell(x, z); if (!L) return NaN;
+    let y = NaN; for (const S of L) { const v = stairY(S, x, z); if (v === v && !(v <= y)) y = v; }
+    return y;
+  }
+  // the flights in a 16 m cell (built again when a cabin or a building is added)
+  stairCell(x, z) {
+    const n = this.list.length + this.blds.length;
+    if (this.stN !== n) {
+      this.stN = n; this.stGrid = new Map();
+      for (const S of [...this.list.map((h) => h.stair), ...this.blds.flatMap((b) => b.stairs || [])]) {
+        if (!S) continue;
+        for (let i = Math.floor(S.x0 / 16); i <= Math.floor(S.x1 / 16); i++) for (let j = Math.floor(S.z0 / 16); j <= Math.floor(S.z1 / 16); j++) {
+          const k = (i + 1024) * 4096 + j + 1024; if (!this.stGrid.has(k)) this.stGrid.set(k, []); this.stGrid.get(k).push(S);
+        }
+      }
+    }
+    return this.stGrid.get((Math.floor(x / 16) + 1024) * 4096 + Math.floor(z / 16) + 1024);
+  }
   floorAt(x, z) {
     for (const h of this.list) if (x > h.outer.x0 && x < h.outer.x1 && z > h.outer.z0 && z < h.outer.z1 && h.onFloor(x, z)) return h.floorY;
     for (const b of this.blds) if (x > b.foot.x0 - 0.05 && x < b.foot.x1 + 0.05 && z > b.foot.z0 - 0.05 && z < b.foot.z1 + 0.05) return b.floorY;
