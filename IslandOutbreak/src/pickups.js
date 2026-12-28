@@ -1,15 +1,41 @@
 // Pickups and grenades.
 // Pickups: ammo boxes, medkits and grenades that zombies drop, crossbow bolts to take back, and supply crates that parachute in
-// after a wave (a gun and grenades inside). Walk over one to take it.
+// after a wave (a gun and grenades inside). Walk over one to take it. A gun lying on the ground (the one a new gun
+// replaced) is taken the same way, once the player has stepped away from it (no swapping back and forth on the spot).
+// A crate and a gun carry a name tag over them (label), so the player knows what is there before walking to it.
 // Grenades: thrown in an arc, bounce off the ground and walls, burst after a short fuse.
 import * as THREE from 'three';
+import { buildGunModel } from './gunModels.js';
 
 const M = (hex) => new THREE.MeshLambertMaterial({ color: hex, flatShading: true });
 const BEAM = new THREE.MeshBasicMaterial({ color: 0xffe36a, transparent: true, opacity: 0.22, depthWrite: false });
 const add = (g, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); g.add(m); return m; };
 
-function model(kind) {
+// a name tag that always faces the camera: one texture per text, kept
+const TAGS = new Map(), DISPLAY = 'Bahnschrift, "DIN Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
+function tag(text, color) {
+  if (typeof document === 'undefined' || !text) return null; // the Node tests have no canvas
+  let tex = TAGS.get(text + color);
+  if (!tex) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 96; const g = c.getContext('2d');
+    g.font = `600 44px ${DISPLAY}`; const w = Math.min(500, g.measureText(text).width + 52), x = (512 - w) / 2;
+    g.fillStyle = 'rgba(10,12,13,0.8)'; g.beginPath(); g.roundRect ? g.roundRect(x, 12, w, 72, 16) : g.rect(x, 12, w, 72); g.fill();
+    g.strokeStyle = color; g.lineWidth = 4; g.stroke();
+    g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 256, 50);
+    tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; TAGS.set(text + color, tex);
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, fog: false }));
+  s.scale.set(2.6, 0.49, 1); s.renderOrder = 20; s.name = 'tag';
+  return s;
+}
+const RING = new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+function model(kind, extra = {}) {
   const g = new THREE.Group();
+  if (kind === 'gun') { // the gun itself on its side, a little over the ground, with a pale ring under it
+    const M = buildGunModel(extra.gun), spin = new THREE.Group(); spin.name = 'spin';
+    M.root.rotation.z = Math.PI / 2; M.root.scale.setScalar(1.5); spin.add(M.root); spin.position.y = 0.28; g.add(spin);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.58, 24), RING); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; g.add(ring);
+  }
   if (kind === 'ammo') {
     add(g, new THREE.BoxGeometry(0.46, 0.26, 0.3), M(0x5a6a38), 0, 0.13, 0);
     add(g, new THREE.BoxGeometry(0.47, 0.06, 0.31), M(0xd8b83a), 0, 0.18, 0);
@@ -35,16 +61,19 @@ function model(kind) {
     for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const l = add(chute, new THREE.CylinderGeometry(0.01, 0.01, 2.6, 3), M(0x333333), x * 0.6, 2.0, z * 0.6); l.rotation.set(z * 0.3, 0, -x * 0.3); }
     const beam = add(g, new THREE.CylinderGeometry(0.35, 0.35, 40, 8, 1, true), BEAM, 0, 20, 0); beam.name = 'beam';
   }
-  g.traverse((o) => { if (o.isMesh && o.material !== BEAM) o.castShadow = true; });
+  g.traverse((o) => { if (o.isMesh && o.material !== BEAM && o.material !== RING) o.castShadow = true; });
+  const t = tag(extra.label, kind === 'gun' ? '#9fd8ff' : '#ffe36a'); if (t) { t.position.y = kind === 'crate' ? 1.55 : 1.05; g.add(t); }
   return g;
 }
+const TAG_FAR = { crate: 45, gun: 28 }; // the name tag shows within this far
 
 export class Pickups {
   constructor(scene) { this.scene = scene; this.list = []; }
-  // extra: anything the game wants back when it is taken (e.g. { gun, grenades } in a crate)
+  // extra: anything the game wants back when it is taken (e.g. { gun, grenades } in a crate; { gun, weapon } for a gun
+  // on the ground); label: its name tag; away: metres the player must first step away before it can be taken
   spawn(kind, x, z, ground, extra = {}) {
-    const m = model(kind), y = ground.height(x, z);
-    const P = { kind, m, x, z, y, life: kind === 'crate' ? 120 : 25, fall: kind === 'crate' ? 45 : 0, hop: kind === 'crate' ? 0 : 0.5, t: Math.random() * 6, ...extra };
+    const m = model(kind, extra), y = ground.height(x, z);
+    const P = { kind, m, x, z, y, life: kind === 'crate' ? 120 : kind === 'gun' ? 120 : 25, fall: kind === 'crate' ? 45 : 0, hop: kind === 'crate' || kind === 'gun' ? 0 : 0.5, t: Math.random() * 6, ...extra };
     m.position.set(x, y + P.fall, z);
     this.scene.add(m); this.list.push(P);
     return P;
@@ -61,20 +90,27 @@ export class Pickups {
         if (P.fall === 0) { const c = P.m.getObjectByName('chute'); if (c) P.m.remove(c); P.m.position.set(P.x, P.y, P.z); onLand && onLand(P); }
         continue;
       }
-      if (P.kind !== 'crate') { // small pickups bob and spin
+      if (P.kind === 'gun') { // a gun turns slowly over its ring; it blinks in its last 10 s
+        const s = P.m.getObjectByName('spin'); s.rotation.y += dt * 0.9; s.position.y = 0.28 + Math.sin(P.t * 2.4) * 0.05;
+        P.m.visible = P.life > 10 || Math.sin(P.t * 14) > 0;
+      } else if (P.kind !== 'crate') { // small pickups bob and spin
         P.hop = Math.max(0, P.hop - dt);
         P.m.position.y = P.y + 0.1 + Math.sin(P.t * 3) * 0.06 + Math.sin(Math.min(1, P.hop * 2) * Math.PI) * 0.6;
         P.m.rotation.y += dt * 1.5;
         P.m.visible = P.life > 5 || Math.sin(P.t * 18) > 0; // blinks before it goes
       }
       const d = Math.hypot(player.pos.x - P.x, player.pos.z - P.z);
-      if (player.hp > 0 && d < (P.kind === 'crate' ? 1.4 : 1.2) && Math.abs(player.pos.y - P.y) < 1.5 && onTake(P) !== false) { this.remove(i); continue; }
+      const tg = P.m.getObjectByName('tag'); if (tg) tg.visible = d < (TAG_FAR[P.kind] || 20) && d > 1.6;
+      if (P.away && d > P.away) P.away = 0; // stepped away once: now it can be taken
+      if (player.hp > 0 && !P.away && d < (P.kind === 'crate' ? 1.4 : 1.2) && Math.abs(player.pos.y - P.y) < 1.5 && onTake(P) !== false) { this.remove(i); continue; }
       if (P.life <= 0) this.remove(i);
     }
   }
-  remove(i) { this.scene.remove(this.list[i].m); this.list.splice(i, 1); }
+  remove(i) { this.drop(this.list[i]); this.list.splice(i, 1); }
+  drop(P) { this.scene.remove(P.m); const t = P.m.getObjectByName('tag'); if (t) t.material.dispose(); } // the tag's texture is kept for the next
   get crates() { return this.list.filter((p) => p.kind === 'crate'); }
-  clear() { for (const P of this.list) this.scene.remove(P.m); this.list = []; }
+  get guns() { return this.list.filter((p) => p.kind === 'gun'); }
+  clear() { for (const P of this.list) this.drop(P); this.list = []; }
 }
 
 // Grenades

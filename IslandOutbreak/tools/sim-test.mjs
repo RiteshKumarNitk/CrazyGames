@@ -503,6 +503,18 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   A.give('rifle'); check(A.primary.id === 'rifle', 'a different gun replaces the primary');
   A.swap(); check(A.w.id === 'pistol', 'Q swaps to the pistol'); A.select(1);
   A.w.ammo = 2; A.apply({ dmgMul: 2, magAdd: 4 }); check(A.w.ammo === 2 && A.w.G.dmg === 260 && A.w.G.mag === 6, `a card mid-run keeps the loaded rounds (${A.w.ammo}, mag ${A.w.G.mag})`); }
+{ const A = new Arsenal(null, 'rifle'); A.w.ammo = 3; A.w.reserve = 10; const r = A.primary;
+  A.give('shotgun'); A.swap(); const back = A.put(r);
+  check(back.id === 'shotgun' && A.primary === r && A.w === r && r.ammo === 3 && r.reserve === 10, 'a gun taken back off the ground comes as it was left (its rounds) and is drawn; the one it replaces comes back to be dropped'); }
+{ const P = new Pickups(scene), p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0);
+  const g = P.spawn('gun', p.pos.x, p.pos.z, ground, { gun: 'rifle', weapon: new Weapon('rifle'), away: 2.2, life: 120 });
+  let took = 0; const take = () => { took++; return true; };
+  for (let i = 0; i < 30; i++) P.update(dt, p, ground, take);
+  const stayed = P.list.length === 1 && !took;
+  p.pos.x += 4; P.update(dt, p, ground, take); p.pos.x -= 4; P.update(dt, p, ground, take);
+  check(stayed && took === 1 && !P.list.length && g.m.getObjectByName('spin'), 'a dropped gun lies there, not taken where it fell: only after the player steps away and comes back');
+  const g2 = P.spawn('gun', p.pos.x + 30, p.pos.z, ground, { gun: 'smg', weapon: new Weapon('smg'), life: 120 }); for (let i = 0; i < 60 * 121; i++) P.update(dt, p, ground, take);
+  check(!P.list.includes(g2) && took === 1, 'a dropped gun goes after 2 minutes'); }
 { const sv = {}; initShop(sv); sv.coins = 2000;
   check(buyGun(sv, 'smg').ok && sv.primary === 'smg' && sv.coins === 1400, 'buying a gun unlocks and equips it');
   check(!equipGun(sv, 'rifle') && equipGun(sv, null) && sv.primary === null, 'cannot equip a locked gun; pistol only is allowed');

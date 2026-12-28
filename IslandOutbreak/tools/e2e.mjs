@@ -287,6 +287,30 @@ const scenarios = {
     check(!errs.length, `endless: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
+  // a supply drop's gun: the gun it replaces lies on the ground with its name over it, and walking back over it (once
+  // the player has stepped away) swaps them again, rounds as they were
+  async gunSwap() {
+    const { page, errs } = await open({ save: { coins: 100, best: 3, guns: ['rifle'], primary: 'rifle' } });
+    await play(page);
+    const r = await page.evaluate(() => {
+      const D = window.__dbg, P = D.player; D.calm(); D.step(2);
+      const rifle = D.arsenal.primary; rifle.ammo = Math.max(1, rifle.G.mag - 1); const ammo0 = rifle.ammo, reserve = rifle.reserve;
+      const x = P.pos.x + Math.sin(P.yaw) * 3, z = P.pos.z + Math.cos(P.yaw) * 3;
+      const crate = D.pickups.spawn('crate', x, z, D.ground, { gun: 'shotgun', grenades: 2, label: 'Shotgun + 2 grenades', fall: 0 });
+      const tagged = !!crate.m.getObjectByName('tag');
+      P.spawn(x, z, P.yaw); D.step(3);
+      const g = D.pickups.guns[0], toast = document.getElementById('toast').textContent;
+      const after = { hand: D.arsenal.w.id, ground: g ? g.weapon.id : null, gtag: !!(g && g.m.getObjectByName('tag')), toast };
+      for (let i = 0; i < 30; i++) D.step(1); const still = D.arsenal.w.id; // standing on it: no swap back
+      P.spawn(g.x + 4, g.z, P.yaw); D.step(2); P.spawn(g.x, g.z, P.yaw); D.step(3);
+      const g2 = D.pickups.guns[0];
+      return { tagged, after, still, back: D.arsenal.w.id, ammo: D.arsenal.w.ammo === ammo0, reserveKept: D.arsenal.w.reserve === reserve, now: g2 ? g2.weapon.id : null, toast2: document.getElementById('toast').textContent };
+    });
+    check(r.tagged && r.after.hand === 'shotgun' && r.after.ground === 'rifle' && r.after.gtag && /Rifle is on the ground/.test(r.after.toast), `gunSwap: the drop's shotgun goes in hand, the rifle lies on the ground with its name (${JSON.stringify(r.after)})`);
+    check(r.still === 'shotgun' && r.back === 'rifle' && r.ammo && r.reserveKept && r.now === 'shotgun' && /Rifle back in hand/.test(r.toast2), `gunSwap: standing on it does nothing; stepping away and back swaps them, rounds as they were (${JSON.stringify({ still: r.still, back: r.back, ammo: r.ammo, now: r.now, toast: r.toast2 })})`);
+    check(!errs.length, `gunSwap: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    await page.close();
+  },
   // graphics presets x camera views x screen sizes: a wave runs without errors; the app going to the background
   // pauses the run, quiets the sound and saves
   async settingsMatrix() {

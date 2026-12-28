@@ -119,6 +119,13 @@ export class Arsenal {
     if (this.slots[1] && this.slots[1].id === id) { this.slots[1].addAmmo(GUNS[id].reserve); this.slots[1].ammo = this.slots[1].G.mag; return 'ammo'; }
     this.slots[1] = new Weapon(id, this.mods); this.select(1); return 'new';
   }
+  // a gun taken off the ground: it goes in slot 2 as it was left (its rounds kept) and is drawn; returns the gun that
+  // was there, for the game to drop in its place
+  put(w) {
+    const old = this.slots[1]; w.set(w.id, this.mods, true); w.reloadT = 0;
+    this.slots[1] = w; if (this.cur !== 1) this.select(1); else w.cool = Math.max(w.cool, 0.3);
+    return old;
+  }
   select(i) {
     if (!this.slots[i] || i === this.cur) return false;
     this.w.reloadT = 0; this.cur = i; this.w.cool = Math.max(this.w.cool, 0.3); return true;

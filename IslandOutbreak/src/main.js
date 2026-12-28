@@ -1105,11 +1105,24 @@ function dropCrate() {
     const radio = save.camp.radio, a = Math.random() * Math.PI * 2, r = radio > 1 ? 8 + Math.random() * 6 : radio ? 12 + Math.random() * 10 : 20 + Math.random() * 18, x = player.pos.x + Math.sin(a) * r, z = player.pos.z + Math.cos(a) * r;
     if (!ground.dry(x, z) || houses.near(x, z, 3) || (ground.solids && ground.solids.blocked(x, z, 1.2))) continue; // not inside a trunk or a truck
     const choices = PRIMARIES.filter((g) => !arsenal.primary || arsenal.primary.id !== g);
-    pickups.spawn('crate', x, z, ground, { gun: choices[Math.floor(Math.random() * choices.length)], grenades: 2 + radio });
+    const gun = choices[Math.floor(Math.random() * choices.length)];
+    pickups.spawn('crate', x, z, ground, { gun, grenades: 2 + radio, label: `${GUNS[gun].name} + ${2 + radio} grenades` });
     sfx.flare(); toast('Supply drop incoming! Follow the beam', 2.5);
     return true;
   }
   return false;
+}
+// a gun the player swapped out lies on the ground (as it was: its rounds kept) for 2 minutes; walking over it, once
+// they have stepped away, swaps it back in (DROPPED_GUN; Pickups in src/pickups.js)
+const DROPPED_GUN = { life: 120, away: 2.2 };
+function dropGun(w, x, z) {
+  if (!w || w.id === 'pistol') return null;
+  let at = { x, z };
+  for (let k = 0; k < 12; k++) { // a dry spot clear of trunks, a step from where it fell
+    const a = k * 2.4, r = k ? 0.8 + 0.15 * k : 0, px = x + Math.sin(a) * r, pz = z + Math.cos(a) * r;
+    if (ground.walkable(px, pz) && !ground.wading(px, pz) && !(ground.solids && ground.solids.blocked(px, pz, 0.35))) { at = { x: px, z: pz }; break; }
+  }
+  return pickups.spawn('gun', at.x, at.z, ground, { gun: w.id, weapon: w, label: w.G.name, life: DROPPED_GUN.life, away: DROPPED_GUN.away });
 }
 // walking over a pickup; false leaves it on the ground
 function takePickup(P) {
@@ -1118,12 +1131,19 @@ function takePickup(P) {
   if (P.kind === 'ammo') { const w = arsenal.primary; if (!w || !w.addAmmo(Math.ceil(w.G.reserve * 0.4))) return false; sfx.pickup(); toast(`${w.G.name} ammo`, 1); return true; }
   if (P.kind === 'bolt') { const w = arsenal.primary; if (!w || w.id !== 'crossbow' || !w.addAmmo(1)) return false; sfx.pickup(); toast('+1 bolt', 0.8); return true; }
   if (P.kind === 'grenade') { if (run.grenades >= MAX_NADES) return false; run.grenades++; sfx.pickup(); toast(touch ? '+1 grenade' : `+1 grenade (${K('grenade')} to throw)`, 1.2); return true; }
+  if (P.kind === 'gun') { // a gun left on the ground: swap it back in, the one in hand goes down in its place
+    const old = arsenal.put(P.weapon); player.setGun(arsenal.w.id); dropGun(old, P.x, P.z);
+    sfx.pickup(); haptics.fire('build');
+    toast(old && old.id !== 'pistol' ? `${P.weapon.G.name} back in hand. ${old.G.name} left on the ground` : `${P.weapon.G.name} back in hand`, 2.2);
+    return true;
+  }
   if (P.kind === 'crate') {
-    const got = arsenal.give(P.gun); player.setGun(arsenal.w.id);
+    const old = arsenal.primary, got = arsenal.give(P.gun); player.setGun(arsenal.w.id);
+    const left = got === 'new' && old ? dropGun(old, P.x, P.z) : null; // the gun it replaced: on the ground, to swap back
     run.grenades = Math.min(MAX_NADES, run.grenades + P.grenades);
     missionsDone(trackMission(save, 'crate'));
     sfx.buy(); fx.burst(new THREE.Vector3(P.x, P.y + 0.6, P.z), 16, 0xffe36a, { speed: 4, life: 0.5, size: 0.1 });
-    toast(got === 'new' ? `${GUNS[P.gun].name}! (1/2 or Q to switch) +${P.grenades} grenades` : `${GUNS[P.gun].name} ammo refilled +${P.grenades} grenades`, 2.6);
+    toast(got !== 'new' ? `${GUNS[P.gun].name} ammo refilled +${P.grenades} grenades` : left ? `${GUNS[P.gun].name}! Your ${old.G.name} is on the ground: walk back over it to swap` : `${GUNS[P.gun].name}! (1/2 or Q to switch) +${P.grenades} grenades`, 3);
     return true;
   }
   return false;
@@ -1343,7 +1363,7 @@ function lootFound(L) {
   else if (r < 0.45 && P && P.reserve !== Infinity && P.reserve < P.maxReserve) { const got = P.addAmmo(Math.ceil(P.G.mag * 1.5)); if (got) { sfx.pickup(); msg = `${P.G.name} ammo +${got}`; } }
   else if (r < 0.58 && run.grenades < MAX_NADES && !food) { run.grenades++; sfx.pickup(); msg = 'A grenade'; }
   else if (r < 0.64 && dayNight.night && run.flares < FLARE.max) { run.flares++; sfx.pickup(); msg = 'A flare'; }
-  else if (r < 0.68 && !food && (L.kind === 'locker' || L.kind === 'rack' || L.kind === 'crate')) { const ids = PRIMARIES.filter((id) => !P || id !== P.id); const id = ids[Math.floor(Math.random() * ids.length)]; if (id) { arsenal.give(id); player.setGun(arsenal.w.id); sfx.pickup(); msg = `A ${GUNS[id].name}!`; } }
+  else if (r < 0.68 && !food && (L.kind === 'locker' || L.kind === 'rack' || L.kind === 'crate')) { const ids = PRIMARIES.filter((id) => !P || id !== P.id); const id = ids[Math.floor(Math.random() * ids.length)]; if (id) { const old = arsenal.primary; arsenal.give(id); player.setGun(arsenal.w.id); sfx.pickup(); msg = `A ${GUNS[id].name}!${dropGun(old, player.pos.x, player.pos.z) ? ` Your ${old.G.name} is on the floor` : ''}`; } }
   if (!msg) { const c = Math.round((6 + Math.random() * 10) * (1 + Math.max(1, run.wave) * 0.08) * run.rules.coinMul); save.coins += c; run.coins += c; sfx.coin(); msg = `+${c} coins`; }
   save.metrics.searched = (save.metrics.searched || 0) + 1; if (run.phase === 'break') run.breakSearch = (run.breakSearch || 0) + 1;
   toast(`${LOOT_NAME[L.kind] || 'Searched'}: ${msg}`, 1.8); haptics.fire('build');
@@ -1889,6 +1909,7 @@ function update(dt, pdt = dt) {
   const inH = houses.houseOf(player.pos.x, player.pos.z);
   hud.safe(inH ? (inH.broken ? 'Safehouse door broken' : inH.locked ? 'Safehouse locked' : 'Safehouse door unlocked') : '', inH && inH.broken);
   const marks = pickups.crates.map((c) => ({ x: c.x, z: c.z, color: '#ffe36a', label: 'Supply drop' }));
+  for (const g of pickups.guns) marks.push({ x: g.x, z: g.z, color: '#9fd8ff', label: g.weapon.G.name }); // a gun left on the ground
   if (run.alphaWarn) marks.push({ x: run.alphaWarn.x, z: run.alphaWarn.z, color: '#ff3a2a', ring: true, label: 'Alpha' });
   if (objective.cur && !objective.cur.done) marks.push({ x: objective.cur.x, z: objective.cur.z, color: objective.cur.kind === 'cache' ? '#6ad0ff' : '#8aff6a', label: objective.cur.kind === 'cache' ? 'Supply cache' : 'Radio' });
   map.drawMini(player, zombies, dayNight.night ? TOWER_RANGE[save.camp.tower] : 0, marks); // at night only nearby zombies show
