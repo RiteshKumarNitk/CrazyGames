@@ -20,7 +20,7 @@ import { rulesFor, dailyMods, nightAt, initDaily, finishDaily, DAILY_GOAL, DAILY
 import { initMissions, track as trackMission, MISSIONS } from '../src/missions.js';
 import { Camp, initCamp, buyCamp, campCost } from '../src/camp.js';
 import { Effects } from '../src/effects.js';
-import { Houses } from '../src/houses.js';
+import { Houses, TREES } from '../src/houses.js';
 import { AVATAR, DEFAULT_AVATAR, cleanAvatar, randomAvatar, buildSurvivorRig, disposeRig } from '../src/survivorModel.js';
 import { GUN_MODS, gunMods, buyGunMod, MELEES, buyMelee, equipMelee } from '../src/shop.js';
 import { meleeStats } from '../src/gameplay.js';
@@ -919,7 +919,7 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   makeMaterials();
   const gN = new Ground(track); gN.solids = new Colliders(gN.B); gN.setHouses(houses); houses.addSolids(gN.solids);
   const tv = Date.now();
-  buildVegetation(track, new THREE.Scene(), { block: (x, z) => houses.blocks(x, z) || !!houses.siteAt(x, z), onTree: (x, z, n, s) => gN.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
+  buildVegetation(track, new THREE.Scene(), { trees: TREES.count, block: (x, z) => houses.treeBlock(x, z), onTree: (x, z, n, s) => gN.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
   gN.nav = new NavField(gN, houses);
   const H0 = houses.list[0], home = H0.doorPoint('out', 2.4);
   const A = buildArena(gN, houses, home);
@@ -1525,7 +1525,7 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
 {
   makeMaterials();
   const gB = new Ground(track); gB.solids = new Colliders(gB.B); gB.setHouses(houses); houses.addSolids(gB.solids);
-  buildVegetation(track, new THREE.Scene(), { block: (x, z) => houses.blocks(x, z) || !!houses.siteAt(x, z), onTree: (x, z, n, s) => gB.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
+  buildVegetation(track, new THREE.Scene(), { trees: TREES.count, block: (x, z) => houses.treeBlock(x, z), onTree: (x, z, n, s) => gB.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
   const BR = new Barrels(new THREE.Scene()), nBR = BR.place(houses, gB); // before the paths, as in the game
   gB.nav = new NavField(gB, houses);
   const S = houses.sites, ids = S.map((s) => s.id).join(',');

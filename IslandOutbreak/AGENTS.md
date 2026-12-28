@@ -231,7 +231,7 @@ lines are also written as annotations, which the public API serves without one:
 
 `?debug` exposes `window.__dbg`: `calm()` (no spawns), `wave(n)`, `step(frames)`, `spawn(kind, dist, side)`,
 `hit(z, dmg, head)`, `melee()`, `fire()`, `hold(on)`, `kill()`, `retry()`, `save`, `run`, `zombies`, `player`,
-`arsenal`, `vm`, `camera`, `barrels`, `pickups`, `map`, `state`, `revive.*`, `extract.*`, `sfx()`, `tips()`,
+`arsenal`, `vm`, `camera`, `barrels`, `pickups`, `map`, `state`, `revive.*`, `houses`, `ground`, `sfx()`, `tips()`,
 `frozen`, `slow(k, d)`, `headStop()`, `dts` (the last frame's world and player time) and `stepScaled(n)` (steps
 with slow motion applied, as the real loop does). `touch` is a function: `__dbg.touch()`. Aim in e2e by
 turning `player.yaw` / `player.pitch` toward a point from `camera.position` (see `__aim` in the `fire`
@@ -280,6 +280,14 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
   check), and a recorded-only sound (`ui_*`, beds, music) needs a live fallback in `sfx.js` (`rec()` returns false
   until the file is in). Nobody has listened to the sounds in a test: the choices were made from descriptions,
   measurements and spectrograms, so the owner's ears decide (tell them which file to swap).
+- **Loot cards run on page timers.** `Hud.loot` shows a card for 1.7 s and flies its icon after 0.35 s with
+  `setTimeout` (real time, not `__dbg.step`), and every flying icon also has a timer that removes it, because a
+  hidden tab or a slow test browser can hold a Web Animation back. An e2e check waits for them
+  (`page.waitForFunction`), it never sleeps a fixed time (see the `loot` scenario).
+- **Steps are ground.** `Ground.height` returns the tread under a point (`Houses.stepAt`, `stairY` in
+  `src/buildings.js`), so the player and zombies walk on them. The flights are set again in `Houses.build` from the
+  lowest ground in front of each door (`lowGround`): code that reads a flight before `build` gets a rougher one.
+  `Ground.terrain` is the ground without them.
 - **Capacitor plugins** must match core 8.x (for example `@capacitor/preferences` 8.0.1). The 9.x plugins need
   core 9.
 
@@ -298,6 +306,30 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
   finished files).
 
 ## State at handoff
+
+**Branch `feat/endless-and-feel`** (made from `feat/first-zombie-early` at `66e50c7`; not merged, not on Playgama).
+The owner, 2026-12-28, after playing: "you have cleared all 10 levels ... puchna he nhi chaiye tha / this game is
+unstopable", the pickups unclear ("pta hi chal paa rha hai ki wo kya utha raha hai"), stairs with no feel, "tree bhut
+jyada ho gye hai / ghar bhut kam hai", and an air drop that should drop the current gun rather than take it. The plan
+was agreed before the work ("implement them all"), in five parts, one commit each:
+1. **Endless**: the extraction card is gone (`EXTRACT`, `showExtract`, `#extract`, the records rows); a boss wave goes
+   to the cards like any wave. `RAMP` in `src/waves.js`: past wave 10, damage +2% a wave (`dmgMul`, used in
+   `zombieAttack` and the acid burn), speed +0.5% a wave up to +15% (`speedMul` into `ZOMBIE_MODS.speed`), both
+   bosses from wave 30 (`bossesFor`). The numbers are guesses nobody has played; tune them from `progression_failed`.
+   Old saves keep `extractWave` and `metrics.extracted` (not shown).
+2. **Gun swap**: `Arsenal.put`, `dropGun` and the `gun` pickup kind (a real model on a ring, a name tag from
+   `tag()` in `src/pickups.js`, `away` so it is not taken back on the spot, 120 s). Crates carry a `label`.
+3. **Loot cards**: `Hud.loot` (`LOOT`, `LOOT_SHOW` in `src/hud.js`), new icons in `ICON` (`coin`, `ammo`, `bolt`,
+   `food`), `#lootFeed` CSS; a taken pickup flies to the player (`Pickups.taken`, `fly`, `FLY`; `calm` when the
+   player asked for reduced motion). `takePickup` and `lootFound` show cards instead of toasts.
+4. **Steps**: `STEP`, `stepCount`, `treadTop`, `stairs`, `stairY`, `lowGround` in `src/buildings.js`; `Houses.stepAt`
+   (a 16 m grid); `Ground.onStairs`; in `src/player.js` `STAIRS` (slower, `stepped`, the first-person `eyeY`).
+5. **Trees and houses**: `TREES` and `Houses.treeBlock` (7200 trees, clearings); three sites (`village`, `cross`,
+   `lakeside` in `SITES`) and four more cabin `ANCHORS` (9 cabins). The five old sites and cabins did not move.
+   Measured before and after in the README (Trees).
+- **Checks**: sim-test (endless table to wave 150, ramp, gun swap, every flight of steps, a walk up a cabin's and a
+  building's steps); e2e `endless`, `gunSwap`, `loot` (computer and phone), and `sites` and `gunSwap` reading the
+  cards. Not checked: anyone playing it, a real phone, how the new sites play.
 
 **Both branches below are on `main` since 2026-12-25** (the owner, after playing the LAN build: "abhi game ready lag
 rha hai push karne k liye", "main mai marge kar dena"). `main` moved forward to them with no merge commit:

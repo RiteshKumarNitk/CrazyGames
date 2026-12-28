@@ -169,9 +169,12 @@ export class House {
 const ANCHORS = [
   { x: CAMP.x + 55, z: CAMP.z + 10 }, { x: PLAINS.x + 20, z: PLAINS.z + 70 }, { x: LAGOON.x + 55, z: LAGOON.z - 20 },
   { x: VALLEY.x - 20, z: VALLEY.z + 85 }, { x: LAKE.x + 60, z: LAKE.z + 40 },
+  // four more, out where the island was all trees
+  { x: 560, z: -40 }, { x: -320, z: 250 }, { x: 60, z: 560 }, { x: 380, z: 240 },
 ];
 const AVOID = [[CAMP.x, CAMP.z, 42], [VOLCANO.x, VOLCANO.z, VOLCANO.r + 15], [RUINS.x, RUINS.z, 45], [HELIX.x, HELIX.z, 38], [CLIFF.x, CLIFF.z, 25], [LAKE.x, LAKE.z, LAKE.r + 10], [LAGOON.x, LAGOON.z, LAGOON.r + 12]];
 
+export const TREES = { count: 7200, clear: 6, site: 4, land: 14 };
 export class Houses {
   // list: the safehouse cabins; blds: the walk-through buildings of the sites (src/buildings.js)
   constructor() { this.list = []; this.player = null; this.sites = []; this.blds = []; }
@@ -225,6 +228,13 @@ export class Houses {
   // indoors at all: a cabin or a building's room (roofs, sound, footsteps)
   indoorAt(x, z) { return this.houseOf(x, z) || this.buildingAt(x, z); }
   // the site (x, z) is in (its clearing), or null
+  // trees: 40% fewer than the island's 12000 (it had far more trees than houses to hold), and none in a clearing
+  // round each cabin and building, each site, and the spot where a run lands
+  treeBlock(x, z) {
+    if (this.blocks(x, z, TREES.clear) || this.siteAt(x, z, TREES.site)) return true;
+    for (const s of this.sites) if (Math.hypot(x - s.land.x, z - s.land.z) < TREES.land) return true;
+    return false;
+  }
   siteAt(x, z, m = 0) { for (const s of this.sites) if (Math.hypot(x - s.x, z - s.z) < s.r + m) return s; return null; }
   // the nearest stocked search spot within reach of p, or null
   lootNear(p, reach = 1.4) {

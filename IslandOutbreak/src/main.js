@@ -24,7 +24,7 @@ import { Effects } from './effects.js';
 import { MiniMap } from './minimap.js';
 import { Sfx, LEVELS } from './sfx.js';
 import { GunFoley, stepCrossed } from './audio/foley.js';
-import { Houses } from './houses.js';
+import { Houses, TREES } from './houses.js';
 import { cleanAvatar } from './survivorModel.js';
 import { initShop, mods, owns, killCoins, waveBonus, gunMods, MELEES } from './shop.js';
 import { HomeMenu, AvatarEditor, ArmoryPanel, LoadoutPanel, UpgradesPanel, CampPanel, MissionsPanel, DailyPanel, SettingsPanel, RunPanel, UnlocksPanel, missionRows, MODE_NAMES } from './menu.js';
@@ -159,7 +159,7 @@ async function boot() {
     () => { const g = buildTerrain(track, {}); groundTiles = g.children; scene.add(g); },
     () => { ground = new Ground(track); ground.solids = new Colliders(ground.B); houses = new Houses(); houses.plan(ground, track); ground.setHouses(houses); houses.build(scene, ground); },
     () => { waterInfo = buildWater(track, scene); buildProps(track, scene, STATION_S = track.sOf(0, 160), ground.solids); landmarks = buildLandmarks(track, scene, ground.solids); },
-    () => { vegMeshes = buildVegetation(track, scene, { block: (x, z) => houses.blocks(x, z) || !!houses.siteAt(x, z), onTree: (x, z, name, s) => ground.solids.addCircle(x, z, (TREE_R[name] || 0.3) * s, 'tree') }); },
+    () => { vegMeshes = buildVegetation(track, scene, { trees: TREES.count, block: (x, z) => houses.treeBlock(x, z), onTree: (x, z, name, s) => ground.solids.addCircle(x, z, (TREE_R[name] || 0.3) * s, 'tree') }); },
     () => { map = new MiniMap(ground, $('mini'), $('mapFull'), houses, true); }, // its island picture is painted on the main page (bake), or at Play
   ];
   const LT = [], lt0 = performance.now(); // how long each loading step takes, logged as [load] for checking start-up on a device

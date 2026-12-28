@@ -156,6 +156,13 @@ export const SITES = [
     parts: [['shop', 0, -5, 0], ['canopy', 0, 8, 0], ['container', 12, -6, 1]] },
   { id: 'farm', name: 'Miller Farm', at: { x: -240, z: -150 }, land: [10, 22],
     parts: [['barn', 0, 0, 0], ['bungalow', 24, 1, 3], ['boxOpen', -2, 14, 1]] },
+  // more places to hold (the island had more trees than houses): a village street, a crossroads, huts by the lake
+  { id: 'village', name: 'Birch Village', at: { x: -230, z: 380 }, land: [0, 0],
+    parts: [['cottage', -8, -11, 0], ['cottage', 8, -11, 0], ['cottage', -8, 11, 2], ['cottage', 8, 11, 2]] },
+  { id: 'cross', name: 'Old Crossroads', at: { x: 480, z: 120 }, land: [0, 6],
+    parts: [['shop', 0, -9, 0], ['bungalow', 15, 6, 3], ['bungalow', -15, 6, 1]] },
+  { id: 'lakeside', name: 'Lakeside Huts', at: { x: 60, z: 405 }, land: [0, -2],
+    parts: [['cottage', -11, 0, 1], ['cottage', 11, 0, 3], ['cottage', 0, 12, 2]] },
 ];
 
 // ---------------------------------------------------------------- furniture: [width along the wall, depth, height]

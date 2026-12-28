@@ -28,7 +28,18 @@ Done:
   only shows zombies within 40 m.
 - Pickups: zombies drop ammo boxes, medkits and grenades (brutes always drop a medkit). After every
   wave a supply crate parachutes in 20-38 m away with a beam, a HUD pointer and a map marker: a gun
-  and 2 grenades. Grenades (G, up to 5) bounce off ground and walls and burst after 2 s.
+  and 2 grenades, its name over it ("Shotgun + 2 grenades"). Grenades (G, up to 5) bounce off ground and walls
+  and burst after 2 s.
+- Gun swap: a new gun (from a crate, or a locker or rack) goes in your hand and the one it replaces lies on the
+  ground where you stood, turning slowly over a blue ring with its name over it, rounds as they were. Walk away
+  and back over it to swap again (standing on it does nothing). It stays 2 minutes and blinks in its last 10 s.
+  With only the pistol nothing is left behind.
+- Loot cards (`Hud.loot` in `src/hud.js`): every pickup and search shows a card right of the crosshair with an
+  icon, a name and an amount ("Rifle ammo +10", "Medkit +35 health", "Coins +8, from the shelf"); a new gun gets
+  a bigger card with its silhouette ("NEW GUN Shotgun"). Newest on top, at most 3, each gone after 1.7 s (3 s for
+  a gun). The card's icon then flies to its place in the HUD (coins, ammo, grenades, health, the gun), which
+  pulses, and the pickup itself flies to you and shrinks. On a phone the cards sit left of the crosshair, under
+  Start wave and clear of the stick and buttons. With reduced motion only the card shows.
 - Boss every 10th wave: The Abomination (4000 HP and up, a health bar at the top). Phase 1 ground
   slams (arms up first; jump or run), phase 2 below 60% throws rocks and calls up more dead, phase 3
   below 30% is enraged and charges. It breaks cabin doors in one hit but is too big to come in.
@@ -37,7 +48,11 @@ Done:
   rounds, heal on kill, coin bonus, Adrenaline, Shock Rounds, regeneration. They last for the run.
 - Minimap that turns with the player (red dots are zombies) and the full island map on M
   with zombie counts per zone.
-- Safehouses: 5 log cabins on flat ground around the island (shown on both maps). Walk in, E opens or
+- Steps (`STEP` in `src/buildings.js`): the steps up to every cabin and building door are walked on, one tread at a
+  time, every riser the same and never over 0.28 m, down to the lowest ground in front of the door. A little
+  slower on them (x0.85), each tread is a footstep, and in first person the eyes glide up instead of jumping a
+  tread at a time.
+- Safehouses: 9 log cabins on flat ground around the island (shown on both maps). Walk in, E opens or
   closes the door, L locks or unlocks it. The roof hides while you are inside. Walls block players,
   zombies, bullets and the camera. Zombies push an unlocked door open; they bash a locked door
   (400 HP) until it breaks. Hold E at a broken door for 2.5 s to repair it.
@@ -131,7 +146,9 @@ button and the button layout editor.
 
 Browser checks (Google Chrome needed; `CHROME_PATH` points elsewhere): `npm run e2e` builds, serves `dist/` on its
 own port and plays through a desktop wave, the phone controls (stick, no overlapping buttons in three layouts,
-portrait), the second chance, extraction and Retry, four graphics, camera and screen-size combinations (a wave, and
+portrait), the second chance and Retry, endless waves (boss waves 10, 20 and 30 going straight on to the cards and
+the next wave, both bosses at wave 30, a bite past wave 10 hitting harder), a supply drop's gun swap, the loot cards
+(on a computer and a phone, clear of the buttons), four graphics, camera and screen-size combinations (a wave, and
 the app going to the background), an old save, and the newer pieces (the weekly row on a phone main page, the Howler
 at wave 20, a danger arrow and a subtitle for a zombie behind you), and the player's own controls (moving and
 resizing a phone button, a swipe from Grenade that throws nothing, Grenade moved to T on a computer), the dangers (sleepers, a doorway
@@ -154,7 +171,7 @@ music with no tap in a portal-like frame with `allow="autoplay"`), and the Playg
 (the version before `initialize`, run, wave, death and run-end events in `playgama`; the tutorial's step and Skip, Save
 and quit, and a performance sample in `telemetry`), each in a fresh browser profile. Chrome runs with
 `--autoplay-policy=document-user-activation-required`, as an ordinary tab.
-`node tools/e2e.mjs secondChance extraction` runs only those. It uses a software renderer, so it checks behaviour,
+`node tools/e2e.mjs secondChance endless` runs only those. It uses a software renderer, so it checks behaviour,
 not frame rates.
 
 GitHub Actions (`.github/workflows/island-outbreak.yml`, in the repository root): on every push or pull request
@@ -206,7 +223,7 @@ the Bridge by itself (`src/sdk.js`, `Platform.kind === 'playgama'`) and then:
   | `progression_started` | a wave starts (the wave is the game's level) | `step_id` wave, `step_index` (the wave), `mode`, `difficulty`, `wave_type` (normal, night, horde, boss) |
   | `progression_completed` | the wave is cleared | the same, and `duration_sec` |
   | `progression_failed` | the player goes down (a second chance may follow) | the same, `phase` (fight, or break before the wave), `reason` (the zombie kind that hit last, or acid), `revived` |
-  | `run_ended` | the run is over | `result` (died, extracted, quit from the pause menu), `wave`, `duration_sec`, `revived` |
+  | `run_ended` | the run is over | `result` (died, or quit from the pause menu; `extracted` came only from older builds), `wave`, `duration_sec`, `revived` |
   | `performance_sample` | every 30 s of active play, and at a run's end after 10 s of play | fps average and 10th percentile, frame-time p50/p95/p99/max, frames over 50/100/250/500/1000 ms, active and wall-clock ms, long tasks (Chrome), lost WebGL contexts, `game_version`, `gfx`, `device` |
 
   Every field is a number, a boolean or a word from the game's own tables (no names, free text or URLs; `clean()`
@@ -280,8 +297,7 @@ there included (`setZombieGore` in `src/zombieModel.js`). With `?debug=1`, `wind
 stop the waves (`calm()`), step time by hand (`step(10)`) and hold a frame (`frozen = true`). For the
 gameplay extras: `melee()`, `roll()`, `build()`, `flare()`, `torch()`, `objDone()`, `gp()` (barricades,
 flares, objective, haptics), `blobs()`, `sfx()`, `tips()`, `state`, `kill()` (dies now) and
-`revive.ad()`, `revive.coins()`, `revive.no()` (the second-chance card), `extract.show()`, `extract.now()`,
-`extract.fight()` and `retry()`. `&cls=medic` (or `engineer`, `scout`) starts a run as that class.
+`revive.ad()`, `revive.coins()`, `revive.no()` (the second-chance card) and `retry()`. `&cls=medic` (or `engineer`, `scout`) starts a run as that class.
 For the environment: `&weather=storm` (or `clear`, `mist`, `fog`, `rain`, `dust`) holds one weather for a
 run, `&gfx=high` (or `low`, `medium`) overrides the graphics setting, and `window.__dbg` has
 `weather('fog')`, `tod(0.5)` (time of day: 0 day, 0.5 sunset, 1 night), `cam([x, y, z], [x, y, z])` for a
@@ -609,9 +625,12 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   the sound is suspended while the ad plays, and nothing is given unless the ad finishes (`adFinished`); if no ad
   comes, the ad button goes and the coin choice stays. Revived: half health, 3 s where nothing hurts, and the
   zombies within 6 m are thrown back. Inside the iOS and Android apps there is no SDK, so only coins are offered.
-- **Extraction** (`EXTRACT` in `src/gameplay.js`): after each boss wave (10, 20, ...) a card offers a helicopter
-  out: the run ends as a win ("Extracted, alive") with a bonus of half the coins it earned plus 50 per ten waves,
-  or Keep fighting goes on to the upgrade cards and the next, bigger chance. Not in the daily challenge.
+- **Endless** (`RAMP` in `src/waves.js`): the game never ends and never asks. A boss wave (10, 20, ...) ends like
+  any other: the upgrade cards, a break, the next wave. Past wave 10 every wave hits 2% harder (wave 30 x1.4, wave
+  60 x2) and zombies move 0.5% faster a wave (at most +15%, from about wave 40); from wave 30 every boss wave brings
+  both bosses (the Abomination and the Howler, the second a third of the way into the wave). Waves keep growing in
+  number and health as before; at most 36 are out at once (fewer on phones). Older builds offered a helicopter out
+  after a boss wave; an old save keeps its `extractWave` record and `extracted` count, shown nowhere.
 - **Ads between runs**: Retry on the results plays a CrazyGames midgame ad first, only when the run lasted 90 s
   or more and no rewarded ad played in it (the two are never combined); the game waits and the sound is off
   while it plays, and the run starts whatever happens. Main menu and Armory never show an ad. The SDK spaces
@@ -619,7 +638,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - **Results**: besides waves, kills, headshots and coins: waves past your best, the best kill streak (kills
   less than 2.2 s apart) and knife kills.
 - **Local counters** (`save.metrics`): runs, second-chance offers, revives by ad and by coins, give-ups,
-  extractions and midgame ads, kept in the save for tuning prices; nothing is sent anywhere.
+  and midgame ads, kept in the save for tuning prices; nothing is sent anywhere.
 - **Difficulty** (Settings): Easy (zombie health x0.75, damage x0.7, speed x0.92, coins x0.8), Normal, Hard
   (x1.3, x1.3, x1.08, coins x1.35). The daily challenge always runs at Normal.
 - **Classes** (Settings): Medic (medkits heal 50 more, slow healing after 4 s without a hit), Engineer
@@ -689,7 +708,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - **The Howler** (every 20th wave instead of the Abomination; 10 and 30 stay the Abomination): a tall, lean boss
   with green glowing cracks. It crouches, then leaps at where you stood and lands with a shockwave (roll or
   sidestep as it crouches); below 60% it stops to howl and runners and climbers come; below 30% it is frenzied and
-  leaps more often. Boss bar, music, drops, missions and extraction work as for the Abomination.
+  leaps more often. Boss bar, music, drops and missions work as for the Abomination.
 - **Weekly mutator** (`WEEKLY` in `src/modes.js`): one twist a week (ISO weeks, the same for everyone; every one
   comes round once in six weeks and never two weeks running): Blackout, Vertigo, Headhunter, Bloodthirst, Quick
   Feet, Iron Skulls, each with more coins. A third row on the main page (Weekly: Off or the week's mutator) turns
@@ -737,9 +756,9 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   a knife can put a walker down without waking it.
 - **Melee weapons** (Armory): Knife (free), Machete (500: 50% more damage, a wider sweep) and Spiked Bat (700:
   30% more, longer reach, bigger knock-back and stagger). One is carried; each has its own first-person model.
-- **Records** (Missions > Records): best waves per mode, highest extraction, kills, headshots, bosses beaten,
-  knife kills, best kill streak, runs, longest run, extractions and second chances; the results card says when a
-  run beat the best streak, longest run or highest extraction. Exploring: cupboards searched, doorways boarded
+- **Records** (Missions > Records): best waves per mode, kills, headshots, bosses beaten, knife kills, best kill
+  streak, runs, longest run and second chances; the results card says when a run beat the best streak or the
+  longest run. Exploring: cupboards searched, doorways boarded
   up and the average break. Landings: for each place a run started, its runs and best wave (`save.landings`;
   deaths are counted too, for tuning). Nothing leaves the device.
 - **Danger arrows and subtitles** (Settings): arrows round the crosshair point at zombies within 8 m that are out
@@ -751,23 +770,29 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   An older app's localStorage save is copied over on the first start. Browsers and CrazyGames work as before.
 
 ## The island's sites, landings and the run between waves (`src/buildings.js`, `src/heli.js`)
-- **Sites**: five named places with buildings to walk through, placed by `planSites` on flat, dry ground clear of
+- **Sites**: eight named places with buildings to walk through, placed by `planSites` on flat, dry ground clear of
   roads, the race course, landmarks and the cabins (the same island every time). Pine Hollow: a four-room house
   and three cottages. Old Flats: two blocks of four flats each off a corridor, with a second storey to look at
   (there is no way up). Harbour Yard: a warehouse with racks and an office, and shipping containers (closed,
   stacked, open at one end, open at both). Fuel Stop: a shop with a storeroom under a forecourt canopy with
-  pumps. Miller Farm: a barn and a farmhouse. Trees keep out of each site.
+  pumps. Miller Farm: a barn and a farmhouse. Birch Village: a street of four cottages. Old Crossroads: a shop
+  between two houses. Lakeside Huts: three cottages by the long lake.
+- **Trees** (`TREES` in `src/houses.js`): 7200 at High (the island had 12000, far more trees than houses), x0.8
+  at Medium and x0.5 at Low, none within 6 m of a cabin or building, 4 m round a site or 14 m round where a run
+  lands. Before and after (Chrome with a GPU, 1280x720, Medium, the view turning at six landings): about 519k
+  triangles a frame down to 347k, 268 draw calls either way, 112-116 fps on average before and 116-121 after;
+  loading the same (about 2 s to the main page).
 - **Buildings**: walls turned in quarter turns, so each is a box. Doorways stand open, 2 m wide; there are no
   doors to lock, which the safehouse cabins still have. Windows stop bodies but not bullets. Walls and big
   furniture are solid for the player and zombies, and the flow field routes zombies through the doorways. Walls
   also stop bullets, grenades, acid, the camera, bites and melee. Roofs (and the flats' upper storey) hide while
   you are inside. Furniture is placed by a seeded routine along each room's walls, never in front of a doorway,
   never with a tall piece over a window, and never in the metre of floor in front of something you search.
-- **Searching**: wardrobes, shelves, cupboards, fridges, lockers, racks and crates (81 on the island) show a small
+- **Searching**: wardrobes, shelves, cupboards, fridges, lockers, racks and crates (127 on the island) show a small
   gold diamond when you are near and there is something in them. Hold Use (E) for 0.9 s. You get health (fridges
   mostly hold food), ammo for your gun, a grenade, a flare at night, sometimes a gun from a locker, rack or crate,
   and otherwise coins. Each spot is searched once; at every break about a third of the empty ones fill again.
-- **Landing**: every new run starts somewhere else: one of the five sites or the camp cabin, never the same place
+- **Landing**: every new run starts somewhere else: one of the eight sites or the camp cabin, never the same place
   twice in a row. A helicopter comes in over the spot, hangs a moment and flies off (looks and sound only).
   `?debug&land=harbour` picks one.
 - **The break counts down** (`BREAK` and `breakFor` in `src/waves.js`, `startBreak` in main.js): 30 s after the
@@ -781,8 +806,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - **Continue**: at the start of every break the run is written to the save (`save.cont`). It holds the wave, the
   cards, guns and ammo, health, grenades, flares, battery, barricades and where you stand. Pause > Save and quit
   keeps it; quitting mid-wave goes back to the break before that wave. The main page then shows Continue
-  survival ("Classic, wave 7 next"), and Play starts a new run. Dying (before the second chance) or extracting
-  clears it. A daily run continues only on its own day. Quitting also keeps the best wave reached.
+  survival ("Classic, wave 7 next"), and Play starts a new run. Dying (before the second chance) clears it. A daily run continues only on its own day. Quitting also keeps the best wave reached.
 - **Sleepers**: the dead lie on the floors of the buildings, in front of the furniture you search: up to 8 at the
   start of a run (none within 16 m of where you land) and 3 more at every break, at sites over 40 m away (at most 10
   at once; 6 on phones). They get up when you come within 2.6 m, or within 6.5 m in plain sight (not through a
@@ -829,7 +853,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/buildings.js` the sites, building templates, furniture and search spots. `src/heli.js` the drop-off helicopter.
 - `src/alerts.js` danger arrows and subtitles. `src/controls.js` the key list, defaults and rebinding. `tools/crazygames-zip.mjs` the CrazyGames zip and its checks. `tools/playgama-zip.mjs` the Playgama zip and its checks. `tools/zip-lib.mjs` the zip writer both use.
 - `src/gameplay.js` difficulty, classes, aim help, knife (and the melee weapons' numbers), records, flashlight battery, barricades, flares and wave
-  objectives, second chance, extraction, midgame ad rules, local counters. `src/haptics.js` vibration. `src/tips.js` one-time tips.
+  objectives, second chance, midgame ad rules, local counters. `src/haptics.js` vibration. `src/tips.js` one-time tips.
 - `src/guide.js` How to play: six tabs (Basics, Zombies, Guns, Build & hide, Items, Coins) drawn from the game's
   own tables (zombie types and the wave each first comes in, guns, camp, barricade, upgrades, the break), keys on a
   computer and button names on a phone.
