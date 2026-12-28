@@ -481,15 +481,18 @@ body.playing #hud{display:block}
 /* first person: aiming down the sights lines up the gun's own sights, so the crosshair steps aside */
 #cross{transition:opacity .12s}
 body.ads #cross{opacity:0}
-/* the rifle's magnified optic: a dark ring, a lit chevron and a ranging post */
-#scope{position:absolute;inset:0;display:none;pointer-events:none;
-  background:radial-gradient(circle at 50% 50%,transparent 0,transparent min(36vh,36vw),#050605 calc(min(36vh,36vw) + 2px))}
-#scope::before{content:"";position:absolute;left:50%;top:50%;width:min(72vh,72vw);height:min(72vh,72vw);transform:translate(-50%,-50%);border-radius:50%;
-  box-shadow:inset 0 0 0 3px #000,inset 0 0 60px 18px #000c;
-  background:linear-gradient(#0d0f0dcc,#0d0f0dcc) 50% 50%/1.5px 100% no-repeat,linear-gradient(#0d0f0dcc,#0d0f0dcc) 50% 50%/100% 1.5px no-repeat}
-#scope::after{content:"";position:absolute;left:50%;top:50%;width:14px;height:9px;transform:translate(-50%,-2px);
-  background:linear-gradient(to top left,transparent 44%,var(--red) 46%,var(--red) 62%,transparent 64%) 0 0/50% 100% no-repeat,linear-gradient(to top right,transparent 44%,var(--red) 46%,var(--red) 62%,transparent 64%) 100% 0/50% 100% no-repeat;
-  filter:drop-shadow(0 0 3px #ff3a24)}
+/* the rifle's magnified sight: the whole screen zooms (camera FOV) and the gun hides. A lens ring, the world still
+   seen round it (only dimmed, never blacked out, so a zombie at the side still shows), four short ticks on the ring
+   and a lit red dot with a thin dark edge in the middle */
+#scope{position:absolute;inset:0;display:none;pointer-events:none;--sr:min(36vh,36vw);
+  background:radial-gradient(circle at 50% 50%,transparent 0 calc(var(--sr) - 1px),#0b0d0c59 calc(var(--sr) + 1px))}
+#scope::before{content:"";position:absolute;left:50%;top:50%;width:calc(var(--sr) * 2);height:calc(var(--sr) * 2);transform:translate(-50%,-50%);border-radius:50%;
+  box-shadow:0 0 0 2px #e9e4d6b8,0 0 0 3.5px #0008,inset 0 0 24px 2px #0003;
+  --sl:linear-gradient(#ece6d6d9,#ece6d6d9);--sd:linear-gradient(#000a,#000a); /* each tick: a light line on a dark one, seen by day and at night */
+  background:var(--sl) 50% 0/1.5px 8%,var(--sl) 50% 100%/1.5px 8%,var(--sl) 0 50%/8% 1.5px,var(--sl) 100% 50%/8% 1.5px,
+    var(--sd) 50% 0/3.5px 8%,var(--sd) 50% 100%/3.5px 8%,var(--sd) 0 50%/8% 3.5px,var(--sd) 100% 50%/8% 3.5px;background-repeat:no-repeat}
+#scope::after{content:"";position:absolute;left:50%;top:50%;width:7px;height:7px;transform:translate(-50%,-50%);border-radius:50%;
+  background:#ff2a1a;box-shadow:0 0 0 1px #0009,0 0 6px 2px #ff3a24aa}
 body.scoped #scope{display:block}
 body.scoped #cross{opacity:0}
 

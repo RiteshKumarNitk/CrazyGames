@@ -311,7 +311,7 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 The owner, 2026-12-28, after playing: "you have cleared all 10 levels ... puchna he nhi chaiye tha / this game is
 unstopable", the pickups unclear ("pta hi chal paa rha hai ki wo kya utha raha hai"), stairs with no feel, "tree bhut
 jyada ho gye hai / ghar bhut kam hai", and an air drop that should drop the current gun rather than take it. The plan
-was agreed before the work ("implement them all"), in five parts, one commit each:
+was agreed before the work ("implement them all"), in five parts, one commit each, and a sixth for the scope:
 1. **Endless**: the extraction card is gone (`EXTRACT`, `showExtract`, `#extract`, the records rows); a boss wave goes
    to the cards like any wave. `RAMP` in `src/waves.js`: past wave 10, damage +2% a wave (`dmgMul`, used in
    `zombieAttack` and the acid burn), speed +0.5% a wave up to +15% (`speedMul` into `ZOMBIE_MODS.speed`), both
@@ -327,6 +327,10 @@ was agreed before the work ("implement them all"), in five parts, one commit eac
 5. **Trees and houses**: `TREES` and `Houses.treeBlock` (7200 trees, clearings); three sites (`village`, `cross`,
    `lakeside` in `SITES`) and four more cabin `ANCHORS` (9 cabins). The five old sites and cabins did not move.
    Measured before and after in the README (Trees).
+6. **Scope**: the rifle's aim was a black mask with a small circle; now the whole screen zooms with a thin lens
+   ring, the world outside it only dimmed (35%, never black, so a zombie at the side still shows), four ticks (a light
+   line on a dark one, seen by day and at night) and a red dot (`#scope` CSS in `public/index.html`; the owner: "zoom k
+   sath ek red dot without black background", then "mujhe circle bhi chaiye ... tum suggest karo").
 - **Checks**: sim-test (endless table to wave 150, ramp, gun swap, every flight of steps, a walk up a cabin's and a
   building's steps); e2e `endless`, `gunSwap`, `loot` (computer and phone), and `sites` and `gunSwap` reading the
   cards. Not checked: anyone playing it, a real phone, how the new sites play.

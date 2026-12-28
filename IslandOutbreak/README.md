@@ -9,7 +9,7 @@ Done:
 - The survivor: third-person over-the-shoulder camera, walk, sprint, jump, slower in shallow water,
   stops at deep water and at the island edge.
 - Guns: pistol (always, endless ammo) plus one primary: shotgun (9 pellets, weak at range), SMG (automatic),
-  rifle (scope, goes through 2 zombies), crossbow (silent, through 3) or flamethrower (a cone of fire). Unlock in the Shop's Guns tab and equip one; supply drops hand
+  rifle (aiming zooms the whole screen inside a lens ring, the world round it only dimmed, with four ticks and a red dot in the middle; goes through 2 zombies), crossbow (silent, through 3) or flamethrower (a cone of fire). Unlock in the Shop's Guns tab and equip one; supply drops hand
   out any gun for the run. Switch with 1 / 2 / Q / mouse wheel. All guns: hitscan from the crosshair, headshots x2, reload, recoil, muzzle flash, tracers,
   hit marker and damage numbers. Hills block bullets.
 - Walkers look like dead men: gaunt low-poly bodies, skull faces with sunken glowing eyes, hanging jaw,
