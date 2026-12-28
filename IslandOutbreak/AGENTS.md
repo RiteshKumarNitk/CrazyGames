@@ -348,6 +348,16 @@ monetization.
   in both formats and aims only at hounds within 0.45 rad of ahead. The end card now plays only its `hits`: a page just
   loaded once fired 33 of the game's sounds at once there (5 dB louder). Shotgun hits close to the camera throw big
   dust chunks over the view (Blood off), so the shots fire at range.
+- **Bugs fixed before the promo goes out** (the owner, 2026-12-28: "phle jo bugs h wo thik karo"): the big squares of
+  a close hit are gone from the game itself: a particle near the camera is drawn smaller and not at all within 0.4 m
+  (`NEAR` in `src/effects.js`, `fx.eye = camera.position` in main.js; the flame's jet is exempt, `P.near`); a sim-test
+  check. Two flaky e2e checks waited a fixed time: `smallScreens` now waits for the results screen (CI had read it at
+  0 px), and `dangers` waits for the board and records every toast (another toast could replace "Doorway boarded up"
+  within its 200 ms), and its take-down check reads every toast since (in a full run the tutorial's countdown toast
+  replaced "Barricade taken down", twice in a row). `fire`'s crossbow bolt check: the killed walker's ammo drop could lie
+  by the bolt, and stepping there took both (11 rounds, not 1); the check now clears other pickups first. Each ran 3
+  times in 3 after its change, and a full run with the retry passed (196 checks; `fire` FLAKY there, from before its
+  fix). `packs` was FLAKY once on CI before; no failure text was kept, so it is not changed.
 - **Traps**: `flatShading` gives the faceted low-poly look on smooth (indexed) geometry; keep new parts indexed or
   painted per vertex with `soft()`. `mergeGeometries` needs the same attributes on every part (the skinned mesh fills
   a colour of 1 for parts without one). For the left arm (+X) a negative `rotation.z` moves the hand inward.

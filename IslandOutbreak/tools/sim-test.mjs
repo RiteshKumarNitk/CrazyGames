@@ -19,7 +19,7 @@ import { WEEKLY, weekKey, weeklyMutator, initWeekly, finishWeekly, WEEKLY_GOAL, 
 import { rulesFor, dailyMods, nightAt, initDaily, finishDaily, DAILY_GOAL, DAILY_REWARD, DAILY_MODS } from '../src/modes.js';
 import { initMissions, track as trackMission, MISSIONS } from '../src/missions.js';
 import { Camp, initCamp, buyCamp, campCost } from '../src/camp.js';
-import { Effects } from '../src/effects.js';
+import { Effects, NEAR } from '../src/effects.js';
 import { Houses, TREES } from '../src/houses.js';
 import { AVATAR, DEFAULT_AVATAR, cleanAvatar, randomAvatar, buildSurvivorRig, disposeRig } from '../src/survivorModel.js';
 import { GUN_MODS, gunMods, buyGunMod, MELEES, buyMelee, equipMelee } from '../src/shop.js';
@@ -897,6 +897,18 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
       check(a.seen === 'calm > wave > boss > calm > - > calm' && a.Sc.on && b.seen === 'calm > wave > wave' && b.Sc.loops.size === 1 && d.Sc.dead && !d.Sc.cur && !bad.length,
         `the recorded score follows the mood (${a.seen}), a missing loop falls back to a calmer one (${b.seen}), phones keep one loop decoded, and without the calm loop it gives up`); }
   }
+  // particles near the camera: none drawn within NEAR.hide, smaller up to NEAR.full, full size beyond; the flame's own
+  // jet keeps its size (it starts at the nozzle by design)
+  { const E = new Effects(scene), eye = new THREE.Vector3(0, 1.6, 0); E.eye = eye;
+    const sizeAt = (d, flame = false) => {
+      E.clear(); const p = new THREE.Vector3(0, 1.6, -d);
+      if (flame) E.flame(p.clone().addScaledVector(new THREE.Vector3(0, 0, 1), 0.6), new THREE.Vector3(0, 0, -1), 0.001); else E.burst(p, 1, 0x6b5a3e, { speed: 0, life: 1, size: 0.1, grav: 0 });
+      const P = E.parts.find((q) => q.on); P.p.copy(p); P.v.set(0, 0, 0); P.grav = 0; P.size = 0.1; P.grow = 0; P.life = P.max = 1;
+      E.update(0); if (!E.pm.count) return 0; const m = new THREE.Matrix4(); E.pm.getMatrixAt(0, m); return new THREE.Vector3().setFromMatrixScale(m).x; };
+    const near = sizeAt(NEAR.hide * 0.6), mid = sizeAt((NEAR.hide + NEAR.full) / 2), far = sizeAt(4), flame = sizeAt(0.3, true);
+    check(near === 0 && mid > 0.03 && mid < 0.07 && Math.abs(far - 0.1) < 1e-6 && flame > 0.09,
+      `a chip at the camera is not drawn, smaller near it, full size away; the flame keeps its size (${near}, ${mid.toFixed(3)}, ${far.toFixed(3)}, ${flame.toFixed(3)})`);
+    E.clear(); }
   // tracers, impacts and holes: pooled
   { const E = new Effects(scene); E.ground = ground; const hits = []; E.onImpact = (p, wood) => hits.push(wood);
     const n0 = scene.children.length, a = new THREE.Vector3(CAMP.x, 2, CAMP.z), b = new THREE.Vector3(CAMP.x + 40, 1, CAMP.z);

@@ -394,7 +394,9 @@ const scenarios = {
       check(!errs.length, `small screens (640x640): no page errors${errs.length ? `: ${errs[0]}` : ''}`);
       await page.close(); }
     { const { page, errs } = await open({ w: 844, h: 390, touch: true });
-      await play(page); await page.evaluate(() => window.__dbg.kill()); await sleep(2400);
+      // the results come up after the fall and a 0.9 s timer: on a slow CI machine 2.4 s was not always enough (FLAKY)
+      await play(page); await page.evaluate(() => window.__dbg.kill());
+      await page.waitForFunction(() => !document.getElementById('dead').classList.contains('hidden'), { timeout: 30000 }).catch(() => {}); await sleep(600);
       const r = await page.evaluate(() => { const box = document.querySelector('#dead .box'), b = ['btnRetry', 'btnDeadShop', 'btnHome'].map((id) => document.getElementById(id).getBoundingClientRect());
         return { shown: !document.getElementById('dead').classList.contains('hidden'), low: Math.round(Math.max(...b.map((q) => q.bottom))), over: box.scrollHeight - box.clientHeight }; });
       check(r.shown && r.low <= 390 && r.over <= 1, `small screens: on a phone on its side the results keep Retry, Armory and Main menu in sight (lowest at ${r.low} px, ${r.over} px to scroll)`);
@@ -563,20 +565,26 @@ const scenarios = {
       for (const z of D.zombies) z.alive = false; D.step(2);
       const o = bl.ops.find((q) => q.k === 'd' && q.ext), [x, z] = o.horiz ? bl.toWorld(o.c, o.fixed) : bl.toWorld(o.fixed, o.c), dx = x - bl.cx, dz = z - bl.cz, d = Math.hypot(dx, dz);
       D.player.spawn(x + (dx / d) * 1.8, z + (dz / d) * 1.8, Math.atan2(-dx, -dz)); D.step(3);
+      // every toast from here on: another one (a countdown cue, a straggler) can replace it before the check reads it
+      window.__toasts = []; const t = document.getElementById('toast');
+      new MutationObserver(() => window.__toasts.push(t.textContent)).observe(t, { childList: true, characterData: true, subtree: true });
       return { prompt: document.getElementById('prompt').textContent };
     });
-    await page.keyboard.press('KeyB'); await sleep(200);
-    const b2 = await page.evaluate(() => ({ toast: document.getElementById('toast').textContent, n: window.__dbg.save.metrics.boarded }));
-    check(/Doorway/.test(b.prompt) && /Doorway boarded up/.test(b2.toast) && b2.n === 1, `dangers: B at a doorway boards it up (${b.prompt})`);
+    // the board goes up on the key's keydown; wait for it rather than a fixed 200 ms (FLAKY on CI)
+    await page.keyboard.press('KeyB');
+    await page.waitForFunction(() => window.__dbg.save.metrics.boarded >= 1, { timeout: 10000 }).catch(() => {});
+    const b2 = await page.evaluate(() => ({ toasts: window.__toasts, n: window.__dbg.save.metrics.boarded, bars: window.__dbg.gp().barricades.list.length, phase: window.__dbg.run.phase, coins: window.__dbg.save.coins }));
+    check(/Doorway/.test(b.prompt) && b2.toasts.some((x) => /Doorway boarded up/.test(x)) && b2.n === 1 && b2.bars === 1, `dangers: B at a doorway boards it up (${b.prompt} / ${JSON.stringify(b2)})`);
     // and taken down again from inside: step through to the inner side, hold E for a second
     const u = await page.evaluate(() => {
       const D = window.__dbg, bar = D.gp().barricades.list[0], P = D.player.pos, dx = bar.x - P.x, dz = bar.z - P.z, d = Math.hypot(dx, dz);
-      D.player.spawn(bar.x + (dx / d) * 1.1, bar.z + (dz / d) * 1.1, Math.atan2(-dx, -dz)); D.step(3);
+      D.player.spawn(bar.x + (dx / d) * 1.1, bar.z + (dz / d) * 1.1, Math.atan2(-dx, -dz)); D.step(3); window.__toasts = [];
       return { prompt: document.getElementById('prompt').textContent, coins: D.save.coins, n: D.gp().barricades.list.length };
     });
     await page.keyboard.down('KeyE'); await page.evaluate(() => { for (let i = 0; i < 40; i++) window.__dbg.step(1); }); await page.keyboard.up('KeyE');
-    const u2 = await page.evaluate(() => ({ toast: document.getElementById('toast').textContent, coins: window.__dbg.save.coins, n: window.__dbg.gp().barricades.list.length, m: window.__dbg.save.metrics.unbuilt }));
-    check(/hold E to take it down \(\+12 coins\)/.test(u.prompt) && u.n === 1 && u2.n === 0 && u2.coins === u.coins + 12 && /Barricade taken down/.test(u2.toast) && u2.m === 1, `dangers: from inside, holding E by the boarded doorway takes it down and gives 12 coins back (${u.prompt} / ${u2.toast})`);
+    // every toast since: the tutorial's countdown toast can replace "Barricade taken down" before this reads it (it did)
+    const u2 = await page.evaluate(() => ({ toasts: window.__toasts, coins: window.__dbg.save.coins, n: window.__dbg.gp().barricades.list.length, m: window.__dbg.save.metrics.unbuilt }));
+    check(/hold E to take it down \(\+12 coins\)/.test(u.prompt) && u.n === 1 && u2.n === 0 && u2.coins === u.coins + 12 && u2.toasts.some((x) => /Barricade taken down/.test(x)) && u2.m === 1, `dangers: from inside, holding E by the boarded doorway takes it down and gives 12 coins back (${u.prompt} / ${JSON.stringify(u2.toasts)})`);
     // a long break: the dead drift in, and they are not part of a wave (the player is kept alive: standing still, the
     // first stragglers can bite them to death, and then wave 7 below never comes). The break's countdown is held off
     // here (it would start wave 1 at the minute) to see the stragglers come in a break of their own.
@@ -860,7 +868,10 @@ const scenarios = {
       const w = D.arsenal.w; w.reserve = 5; w.ammo = w.G.mag; const z = D.spawn('walker', 7, 0); D.step(1); const c = z.center(z.pos.clone()); window.__aim(c.x, c.y, c.z);
       const k0 = D.pickups.list.filter((P) => P.kind === 'bolt').length; D.fire(); D.step(3);
       const bolts = D.pickups.list.filter((P) => P.kind === 'bolt'); if (bolts.length <= k0) return { gun: w.id, bolts: bolts.length, dead: !z.alive };
-      const P = bolts[bolts.length - 1], r0 = w.reserve; D.player.pos.set(P.x, D.ground.height(P.x, P.z), P.z); D.step(3);
+      // the walker's own drop (ammo) can lie by the bolt, and walking there took both ("got": 11, FLAKY): only the bolt stays
+      const P = bolts[bolts.length - 1];
+      for (let i = D.pickups.list.length - 1; i >= 0; i--) if (D.pickups.list[i] !== P && D.pickups.list[i].kind !== 'bolt') D.pickups.remove(i);
+      const r0 = w.reserve; D.player.pos.set(P.x, D.ground.height(P.x, P.z), P.z); D.step(3);
       return { gun: w.id, dead: !z.alive, bolts: bolts.length - k0, taken: !D.pickups.list.includes(P), got: w.reserve - r0 };
     });
     check(t.gun === 'crossbow' && t.bolts === 1 && t.taken && t.got === 1, `fire: a crossbow bolt lies where it ended and is picked up as one bolt (${JSON.stringify(t)})`);

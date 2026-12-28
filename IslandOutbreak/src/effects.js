@@ -7,6 +7,9 @@ import { gunMaterials, flashTexture } from './gunModels.js';
 const CASE = { brass: { n: 40, r: 0.0065, len: 0.03 }, shell: { n: 12, r: 0.0125, len: 0.07 } }; // a little larger than real, to read at a distance
 
 const MAXP = 400, MAXS = 40, MAXH = 32;
+// a particle near the eye is drawn smaller, and not at all within hide (m): a chip of a hit a metre away that flies at
+// the camera would cover half the view (seen in the promo capture as big brown squares round the crosshair)
+export const NEAR = { hide: 0.4, full: 1.5 };
 // tracers by gun: streak length (m), thickness, how fast the streak flies (m/s), colour; every: one in n rounds shows
 const TRACER = { crossbow: { len: 0.8, w: 0.026, speed: 110, col: 0xc8a070 }, pistol: { len: 2.5, w: 0.03, speed: 260, col: 0xffe0a0 }, smg: { len: 2.2, w: 0.028, speed: 280, col: 0xffd890, every: 2 }, shotgun: { len: 1.4, w: 0.022, speed: 220, col: 0xffd6a0 }, rifle: { len: 5, w: 0.04, speed: 340, col: 0xfff2c0 }, turret: { len: 2.5, w: 0.03, speed: 260, col: 0xfff1a0 } };
 // the third-person muzzle flash: size (m) by gun
@@ -58,6 +61,7 @@ export class Effects {
       this.cases[kind] = { meshes, list, next: 0, C };
     }
     this.ground = null; // set by the game: casings land on it
+    this.eye = null; // the camera's position, set by the game: particles shrink near it (NEAR)
     this.lightOnly = false; // first person draws its own flash on the gun: the world only gets the light
     this.blood = true; // Settings > Blood: off turns blood into dust and leaves no splats
     // ground splats: flat discs on the ground (blood, acid, goo), pooled in one instanced mesh
@@ -112,7 +116,7 @@ export class Effects {
   burst(pos, n, color, o = {}) {
     for (let k = 0; k < n; k++) {
       const P = this.parts[this.next]; this.next = (this.next + 1) % MAXP;
-      P.on = true; P.p.copy(pos);
+      P.on = true; P.near = true; P.p.copy(pos);
       const sp = o.speed ?? 3;
       P.v.set((Math.random() - 0.5) * 2, Math.random() * (o.up ?? 1.2), (Math.random() - 0.5) * 2).normalize().multiplyScalar(sp * (0.4 + Math.random() * 0.8));
       if (o.dir) P.v.addScaledVector(o.dir, sp * 0.6);
@@ -126,7 +130,7 @@ export class Effects {
   flame(pos, dir, reach = 8) {
     for (let k = 0; k < 4; k++) {
       const P = this.parts[this.next]; this.next = (this.next + 1) % MAXP;
-      P.on = true; P.p.copy(pos).addScaledVector(dir, 0.4 + Math.random() * 0.4); // a little out from the nozzle, so it never fills the view
+      P.on = true; P.near = false; P.p.copy(pos).addScaledVector(dir, 0.4 + Math.random() * 0.4); // a little out from the nozzle, so it never fills the view
       const sp = reach * (1.7 + Math.random() * 0.6);
       P.v.copy(dir).multiplyScalar(sp); P.v.x += (Math.random() - 0.5) * 2.2; P.v.y += (Math.random() - 0.3) * 1.6; P.v.z += (Math.random() - 0.5) * 2.2;
       P.max = P.life = 0.32 + Math.random() * 0.18; P.size = 0.05 + Math.random() * 0.04; P.grow = 3 + Math.random() * 1.5; P.grav = -4;
@@ -170,7 +174,8 @@ export class Effects {
       P.life -= dt;
       if (P.life <= 0) { P.on = false; continue; }
       P.v.y -= P.grav * dt; P.p.addScaledVector(P.v, dt); P.v.multiplyScalar(1 - 1.5 * dt);
-      const k = P.life / P.max, s = P.size * (P.grow ? 1 + (1 - k) * P.grow : Math.min(1, k * 2));
+      const k = P.life / P.max; let s = P.size * (P.grow ? 1 + (1 - k) * P.grow : Math.min(1, k * 2));
+      if (P.near && this.eye) { const d = P.p.distanceTo(this.eye); if (d < NEAR.full) { if (d <= NEAR.hide) continue; s *= (d - NEAR.hide) / (NEAR.full - NEAR.hide); } }
       _m.compose(P.p, _q, _s.set(s, s, s));
       this.pm.setMatrixAt(n, _m); this.pm.setColorAt(n, P.col); n++;
     }

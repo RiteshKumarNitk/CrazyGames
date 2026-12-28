@@ -168,7 +168,7 @@ async function boot() {
   // runs start at the door of the first house, facing out
   const H0 = houses.list[0];
   if (H0) { const p = H0.doorPoint('out', 2.4), c = H0.doorCenter(); home.x = p.x; home.z = p.z; home.yaw = Math.atan2(p.x - c.x, p.z - c.z); }
-  fx = new Effects(scene); fx.blood = save.blood; setZombieGore(save.blood); setZombieFx(fx); // Blood off: dust, and zombies without blood stains
+  fx = new Effects(scene); fx.eye = camera.position; fx.blood = save.blood; setZombieGore(save.blood); setZombieFx(fx); // Blood off: dust, and zombies without blood stains
   corpses = new Corpses(gfx.corpses); // how many fallen bodies lie around at once
   acid = new Acid(scene);
   dayNight = new DayNight({ scene, sun, hemi, sky: skyInfo, renderer, camera, far: QUALITY.far });

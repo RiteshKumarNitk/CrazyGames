@@ -527,7 +527,8 @@ waves are untouched. `src/weapons.js` changed in one line (a bullet stopping in 
 - **Effects** (`src/effects.js`): tracers are glowing streaks that fly to where the bullet stopped (rifle
   long and bright, shotgun short, SMG every other round); the third-person muzzle flash is a star sprite
   sized per gun; bullets in the ground throw dirt chips and dust and leave a fading hole, in walls
-  splinters. All pooled.
+  splinters. All pooled. A particle near the eye is drawn smaller and not at all within 0.4 m (`NEAR`): before, the chips of a
+  close shotgun hit that flew at the camera showed as big squares over the crosshair. The flamethrower's jet keeps its size.
 - **First-person feel** (`src/viewmodel.js`): the SMG shakes in the hands while it fires; rifle and
   shotgun twist a little on recoil. Looks only.
 - **HUD** (`src/hud.js`): hit markers for body, headshot (orange, larger), kill (red, larger), boss
