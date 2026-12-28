@@ -8,7 +8,7 @@ import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
 import { Zombie, findSpawn, findAhead, AHEAD, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE, HELMET_PASS, Drops, Corpses } from '../src/zombies.js';
 import { buildZombieRig, KINDS, VARIANTS, setZombieGore } from '../src/zombieModel.js';
-import { waveSpec, isNight, isBoss, INTRO, bossFor, PACK, alphaChance, breakFor, BREAK } from '../src/waves.js';
+import { waveSpec, isNight, isBoss, INTRO, bossFor, bossesFor, RAMP, PACK, alphaChance, breakFor, BREAK } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
 import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
 import { Pickups, Grenades, FUSE } from '../src/pickups.js';
@@ -58,7 +58,7 @@ import { setGunSkin, gunMaterials } from '../src/gunModels.js';
 import { EMOTES } from '../src/player.js';
 import { baseRules } from '../src/modes.js';
 import { ROLL } from '../src/player.js';
-import { FIRST_ZOMBIE, firstZombieFor, FIRST_KILL, sleepersFor, SLEEPERS_AT, REVIVE, reviveCost, reviveOffer, extractOffered, extractBonus, midgameOk, MIDGAME, initMetrics, METRIC_KEYS, initRecords, recordRun, clock } from '../src/gameplay.js';
+import { FIRST_ZOMBIE, firstZombieFor, FIRST_KILL, sleepersFor, SLEEPERS_AT, REVIVE, reviveCost, reviveOffer, midgameOk, MIDGAME, initMetrics, METRIC_KEYS, initRecords, recordRun, clock } from '../src/gameplay.js';
 import { Tips, TIPS, initTips, TIP_GAP, Tutorial, TUTORIAL, TUT_DONE } from '../src/tips.js';
 import { FIRE_FX, emberRate } from '../src/gameplay.js';
 import { VERSION, BUILD } from '../src/version.js';
@@ -402,6 +402,16 @@ check(W[14].horde && W[14].queue.length > W[13].queue.length * 1.2, `wave 15 is 
 check(W[9].boss && W[9].queue.filter((t) => t === 'boss').length === 1 && W[19].boss && !W[10].queue.includes('boss'), 'waves 10, 20, ... have one boss each');
 check(W.every((w, i) => i === 0 || w.boss || W[i - 1].boss || w.queue.length >= W[i - 1].queue.length * 0.7) && W[28].queue.length > 90 && W[28].hpMul > 2, `waves keep growing (wave 29: ${W[28].queue.length} zombies, hp x${W[28].hpMul.toFixed(2)})`);
 check(W[4].queue.filter((t) => t === 'brute').length === 1 && W[14].queue.filter((t) => t === 'brute').length >= 3, 'brutes from wave 5, more later');
+{ // endless: no last wave, and every wave is at least as hard as the one before (RAMP in waves.js)
+  const E = []; for (let n = 1; n <= 150; n++) E.push(waveSpec(n, rng(n)));
+  const bossCount = (w) => w.queue.filter((t) => TYPES[t] && TYPES[t].boss).length;
+  check(E.every((w) => w.queue.length > 0) && E.every((w) => w.boss === (w.n % 10 === 0)) && E.filter((w) => w.boss).every((w) => bossCount(w) === (w.n >= RAMP.twinBoss ? 2 : 1)), 'endless: waves go on past 150, a boss every 10th wave, from wave 30 both bosses');
+  const t30 = E[29].queue, i1 = t30.indexOf(E[29].bosses[0]), i2 = t30.lastIndexOf(E[29].bosses[1]);
+  check(E[29].bosses.includes('boss') && E[29].bosses.includes('howler') && bossesFor(40).join() === 'howler,boss' && bossesFor(20).join() === 'howler' && i2 > i1 + 2, `endless: the twin boss waves bring the Abomination and the Howler, the second some way after the first (at ${i1} and ${i2} of ${t30.length})`);
+  check(E[9].dmgMul === 1 && E[9].speedMul === 1 && Math.abs(E[29].dmgMul - 1.4) < 1e-9 && Math.abs(E[59].dmgMul - 2) < 1e-9 && E.every((w) => w.speedMul <= 1 + RAMP.speedMax + 1e-9), `endless: past wave 10 zombies hit 2% harder each wave (wave 30 x${E[29].dmgMul.toFixed(2)}, 60 x${E[59].dmgMul.toFixed(2)}) and move faster, at most +${RAMP.speedMax * 100}%`);
+  check(E.every((w, i) => i === 0 || (w.dmgMul >= E[i - 1].dmgMul && w.speedMul >= E[i - 1].speedMul && w.hpMul >= E[i - 1].hpMul)), 'endless: no wave hits softer, moves slower or has weaker zombies than the one before');
+  check(E.slice(0, 120).every((w, i) => E[i + 30].queue.length > w.queue.length && E[i + 30].hpMul > w.hpMul), 'endless: every wave is bigger and tougher than the same kind of wave 30 waves before (night, horde and boss line up)');
+}
 
 // ---------------------------------------------------------------- upgrade cards
 const st = newRunStats();
@@ -1197,11 +1207,8 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
 { const r1 = emberRate(1), r20 = emberRate(20), low = emberRate(20, true);
   check(r1 === FIRE_FX.each && r20 * 20 <= FIRE_FX.budget + 1e-9 && Math.abs(low - r20 * FIRE_FX.lowK) < 1e-9 && emberRate(0) === FIRE_FX.each, `fire sparks stay within budget (1 fire: ${r1}/s, 20 fires: ${r20.toFixed(1)}/s each, Low: ${low.toFixed(2)})`); }
 
-// ---------------------------------------------------------------- extraction, midgame ads, local counters
+// ---------------------------------------------------------------- midgame ads, local counters
 {
-  const boss = waveSpec(10, rng(3), rulesFor('classic')), plain = waveSpec(9, rng(3), rulesFor('classic'));
-  check(boss.boss && extractOffered(boss, 'classic') && extractOffered(boss, 'nights') && !extractOffered(boss, 'daily') && !extractOffered(plain, 'classic'), 'the helicopter comes after boss waves only, never in the daily challenge');
-  check(extractBonus(400, 10) === 250 && extractBonus(400, 20) > extractBonus(400, 10) && extractBonus(-5, 10) === 50, 'extraction pays half the run\'s coins plus 50 per ten waves');
   check(midgameOk({ sdk: true, adWatched: false, playT: MIDGAME.minPlay }) && !midgameOk({ sdk: true, adWatched: true, playT: 999 }) && !midgameOk({ sdk: true, adWatched: false, playT: 30 }) && !midgameOk({ sdk: false, adWatched: false, playT: 999 }), 'a midgame ad only before a Retry after 90 s of play, never after a rewarded ad, never without the SDK');
   const sv = { metrics: { runs: 3, revAd: -1, junk: 9 } }; initMetrics(sv);
   check(sv.metrics.runs === 3 && sv.metrics.revAd === 0 && !('junk' in sv.metrics) && METRIC_KEYS.every((k) => Number.isInteger(sv.metrics[k])), 'local counters are cleaned on load');
@@ -1460,10 +1467,11 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
 {
   const sv = { records: { bestStreak: 4, heads: 'x' } }; initRecords(sv);
   check(sv.records.bestStreak === 4 && sv.records.heads === 0 && sv.records.longestRun === 0, 'records are cleaned on load');
-  let beat = recordRun(sv, { streak: 6, playT: 300, heads: 10, knife: 2, bosses: 1, extracted: true, wave: 10 });
-  check(beat.join() === 'streak,longest,extract' && sv.records.bestStreak === 6 && sv.records.longestRun === 300 && sv.records.extractWave === 10, 'a run that beats the records says which');
-  beat = recordRun(sv, { streak: 3, playT: 50, heads: 5, knife: 0, bosses: 0, extracted: false, wave: 12 });
-  check(!beat.length && sv.records.heads === 15 && sv.records.knife === 2 && sv.records.bosses === 1 && sv.records.extractWave === 10, 'totals add up; an ordinary run beats nothing (and dying is no extraction)');
+  let beat = recordRun(sv, { streak: 6, playT: 300, heads: 10, knife: 2, bosses: 1, wave: 10 });
+  check(beat.join() === 'streak,longest' && sv.records.bestStreak === 6 && sv.records.longestRun === 300, 'a run that beats the records says which');
+  beat = recordRun(sv, { streak: 3, playT: 50, heads: 5, knife: 0, bosses: 0, wave: 12 });
+  check(!beat.length && sv.records.heads === 15 && sv.records.knife === 2 && sv.records.bosses === 1, 'totals add up; an ordinary run beats nothing');
+  const old = { records: { extractWave: 20 } }; initRecords(old); check(old.records.extractWave === 20, 'an old save keeps its extraction record (from when there was one)');
   check(clock(65) === '1:05' && clock(600) === '10:00', 'run lengths read as minutes and seconds');
 }
 

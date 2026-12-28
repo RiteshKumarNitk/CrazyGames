@@ -1,6 +1,6 @@
 // Browser checks of the built game (npm run e2e): starts its own server for dist/, opens Chrome headless with a
 // software renderer, and plays through what the Node tests cannot see: a desktop wave, the phone controls, the
-// second chance, extraction, graphics and screen sizes, an old save, and the newer pieces (weekly row, the Howler,
+// second chance, endless waves, graphics and screen sizes, an old save, and the newer pieces (weekly row, the Howler,
 // danger arrows and subtitles), and the player's own controls (phone layout editor, key rebinding). Needs Google Chrome; set CHROME_PATH if it is somewhere else.
 // Exit code 0 when everything passes. Frame times here come from a software renderer and mean nothing for phones.
 import { spawn } from 'node:child_process';
@@ -255,26 +255,36 @@ const scenarios = {
     check(!errs.length, `telemetry: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
-  async extraction() {
+  // endless: a boss wave ends like any other (cards, a break, the next wave), nothing asks the player to stop; from
+  // wave 30 both bosses come, and past wave 10 a bite hurts more (RAMP in waves.js)
+  async endless() {
     const { page, errs } = await open({ save: { coins: 100, best: 12 } });
     await play(page);
-    await page.evaluate(() => { const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; D.wave(10); });
-    const s1 = await clearWave(page);
-    check(s1 === 'extract', `extraction: offered after the boss wave (state ${s1})`);
-    const r = await page.evaluate(async () => {
-      const D = window.__dbg, bonus = +document.getElementById('extBonus').textContent;
-      document.getElementById('btnExtract').click(); await new Promise((res) => setTimeout(res, 300));
-      return { bonus, state: D.state, won: document.getElementById('dead').classList.contains('won'), title: document.getElementById('deadT').textContent, counted: D.save.metrics.extracted };
+    const after = async (n) => {
+      await page.evaluate((w) => { const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; D.wave(w); }, n);
+      const boss = await page.evaluate(() => { const D = window.__dbg; return { kinds: D.run.queue.filter((t) => t === 'boss' || t === 'howler'), banner: document.getElementById('banner').textContent }; });
+      await clearWave(page); // then the cards (a boss's slow motion stretches the moment before them)
+      const s = await page.evaluate(() => { const D = window.__dbg; for (let i = 0; i < 1200 && D.state === 'play' && D.run.phase === 'cleared'; i++) D.step(1); return D.state; });
+      await page.keyboard.press('Digit1'); await sleep(200); await page.evaluate(() => window.__dbg.step(2));
+      const br = await page.evaluate(() => ({ state: window.__dbg.state, phase: window.__dbg.run.phase }));
+      await page.keyboard.press('KeyN'); await sleep(200); await page.evaluate(() => window.__dbg.step(2));
+      const next = await page.evaluate(() => ({ state: window.__dbg.state, wave: window.__dbg.run.wave, phase: window.__dbg.run.phase }));
+      return { boss, s, br, next };
+    };
+    for (const n of [10, 20]) {
+      const r = await after(n);
+      check(r.boss.kinds.length === 1 && r.s === 'cards' && r.br.state === 'play' && r.br.phase === 'break' && r.next.wave === n + 1 && r.next.phase === 'fight', `endless: boss wave ${n} ends like any wave: cards, a break, then wave ${n + 1} (${JSON.stringify(r)})`);
+    }
+    const r30 = await after(30);
+    check(r30.boss.kinds.length === 2 && r30.boss.kinds.includes('boss') && r30.boss.kinds.includes('howler') && /follows/.test(r30.boss.banner) && r30.s === 'cards' && r30.next.wave === 31, `endless: wave 30 brings both bosses and goes on to wave 31 (${JSON.stringify(r30.boss)})`);
+    const bite = await page.evaluate(() => {
+      const D = window.__dbg, P = D.player; D.run.queue.length = 0; for (const z of D.zombies) if (z.alive) D.hit(z, 1e7, true); D.step(1); P.maxHp = P.hp = 1000;
+      const z = D.spawn('walker', 1.2); let t = 0; while (P.hp === 1000 && t++ < 400) D.step(1);
+      return { lost: +(1000 - P.hp).toFixed(2), dmgMul: D.run.W.dmgMul, speedMul: D.run.W.speedMul, wave: D.run.wave };
     });
-    check(r.bonus > 0 && r.state === 'dead' && r.won && r.title.startsWith('EXTRACTED') && r.counted === 1, `extraction: Extract ends the run as a win with +${r.bonus} coins`);
-    await page.evaluate(() => document.getElementById('btnRetry').click());
-    await page.waitForFunction(() => window.__dbg.state === 'play', { timeout: 30000 }).catch(() => {});
-    check(await page.evaluate(() => window.__dbg.state === 'play' && !window.__dbg.run.extracted), 'extraction: Retry starts a new run');
-    await page.evaluate(() => { const D = window.__dbg; D.player.maxHp = D.player.hp = 1e9; D.wave(10); });
-    await clearWave(page);
-    const k = await page.evaluate(async () => { document.getElementById('btnKeepFighting').click(); await new Promise((res) => setTimeout(res, 300)); return window.__dbg.state; });
-    check(k === 'cards', 'extraction: Keep fighting goes on to the upgrade cards');
-    check(!errs.length, `extraction: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
+    check(Math.abs(bite.lost - 10 * bite.dmgMul) < 0.05 && bite.dmgMul > 1.4 && bite.speedMul > 1.1, `endless: on wave ${bite.wave} a walker's bite takes ${bite.lost} (10 x${bite.dmgMul.toFixed(2)}), and zombies move x${bite.speedMul.toFixed(3)}`);
+    check(!(await page.evaluate(() => !!document.getElementById('extract') || /CHOPPER|Extract now/i.test(document.body.innerHTML))), 'endless: there is no extraction screen left anywhere in the page');
+    check(!errs.length, `endless: no page errors${errs.length ? `: ${errs[0]}` : ''}`);
     await page.close();
   },
   // graphics presets x camera views x screen sizes: a wave runs without errors; the app going to the background

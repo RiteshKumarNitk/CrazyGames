@@ -1,7 +1,9 @@
 // The wave table: which zombies come in wave n, how many, how tough, and whether it is night.
 // New types are introduced one at a time; every 3rd wave is a night, every 5th a horde, every 10th a boss
 // (the Abomination; every 20th it is the Howler instead). Hounds come in packs of PACK, more of them at night.
-// Endless: counts, mix and health keep growing after the table runs out.
+// Endless: there is no last wave and nothing asks the player to stop. Counts, mix and health keep growing after the
+// table runs out, and past wave 10 every wave also hits harder and moves faster (RAMP); from wave 30 a boss wave
+// brings both bosses.
 
 export const INTRO = { 2: 'runner', 4: 'spitter', 5: 'brute', 6: 'bloater', 7: 'hound', 8: 'climber', 9: 'screamer', 11: 'firefighter', 12: 'alpha' };
 export const alphaChance = (e) => (e < 12 ? 0 : Math.min(0.5, 0.25 + 0.02 * (e - 12))); // the share of packs an Alpha leads
@@ -10,6 +12,12 @@ export const isNight = (n) => n > 0 && n % 3 === 0;
 export const isBoss = (n) => n > 0 && n % 10 === 0;
 export const bossFor = (n) => (n % 20 === 0 ? 'howler' : 'boss'); // which boss a boss wave brings
 export const isHorde = (n) => n > 0 && n % 5 === 0 && !isBoss(n);
+// e: how hard the wave plays (its number, plus a mode's offset). dmg and speed per wave past `from`; speed stops at
+// +speedMax; from wave twinBoss a boss wave brings both bosses, the second a while after the first
+export const RAMP = { from: 10, dmg: 0.02, speed: 0.005, speedMax: 0.15, twinBoss: 30, second: 0.35 };
+export const rampDmg = (e) => 1 + RAMP.dmg * Math.max(0, e - RAMP.from);
+export const rampSpeed = (e) => 1 + Math.min(RAMP.speedMax, RAMP.speed * Math.max(0, e - RAMP.from));
+export const bossesFor = (n) => (!isBoss(n) ? [] : n >= RAMP.twinBoss ? [bossFor(n), bossFor(n) === 'boss' ? 'howler' : 'boss'] : [bossFor(n)]);
 
 // The break before wave n counts down by itself (Start wave or N brings the wave sooner). Before the first wave of a
 // run (a random landing to look round) and before a hard wave (a boss, a horde, nightfall) it lasts a minute: time
@@ -53,11 +61,13 @@ export function waveSpec(n, r = Math.random, R = null) {
   if (intro === 'hound') for (let j = 1; j <= PACK; j++) queue[j] = 'hound'; // the first pack comes early
   else if (intro === 'alpha') { queue[1] = 'alpha'; for (let j = 2; j <= PACK + 1; j++) queue[j] = 'hound'; } // and the first Alpha with its pack
   else if (intro && intro !== 'brute') { queue[1] = intro; queue[4] = intro; }
-  const bossKind = boss ? bossFor(n) : null;
+  const bosses = bossesFor(n), bossKind = bosses[0] || null;
   if (boss) queue.splice(2, 0, bossKind); // the boss rises early; the rest keep coming
+  if (bosses[1]) queue.splice(Math.max(3, Math.floor(queue.length * RAMP.second)), 0, bosses[1]); // the second one a while later
   return {
-    n, night, horde, boss, bossKind, intro, queue,
+    n, night, horde, boss, bossKind, bosses, intro, queue,
     hpMul: (1 + Math.max(0, e - 6) * 0.06) * (R ? R.zombieHp : 1),
+    dmgMul: rampDmg(e), speedMul: rampSpeed(e),
     maxAlive: Math.min(10 + e * 2, 36),
     spawnGap: Math.max(0.18, 0.7 - e * 0.03),
   };

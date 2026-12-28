@@ -278,12 +278,7 @@ export function reviveOffer({ wave, mode, revived, coins, adReady }) {
   return { ad: !!adReady, coins: canPay, cost };
 }
 
-// ------------------------------------------------------------------ extraction
-// After each boss wave (10, 20, ...) a helicopter can take you out: the run ends with a bonus of half the coins it
-// earned, or you keep fighting for a higher wave and the next, bigger chance. Not in the daily challenge.
-export const EXTRACT = { share: 0.5, per10: 50 };
-export const extractOffered = (W, mode) => !!(W && W.boss) && mode !== 'daily';
-export const extractBonus = (runCoins, wave) => Math.round(Math.max(0, runCoins) * EXTRACT.share + EXTRACT.per10 * Math.floor(wave / 10));
+
 // what a midgame ad may follow: a Retry after a run of 90 s or more in which no rewarded ad played
 export const MIDGAME = { minPlay: 90 };
 // own: our own minimum play time first (CrazyGames); on Playgama the Bridge alone spaces interstitials
@@ -308,7 +303,8 @@ export const FIRST_ZOMBIE = { at: 5, minD: 16, maxD: 22, until: 25, screen: { le
 export const firstZombieFor = (S, C, from) => !C && from <= 1 && !(S.best > 0) && !(S.kills > 0);
 // the player's first kill ever pays a bonus (save.firstKill, set by initTips: true for a save with a kill or a best wave)
 export const FIRST_KILL = { coins: 50 };
-// searched: cupboards opened; boarded: doorways boarded up; breaks, breakS: breaks between waves and their seconds;
+// extracted: helicopter lifts out of older builds (there is no extraction now: the game never ends; kept so old saves
+// keep their count). searched: cupboards opened; boarded: doorways boarded up; breaks, breakS: breaks between waves and their seconds;
 // straggle: stragglers that came in a long break; unbuilt: barricades the player took down
 export const METRIC_KEYS = ['runs', 'revOffer', 'revAd', 'revCoins', 'revNo', 'extracted', 'midAds', 'searched', 'boarded', 'breaks', 'breakS', 'straggle', 'unbuilt'];
 export function initMetrics(S) {
@@ -322,17 +318,18 @@ export function initMetrics(S) {
 
 // ------------------------------------------------------------------ records (Missions > Records)
 // lifetime records kept in the save; recordRun folds one finished run in and returns the ones it beat
+// (extractWave: from older builds, which had a helicopter out after a boss wave; kept, never changed now)
 export const RECORD_KEYS = ['bestStreak', 'longestRun', 'heads', 'knife', 'bosses', 'extractWave'];
 export function initRecords(S) {
   const r = S.records && typeof S.records === 'object' ? S.records : {};
   S.records = {}; for (const k of RECORD_KEYS) S.records[k] = Number.isFinite(r[k]) && r[k] >= 0 ? r[k] : 0;
 }
-// run: { streak, playT (s), heads, knife, bosses, extracted, wave }
+// run: { streak, playT (s), heads, knife, bosses, wave }
 export function recordRun(S, run) {
   const R = S.records, beat = [];
   if (run.streak > R.bestStreak && run.streak > 2) { R.bestStreak = run.streak; beat.push('streak'); }
   if (run.playT > R.longestRun && run.playT >= 60) { R.longestRun = Math.round(run.playT); beat.push('longest'); }
-  if (run.extracted && run.wave > R.extractWave) { R.extractWave = run.wave; beat.push('extract'); }
+
   R.heads += run.heads || 0; R.knife += run.knife || 0; R.bosses += run.bosses || 0;
   return beat;
 }

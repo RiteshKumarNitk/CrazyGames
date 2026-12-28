@@ -13,7 +13,7 @@ export const EVENTS = {
   tutorial_step: ['step_id', 'step_index'],
   tutorial_completed: [],
   tutorial_skipped: ['step_id', 'step_index'],
-  // a run starts (Play, Retry or Continue) and how it ended: died, extracted (the win) or quit from the pause menu
+  // a run starts (Play, Retry or Continue) and how it ended: died, or quit from the pause menu (there is no last wave to win)
   run_started: ['mode', 'difficulty', 'class', 'continued', 'first_run', 'first_zombie'],
   first_kill: ['sec', 'early', 'head'],
   run_ended: ['result', 'mode', 'difficulty', 'wave', 'duration_sec', 'revived'],

@@ -441,9 +441,9 @@ export class MissionsPanel {
 export function recordRows(S) {
   const R = S.records || {}, M = S.metrics || {}, d = S.daily || {}, v = (n) => (n ? n : '-');
   const groups = [
-    ['Waves', [['Best wave, Classic', v(S.best)], ['Best wave, Endless Nights', v(S.bestNights)], ['Best daily wave', v(d.best)], ['Highest extraction', R.extractWave ? `wave ${R.extractWave}` : '-']]],
+    ['Waves', [['Best wave, Classic', v(S.best)], ['Best wave, Endless Nights', v(S.bestNights)], ['Best daily wave', v(d.best)]]],
     ['Fighting', [['Zombies killed', S.kills || 0], ['Headshots', R.heads || 0], ['Bosses beaten', R.bosses || 0], ['Knife kills', R.knife || 0], ['Best kill streak', R.bestStreak ? `x${R.bestStreak}` : '-']]],
-    ['Runs', [['Runs played', M.runs || 0], ['Longest run', R.longestRun ? clock(R.longestRun) : '-'], ['Extractions', M.extracted || 0], ['Second chances used', (M.revAd || 0) + (M.revCoins || 0)]]],
+    ['Runs', [['Runs played', M.runs || 0], ['Longest run', R.longestRun ? clock(R.longestRun) : '-'], ['Second chances used', (M.revAd || 0) + (M.revCoins || 0)]]],
     ['Exploring', [['Cupboards searched', M.searched || 0], ['Doorways boarded up', M.boarded || 0], ['Barricades taken down', M.unbuilt || 0], ['Average break', M.breaks ? clock(Math.round(M.breakS / M.breaks)) : '-']]],
   ];
   const L = Object.values(S.landings || {}).filter((e) => e.runs).sort((a, b) => b.runs - a.runs);

@@ -113,7 +113,7 @@ export function finishDaily(save, wave, key = todayKey()) {
 // ---------------------------------------------------------------- a saved run: quitting keeps it, Continue picks it up
 // The game writes save.cont at the start of every break between waves (and when the player quits during one):
 // the wave reached, cards, guns and ammo, health, grenades, where the player stood. Quitting mid-wave goes back to
-// the break before it. Dying or extracting ends the run and clears it. A daily run only continues on the same day.
+// the break before it. Dying ends the run and clears it (there is no last wave). A daily run only continues on the same day.
 export const CONT_V = 1;
 export function savedRun(S, key = todayKey()) {
   const C = S && S.cont;

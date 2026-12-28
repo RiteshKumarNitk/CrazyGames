@@ -12,6 +12,7 @@ import { Player } from './player.js';
 import { Zombie, findSpawn, findAhead, spawnOk, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx, SLEEP, HELMET_PASS } from './zombies.js';
 import { buildZombieRig, KINDS, zombieWarmer, poolStats, setZombieGore } from './zombieModel.js';
 import { waveSpec, bossFor, PACK, breakFor, BREAK } from './waves.js';
+const waveDmg = () => (run.W && run.W.dmgMul) || 1; // past wave 10 every wave hits a little harder (RAMP in waves.js)
 import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, todayKey, weeklyMutator, initWeekly, finishWeekly, weekKey, WEEKLY_UNLOCK, WEEKLY_GOAL, WEEKLY, CONT_V, savedRun } from './modes.js';
 import { initMissions, track as trackMission, missionText } from './missions.js';
 import { Camp, initCamp, MED_HPS, TOWER_RANGE } from './camp.js';
@@ -40,7 +41,7 @@ import { syncUnlocks, GUN_SKINS, skinUnlocked } from './shop.js';
 import { resolveGfx, GFX } from './env/quality.js';
 import { Environment } from './env/index.js';
 import { WEATHER } from './env/weather.js';
-import { FIRST_ZOMBIE, firstZombieFor, FIRST_KILL, emberRate, sleepersFor, DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, meleeStats, batteryStep, torchLevel, BARRICADE, barricadeRefund, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, extractOffered, extractBonus, midgameOk, initMetrics, initRecords, recordRun } from './gameplay.js';
+import { FIRST_ZOMBIE, firstZombieFor, FIRST_KILL, emberRate, sleepersFor, DIFFICULTY, applyDifficulty, CLASSES, classOf, aimTarget, assistStep, MELEE, meleeTargets, meleeStats, batteryStep, torchLevel, BARRICADE, barricadeRefund, Barricades, FLARE, Flares, lureFor, Objective, objectiveWave, objectiveKind, REVIVE, reviveOffer, midgameOk, initMetrics, initRecords, recordRun } from './gameplay.js';
 import { DropShip } from './heli.js';
 import { Haptics } from './haptics.js';
 import { Tips, initTips, Tutorial, TUTORIAL, TUT_DONE } from './tips.js';
@@ -96,7 +97,7 @@ function waveData() {
   const R = run.rules || {}, inWave = run.phase === 'fight' || run.phase === 'cleared';
   return { step_id: 'wave', step_index: inWave ? Math.max(1, run.wave) : run.wave + 1, mode: R.mode, difficulty: R.difficulty || save.difficulty, wave_type: inWave ? waveType(run.W) : waveType(null, run.breakWhy) };
 }
-// a run is over (died, extracted, quit): its last event and whatever play the performance window holds
+// a run is over (died, quit): its last event and whatever play the performance window holds
 function runEnded(result) {
   const R = run.rules || {};
   telemetry.event('run_ended', { result, mode: R.mode, difficulty: R.difficulty || save.difficulty, wave: Math.max(1, run.wave), duration_sec: Math.round(run.playT || 0), revived: !!run.revived });
@@ -274,7 +275,7 @@ async function boot() {
     get zombies() { return zombies; }, get heli() { return dropShip; }, dogPack: () => placeDogPack(), slay: (z) => { if (z.damage(1e6, null, true)) killReward(z, true, 'debug'); }, get ground() { return ground; }, get run() { return run; }, get renderer() { return renderer; }, pool: poolStats, res: RES, get arena() { return arena; }, wave: (n) => startWave(n),
     // collision shapes within r metres drawn as orange outlines at knee height (and again at head height)
     solidsView: (cx, cz, r = 40) => { const S = ground.solids, v = []; for (const o of S.S) { if (Math.hypot(o.x - cx, o.z - cz) > r) continue; const y = ground.height(o.x, o.z); const pts = []; if (o.k === 0) for (let i = 0; i <= 16; i++) { const a = (i / 16) * 6.283; pts.push([o.x + Math.cos(a) * o.r, o.z + Math.sin(a) * o.r]); } else for (const [u, w] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) { const lu = u * o.hx, lw = w * o.hz; pts.push([o.x + lu * o.c + lw * o.s, o.z - lu * o.s + lw * o.c]); } for (const h of [0.5, 1.6]) for (let i = 1; i < pts.length; i++) v.push(pts[i - 1][0], y + h, pts[i - 1][1], pts[i][0], y + h, pts[i][1]); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); const m = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xff7a00, depthTest: false })); m.renderOrder = 999; scene.add(m); return m; },
-    spots: () => env && env.props && env.props.spots, blobs: () => blobs, gp: () => ({ barricades, flares, objective, haptics, meleeCool, autoShot, torchOn }), tips: () => tips, get state() { return state; }, kill: () => { player.hp = 0; gameOver(); }, revive: { ad: () => reviveAd(), coins: () => reviveCoins(), no: () => reviveDecline() }, extract: { now: () => extractNow(), fight: () => keepFighting(), show: () => showExtract() }, retry: () => retryRun(), melee: () => doMelee(), roll: () => doRoll(), build: () => buildBarricade(), flare: () => throwFlare(), torch: () => toggleTorch(), objDone: () => objectiveDone(), get save() { return save; }, get camera() { return camera; }, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
+    spots: () => env && env.props && env.props.spots, blobs: () => blobs, gp: () => ({ barricades, flares, objective, haptics, meleeCool, autoShot, torchOn }), tips: () => tips, get state() { return state; }, kill: () => { player.hp = 0; gameOver(); }, revive: { ad: () => reviveAd(), coins: () => reviveCoins(), no: () => reviveDecline() },  retry: () => retryRun(), melee: () => doMelee(), roll: () => doRoll(), build: () => buildBarricade(), flare: () => throwFlare(), torch: () => toggleTorch(), objDone: () => objectiveDone(), get save() { return save; }, get camera() { return camera; }, get houses() { return houses; }, corpses: () => corpses, fx: () => fx, sfx: () => sfx, hud: () => hud, touch: () => touch,
     hit: (z, dmg, head = false) => { const d = new THREE.Vector3().subVectors(z.pos, player.pos).setY(0).normalize(); const p = head ? z.headPoint(new THREE.Vector3()) : z.center(new THREE.Vector3()); const k = z.damage(dmg, d, head); fx.hit(p, d, { head, kill: k, kind: z.type }); return k; },
     step: (n = 1) => { for (let i = 0; i < n; i++) { update(1 / 30); fx.update(1 / 30); } },
     // environment checks: weather by name, time of day (0 day .. 0.5 sunset .. 1 night), a fixed camera, the env itself
@@ -302,7 +303,7 @@ function makeScene() {
 
 // ------------------------------------------------------------------ screens
 function show(id) {
-  for (const o of ['title', 'pause', 'dead', 'cards', 'revive', 'extract']) $(o).classList.toggle('hidden', o !== id);
+  for (const o of ['title', 'pause', 'dead', 'cards', 'revive']) $(o).classList.toggle('hidden', o !== id);
   document.body.classList.toggle('playing', id === null);
   if (touch) { touch.setEnabled(id === null && state === 'play'); if (id !== null) { fireHeld = false; aiming = false; touch.setAim(false); } }
 }
@@ -325,7 +326,7 @@ function initSettings(S) {
   initKeys(S); // Settings > Keys (computers)
   S.tPos = cleanPos(S.tPos); // Settings > Button layout (phones)
   initRecords(S); // lifetime records (Missions > Records)
-  initMetrics(S); // local counters (revives, extractions, ads) for tuning
+  initMetrics(S); // local counters (revives, ads, searches) for tuning
   S.aimAssist = S.aimAssist !== false; S.autoFire = S.autoFire === true; S.haptics = S.haptics !== false; S.cover = S.cover === true; S.battery = S.battery === true;
   if (DEBUG && ['first', 'third'].includes(params.get('view'))) S.view = params.get('view');
 }
@@ -464,7 +465,7 @@ function startRun(mode = 'classic', C = null) {
   Object.assign(run, { wave: 0, W: null, queue: [], phase: 'break', toSpawn: 0, maxAlive: 0, spawnT: 0, breakT: 2.5, cardT: 0, kills: 0, heads: 0, shots: 0, hits: 0, coins: 0, burnT: 0, done: [], spawnTier: {}, relocated: 0, idleT: 0, straggleT: 0, straggleMsg: false, pack: null });
   run.grenades = run.rules.grenades ?? 1 + save.camp.bench;
   Object.assign(run, { walked: 0, breakShots: 0, breakSearch: 0 }); update.lastP = null;
-  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, helmTip: false, screamTip: false, screams: 0, screamWoke: 0, alpha: null, alphaWarn: null, revived: false, adWatched: false, ended: false, lastBy: null, playT: 0, streak: 0, bestStreak: 0, lastKillT: -99, knife: 0, bosses: 0, extracted: false, extractBonus: 0 });
+  Object.assign(run, { flares: 0, battery: 1, lastHit: -99, battWarn: 1, buildHint: false, helmTip: false, screamTip: false, screams: 0, screamWoke: 0, alpha: null, alphaWarn: null, revived: false, adWatched: false, ended: false, lastBy: null, playT: 0, streak: 0, bestStreak: 0, lastKillT: -99, knife: 0, bosses: 0 });
   if (C) { // back where the player left it: the same break, cards, guns, health and barricades
     run.wave = C.wave; Object.assign(run, C.r || {}); run.landId = C.land || 'camp';
     run.grenades = C.grenades ?? run.grenades; run.flares = C.flares || 0; run.battery = C.battery ?? 1;
@@ -654,7 +655,7 @@ function gameOver() {
 }
 // the game-over screen: best waves, missions, coins (after the second chance was turned down, or with none)
 function finishRun(delay = 900) {
-  if (!run.ended) { run.ended = true; runEnded(run.extracted ? 'extracted' : 'died'); }
+  if (!run.ended) { run.ended = true; runEnded('died'); }
   state = 'dead'; delete save.cont;
   if (!DEMO) landingStat(run.landId, (L) => { L.best = Math.max(L.best, run.wave); });
   const reached = Math.max(1, run.wave), cleared = Math.max(0, run.phase === 'fight' ? reached - 1 : reached);
@@ -665,12 +666,11 @@ function finishRun(delay = 900) {
   let weekBonus = 0;
   if (run.mut) { weekBonus = finishWeekly(save, reached); run.coins += weekBonus; }
   save.kills += run.kills;
-  const beat = recordRun(save, { streak: run.bestStreak, playT: run.playT, heads: run.heads, knife: run.knife, bosses: run.bosses, extracted: run.extracted, wave: reached });
+  const beat = recordRun(save, { streak: run.bestStreak, playT: run.playT, heads: run.heads, knife: run.knife, bosses: run.bosses, wave: reached });
   missionsDone(trackMission(save, 'wave', { value: reached }));
   Platform.save(save);
-  $('deadT').innerHTML = run.extracted ? 'EXTRACTED<span class="ok">ALIVE</span>' : 'SURVIVOR<span>ELIMINATED</span>';
-  $('dead').classList.toggle('won', run.extracted);
-  $('deadSub').textContent = run.extracted ? `Flown out after wave ${reached} in ${modeName(R)}` : `Overrun on wave ${reached} in ${modeName(R)}`;
+  $('deadT').innerHTML = 'SURVIVOR<span>ELIMINATED</span>';
+  $('deadSub').textContent = `Overrun on wave ${reached} in ${modeName(R)}`;
   const bestNow = R.mode === 'daily' ? save.daily.best : save[key];
   const acc = run.shots ? Math.round((100 * run.hits) / run.shots) : 0;
   const picked = Object.values(stats.picks).reduce((a, b) => a + b, 0);
@@ -678,11 +678,11 @@ function finishRun(delay = 900) {
   if (dailyBonus) notes.push(`<span>Daily goal reached <b>+${dailyBonus}</b> coins</span>`);
   if (weekBonus) notes.push(`<span>Weekly goal reached <b>+${weekBonus}</b> coins</span>`);
   else if (run.mut && !save.weekly.claimed) notes.push(`<span>${run.mut.name}: reach wave <b>${WEEKLY_GOAL}</b> for the weekly coins</span>`);
-  if (run.extracted) notes.push(`<span>Extraction bonus <b>+${run.extractBonus}</b> coins</span>`);
+
   if (newBest && R.mode !== 'daily' && prevBestFor > 0) notes.push(`<span><b>+${reached - prevBestFor}</b> waves past your best</span>`);
   if (run.bestStreak > 2) notes.push(`<span>Best streak <b>x${run.bestStreak}</b></span>`);
   if (run.knife) notes.push(`<span>Knife kills <b>${run.knife}</b></span>`);
-  for (const k of beat) notes.push(`<span class="record">${{ streak: 'Best streak ever', longest: 'Longest run ever', extract: 'Highest extraction' }[k]}</span>`);
+  for (const k of beat) notes.push(`<span class="record">${{ streak: 'Best streak ever', longest: 'Longest run ever' }[k]}</span>`);
   if (R.mode === 'classic' && prevBest < NIGHTS_UNLOCK && reached >= NIGHTS_UNLOCK) notes.push('<span><b>Endless Nights unlocked</b></span>');
   if (save.tipsOn && save.cls === 'none' && !save.tips.classes && R.mode !== 'daily' && reached >= 2) { save.tips.classes = true; Platform.save(save); notes.push('<span>Tip: pick a class (Medic, Engineer or Scout) under the modes, next to Play</span>'); }
   $('deadBest').innerHTML = `${newBest ? '<span class="record">New record</span>' : ''}<span>Best wave <b>${bestNow}</b></span><span>Accuracy <b>${acc}%</b></span><span>Upgrade cards <b>${picked}</b></span>${notes.join('')}`;
@@ -851,7 +851,7 @@ function startWave(n) {
   run.waveT0 = run.playT; telemetry.event('progression_started', waveData());
   run.maxAlive = Math.min(W.maxAlive, Platform.device === 'desktop' ? 40 : 20);
   run.spawnT = 0.5;
-  ZOMBIE_MODS.speed = (W.night ? 1.15 : 1) * run.rules.zombieSpeed;
+  ZOMBIE_MODS.speed = (W.night ? 1.15 : 1) * run.rules.zombieSpeed * (W.speedMul || 1); // past wave 10 a little faster each wave
   dayNight.set(W.night);
   if (!(DEBUG && WEATHER[params.get('weather')])) env.weatherForWave(n, W); // scenery only: the wave is the same in any weather
   sfx.wave();
@@ -862,7 +862,8 @@ function startWave(n) {
   }
   const intro = W.intro && TYPES[W.intro];
   const title = `Wave ${n}${W.horde ? ' \u00B7 Horde!' : W.boss ? ' \u00B7 BOSS' : ''}`;
-  if (W.boss) { const B = TYPES[W.bossKind || bossFor(n)]; banner(title, `${B.name} rises. ${B.tip}`, 4); sfx.roar(0.5); }
+  if (W.boss && W.bosses && W.bosses.length > 1) { const [A, B] = W.bosses.map((k) => TYPES[k]); banner(title, `${A.name} rises, and ${B.name} follows. Aim for the heads.`, 4); sfx.roar(0.5); }
+  else if (W.boss) { const B = TYPES[W.bossKind || bossFor(n)]; banner(title, `${B.name} rises. ${B.tip}`, 4); sfx.roar(0.5); }
   else if (intro) banner(title, `New zombie: ${intro.name}. ${intro.tip}`, 3.6);
   else banner(title, n === 1 ? (touch ? 'Stick to move \u00B7 drag to aim \u00B7 Fire to shoot \u00B7 tap the map to open it' : `${K('up')}${K('left')}${K('down')}${K('right')} move \u00B7 mouse aim \u00B7 click shoot \u00B7 ${K('reload')} reload \u00B7 ${K('map')} map`) : `${run.toSpawn} zombies incoming${W.night ? ' \u00B7 night: they are faster' : ''}`, 2.4);
 }
@@ -888,7 +889,7 @@ function updateWaves(dt) {
   }
   if (run.phase === 'cleared') {
     run.cardT -= dt;
-    if (run.cardT <= 0) { if (extractOffered(run.W, run.rules.mode) && !DEMO) showExtract(); else showCards(); }
+    if (run.cardT <= 0) showCards(); // after every wave, a boss wave too: there is no last wave and nothing asks to stop
     return;
   }
   const alive = waveAlive();
@@ -922,23 +923,7 @@ function updateWaves(dt) {
     banner(`Wave ${run.wave} cleared!`, `+${b} coins${run.W.night ? ' (night bonus)' : ''}`, 2);
   }
 }
-// after a boss wave: take the helicopter out with a bonus, or keep fighting (then the cards as usual)
-function showExtract() {
-  state = 'extract'; fireHeld = false; aiming = false;
-  if (document.pointerLockElement) document.exitPointerLock();
-  const bonus = extractBonus(run.coins, run.wave);
-  $('extBonus').textContent = bonus; $('extNext').textContent = run.wave + 10;
-  $('banner').classList.remove('show'); bannerT = 0; toastT = 0; $('toast').classList.remove('show');
-  show('extract'); sfx.card(0); caps.clear();
-}
-function extractNow() {
-  if (state !== 'extract') return;
-  const bonus = extractBonus(run.coins, run.wave);
-  save.coins += bonus; run.coins += bonus; run.extracted = true; run.extractBonus = bonus; save.metrics.extracted++;
-  sfx.coin(); Platform.gameplayStop();
-  finishRun(0);
-}
-function keepFighting() { if (state !== 'extract') return; state = 'play'; show(null); last = performance.now(); showCards(); }
+
 // three upgrade cards; the game waits while the player picks
 function showCards() {
   offer = drawCards(stats, { hurt: 1 - player.hp / player.maxHp });
@@ -1309,7 +1294,7 @@ function alphaWarning(camDir) {
 function caption(key, z = null) { if (save.subs && state === 'play') caps.say(true, key, z ? viewAngle(player.pos.x, player.pos.z, player.yaw, z.pos.x, z.pos.z) : null); }
 function acidHit(dmg, burn) {
   if (state !== 'play') return;
-  if (burn) { if (player.safe) return; run.lastBy = 'acid'; player.damage(dmg * (run.rules.zombieDmg || 1)); run.lastHit = time; run.burnT -= 1 / 60; if (run.burnT <= 0) { run.burnT = 0.35; sfx.sizzle(); hud.hurt(); } if (player.hp <= 0) gameOver(); }
+  if (burn) { if (player.safe) return; run.lastBy = 'acid'; player.damage(dmg * (run.rules.zombieDmg || 1) * waveDmg()); run.lastHit = time; run.burnT -= 1 / 60; if (run.burnT <= 0) { run.burnT = 0.35; sfx.sizzle(); hud.hurt(); } if (player.hp <= 0) gameOver(); }
   else { sfx.splash(0.35); zombieAttack(null, dmg); }
 }
 function hitmark(kind) { hud.hit(kind); }
@@ -1328,7 +1313,7 @@ function zombieAttack(z, dmg, blast = false) {
   if (state !== 'play') return;
   if (z && z.lured && !blast) return; // it is biting at a flare
   if (player.safe) return; // mid-roll: it missed
-  dmg *= run.rules.zombieDmg || 1;
+  dmg *= (run.rules.zombieDmg || 1) * waveDmg();
   run.lastBy = z && z.type ? z.type : 'acid'; // what hurt the player last (a zombie's kind, or a spitter's acid), for the telemetry
   player.damage(dmg); run.lastHit = time;
   sfx.hurt(); shake = 0.5; haptics.fire('hurt');
@@ -1670,7 +1655,7 @@ function loop(now) {
   time += dt;
   adaptRes(Math.min(0.5, raw)); // the real frame time (dt is capped for the game)
   telemetry.frame(raw * 1000, state === 'play' && !document.hidden); // the performance sample counts only frames of play
-  if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive' && state !== 'extract') vm.render(renderer); return; } // debug: hold this moment
+  if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive') vm.render(renderer); return; } // debug: hold this moment
   if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1, ts = state === 'play' && !DEMO ? timeScale(dt) : 1, pts = ts < 1 ? playerScale(ts) : 1; for (let i = 0; i < n; i++) update(dt * ts, dt * pts); }
   else if (state === 'title') titleCam(dt);
   if (state !== 'play' && tut) tutFrame(); // paused, cards, the menu: the tutorial card goes away (update() is not running)
@@ -1690,7 +1675,7 @@ function loop(now) {
   if (fx) fx.update(dt);
   cullVeg(dt, camera.position);
   renderer.render(scene, camera);
-  if (player && player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive' && state !== 'extract') vm.render(renderer); // hands and gun on top (not once killed: the view falls to the ground)
+  if (player && player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive') vm.render(renderer); // hands and gun on top (not once killed: the view falls to the ground)
   // messages count real seconds (dt is capped at 0.05 s a frame, so at 5 fps a 4.5 s banner would stay 18 s and keep
   // the tutorial card waiting behind it); a frame after a long stall counts at most half a second
   const msgDt = Math.min(0.5, raw);
@@ -2016,7 +2001,7 @@ function bindInput() {
   click('btnResume', resumeGame);
   click('btnQuit', goHome);
   click('btnRetry', retryRun);
-  click('btnExtract', extractNow); click('btnKeepFighting', keepFighting);
+
   click('btnRevAd', reviveAd); click('btnRevCoins', reviveCoins); click('btnRevNo', reviveDecline);
   click('btnHome', goHome);
   click('btnDeadShop', () => { goHome(); openPanel('armory'); });

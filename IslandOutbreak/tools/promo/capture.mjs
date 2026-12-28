@@ -100,7 +100,6 @@ export async function capture({ root, url, format, work, log = console.log }) {
       await ev(() => { const D = window.__dbg, P = window.__P; P.clearAll(); P.idle(120); D.pickups.clear(); D.corpses().clear(); D.aim(false); D.hold(false); P.idle(20); });
       for (let k = 0; k < 6; k++) {
         const s = await ev(() => window.__dbg.state);
-        if (s === 'extract') { await ev(() => { window.__dbg.extract.fight(); window.__P.idle(15); }); continue; } // after the boss
         if (s !== 'cards') break;
         await page.keyboard.press('Digit1'); await ev(() => window.__P.idle(15)); // the upgrade cards
       }
