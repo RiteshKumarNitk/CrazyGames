@@ -153,6 +153,57 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   Playgama was 9.97 s). In headless Chrome the title runs at about half a frame a second, so the map takes 40-45 s to
   finish there (the e2e `menu` scenario waits for it); on a device it is a few seconds. Not tested: real phones, and
   how long the menu stalls when the zombies' shaders compile after it shows.
+- **Version 1.0.1 on `main`** (2026-12-28, the owner: "haan commit push karo, main mai merge karke upload karo"):
+  `feat/realistic-zombies` (with telemetry, the first zombie, endless, the survivor, the zombies, Continue per mode and
+  the sights; `5ffdf4e`) went to `main` as a fast-forward, then `f1f46ec` (`npm run version:patch`: 1.0.1, build 2).
+  Uploaded as `island-outbreak-1.0.1-b2` (`cmy7ebq1e0a9cp60h8ctjwsll`, build check PASSED, Bridge 2.5.3). The live
+  qualification page still runs `-recorded-sound` (1.0.0): launch steps show it OUTDATED (CHANGED). CI passed for `f1f46ec`
+  (run 52319532826, no FAIL or FLAKY).
+- The fifth QA run (2026-12-28, on `island-outbreak-1.0.1-b2`, 53 of 53, the owner: "QA zaroor chalao") failed only on
+  sensitive content, answered Yes truthfully (Blood off by default, no blood seen; the zombies now show rotten skin,
+  wounds and teeth; Blood can be switched on). No page error, no automation issue. Seen in it: the tutorial at 3.5 s, the
+  first zombie and its line at 6 s; an interstitial at Retry (the QA Tool passed `ad:interstitial:implemented` by
+  itself); none at Retry after a rewarded revive (by design); CONTINUE resumed the saved run at wave 2 after the
+  platform's muted reload, and storage restore showed CONTINUE "Wave 2 next" with the same coins; the 640 x 640 and
+  844 x 390 sweeps (eleven panels, Run setup and Unlocks too) found nothing off screen. The early-close rewarded
+  simulation again let the game's sound play under its dialog (opened and closed 34 ms apart; reported before).
+  **QA trap**: the old aim helper (top bone minus 0.35 m) missed the new hunched bodies (18% accuracy, a death in wave
+  1); aiming at the middle of the upper half of the bones cleared wave 1 in 16 s. One local note is wrong: the muted
+  reload's reason says wave 1, it was wave 2.
+- **1.0.1 published for qualification** (2026-12-28, the owner: "haan publish kar do boost abhi nhi new year par hai"):
+  publication `cmy7jkic007wxi70hi7hjvx4a` went PUBLISHED at 17:19 UTC; the live revision `cmy7jkmqu07qljf0h5zecnfqp` runs
+  `island-outbreak-1.0.1-b2`, content check PASSED. The update note (Playgama wants 80-500 characters, so the owner's
+  "Scarier zombies, endless waves, Continue in every mode, clearer sights" was written out): "The zombies look much
+  scarier now, and the waves never end, so see how far you can push. Continue works in every mode, and gun sights are
+  clear instead of black." The link `https://playgama.ai/play/jquq7atb6fozzv` now redirects to
+  `playgama.com/sandbox/game/jquq7atb6fozzv`. **Boost**: the owner wants the first free boost on New Year, not now;
+  `start_qualification_traffic` still needs their yes on the day. The 30-day unpublish clock counts from this publish.
+- **Covers from the owner's own picture** (2026-12-28, the owner: "cover image ye rakhna playgama par", then, after
+  covers made from the game were shown, "isi ko crop karo ... tumhare zombies joker lag rhe hai"). The owner made the
+  picture with an AI tool and said its terms allow commercial use (asked for rule 4.2.1). It is 1260 x 1000, a painted,
+  realistic, bloody zombie horde with "CAN YOU SURVIVE?" and an "ISLAND OUTBREAK" tag; it does not look like the game's
+  low-poly zombies, and rule 4.1.1 (realistic violence) covers covers too: the reviewer's call. No AI picture was made by
+  the agent (no such tool); the picture was only cut to the slots with ffmpeg into `release/playgama-covers-new/ai/`
+  (git-ignored): square 800 x 800 (`crop=1000:1000:30:0`), landscape 1920 x 1080 (`crop=1260:709:0:190`, scaled up 1.5x,
+  so a little soft), portrait 1080 x 1920 (the right part of the picture, a blurred top, and the text drawn again in
+  Impact: "CAN YOU / SURVIVE / THE NIGHT?" and the tag). Confirmed in the form (square `cmy7jzhj709v5i70hacyalhnh`,
+  landscape `cmy7jzhv509v8i70ha8nzg7gq`, portrait `cmy7jzi5i09vbi70hx45z0g0o`), replacing the game covers of 2026-12-23.
+  The covers step is DONE; the qualification page is CHANGED (OUTDATED) again: the live page gets the new covers only
+  with a new publish, which needs the owner's yes. The rejected covers made from the game are in
+  `release/playgama-covers-new/b/`.
+- **The owner's covers in the exact sizes** (2026-12-29, after asking which sizes are needed: "ye lo and ye cover image m
+  lagana sabhi games m"): three pictures from the owner's AI tool, 800 x 800, 1080 x 1920 and 1920 x 1080 (WebP), kept in
+  `release/covers-final/source/` and turned into JPG (Playgama takes PNG or JPEG only) without cropping or scaling. They
+  replaced the crops above in the form: square `cmy8b92tp1dgujp0hvpfhtznq`, portrait `cmy8b93331ck0km0hmyqpvtx2`,
+  landscape `cmy8b93d11ck3km0hwxxz7ee8`. Published with the same archive on 2026-12-29 (the owner: "haan commit push karo
+  aur publish bhi kar do"), with no update note (nothing changed in the game): publication `cmy8bg7qw1d5jkm0h44fguigx`
+  PUBLISHED at 06:19 UTC, live revision `cmy8bgbyn1d5xkm0hwq919ztl` on `island-outbreak-1.0.1-b2`, content check PASSED,
+  the page UNCHANGED against the form. The 30-day unpublish clock counts from this publish.
+  **CrazyGames** (docs.crazygames.com/requirements/game-covers, read 2026-12-29): landscape 1920 x 1080, portrait 2:3
+  800 x 1200, square 800 x 800, consistent across the three, and "Don't write anything else other than your game's
+  title": these covers carry "CAN YOU SURVIVE?", so CrazyGames needs versions with the title only. The owner sent them
+  the same day (the same scene, "ISLAND OUTBREAK" only, no border, in the exact sizes), kept as WebP in
+  `release/covers-crazygames/source/` and as JPG beside them. Uploading them to CrazyGames is the owner's, in its portal.
 - Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
   one question. Only the owner submits to moderation, in the console.
 
