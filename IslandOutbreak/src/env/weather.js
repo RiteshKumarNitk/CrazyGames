@@ -60,7 +60,8 @@ void main() { gl_FragColor = vec4(uCol, vA * uAlpha * (1.0 - 0.85 * vV)); }`;
 const DUST_VS = `
 attribute vec3 aBase;
 uniform float uTime; uniform vec3 uCam; uniform vec2 uWindD; uniform float uWindS; uniform float uScale; uniform float uSize; uniform float uBox;
-varying float vA;
+uniform vec3 uTorchP; uniform vec3 uTorchD; uniform float uTorchK;
+varying float vA; varying float vLit;
 void main() {
   vec2 drift = uWindD * uTime * (0.6 + uWindS * 6.0) * (0.6 + aBase.y * 0.8);
   vec3 p;
@@ -72,10 +73,13 @@ void main() {
   float d = -mv.z;
   gl_PointSize = clamp(uSize * (0.6 + aBase.z) * uScale / max(d, 0.3), 1.0, 26.0);
   vA = smoothstep(0.6, 2.5, d) * (1.0 - smoothstep(uBox * 0.3, uBox * 0.5, length(p.xz - uCam.xz)));
+  // motes inside the flashlight's beam catch its light (the beam's volume, seen in the dust)
+  vec3 tp = p - uTorchP; float along = dot(tp, uTorchD), cosA = along / max(length(tp), 0.001);
+  vLit = uTorchK * smoothstep(0.9, 0.965, cosA) * smoothstep(0.8, 2.0, along) * (1.0 - smoothstep(7.0, 15.0, along));
 }`;
 const DUST_FS = `
-uniform vec3 uCol; uniform float uAlpha; varying float vA;
-void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(uCol, smoothstep(1.0, 0.0, d) * vA * uAlpha); }`;
+uniform vec3 uCol; uniform float uAlpha; varying float vA; varying float vLit;
+void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(uCol + vec3(1.0, 0.93, 0.8) * vLit * 1.5, smoothstep(1.0, 0.0, d) * vA * min(1.0, uAlpha + vLit * 0.6)); }`;
 
 export class Weather {
   constructor(scene, gfx) {
@@ -90,7 +94,8 @@ export class Weather {
     const rg = new THREE.InstancedBufferGeometry(); rg.index = quad.index; rg.setAttribute('position', quad.attributes.position);
     const base = new Float32Array(N * 3); for (let i = 0; i < base.length; i++) base[i] = Math.random();
     rg.setAttribute('aBase', new THREE.InstancedBufferAttribute(base, 3)); rg.instanceCount = 0;
-    this.u = { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uWindD: WIND.dir, uWindS: WIND.strength, uIndoor: { value: 0 } };
+    this.u = { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uWindD: WIND.dir, uWindS: WIND.strength, uIndoor: { value: 0 },
+      uTorchP: { value: new THREE.Vector3() }, uTorchD: { value: new THREE.Vector3(0, 0, -1) }, uTorchK: { value: 0 } }; // the flashlight's beam (beams.js sets it)
     this.rainU = { ...this.u, uCol: { value: new THREE.Color(0xb8c4d0) }, uAlpha: { value: 0.55 } };
     this.rain = new THREE.Mesh(rg, new THREE.ShaderMaterial({ uniforms: this.rainU, vertexShader: RAIN_VS, fragmentShader: RAIN_FS, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     this.rain.frustumCulled = false; this.rain.renderOrder = 7; scene.add(this.rain);

@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { addRim } from './env/rim.js';
 
 // ------------------------------------------------------------------ materials (shared by every gun, the viewmodel and the casings)
 let MAT = null, ENV = null;
@@ -51,6 +52,8 @@ export function gunMaterials() {
     dot: new THREE.MeshBasicMaterial({ color: 0xff3a24 }),
     glove: std({ color: 0x7a6548, metalness: 0, roughness: 0.92 }), // coyote tan, reads apart from the black gun
   };
+  // a thin edge of sky light on the gun's outline (moonlight at night), so a black gun does not vanish in the dark
+  for (const [n, k] of [['metal', 0.6], ['steel', 0.6], ['poly', 0.5], ['tan', 0.45], ['rubber', 0.4], ['brass', 0.5], ['shell', 0.4], ['glove', 0.5]]) addRim(MAT[n], k);
   return MAT;
 }
 // gun skins: the colour of the metal and the polymer (one set of materials, so every gun, first and third person, follows)

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { buildGunModel, flashTexture } from './gunModels.js';
 import { outfitColors } from './survivorModel.js';
 import { smooth, capsule, at, mg } from './meshKit.js';
+import { addRim } from './env/rim.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -123,7 +124,7 @@ function smokeTexture() {
 // the vertex colours only shade seams and nails, so one set of materials serves every gun
 let SLEEVE = null, GLOVE = null, TIPS = null;
 const HANDS = {};
-const handMat = (color, roughness) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, vertexColors: true });
+const handMat = (color, roughness) => addRim(new THREE.MeshStandardMaterial({ color, roughness, metalness: 0, vertexColors: true }), 0.7);
 const WHITE = 0xffffff, STRAP = 0x8e8e8e, NAIL = 0xf0dcd6, HEM = 0xe2e2e2;
 function handGeo(side) {
   if (HANDS[side]) return HANDS[side];

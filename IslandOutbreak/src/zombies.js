@@ -658,7 +658,8 @@ export class Zombie {
     if (on === this.flashing && !on) return;
     this.flashing = on;
     const R = this.rig;
-    R.setSlot(0, on ? ZMAT.flash : ZMAT.skin); R.setSlot(1, !on ? ZMAT.skin : this.flashHead ? ZMAT.flashHead : ZMAT.flash);
+    const S = R.skinMats || ZMAT; // a walker's flesh has its own flash materials
+    R.setSlot(0, on ? S.flash : S.skin); R.setSlot(1, !on ? S.skin : this.flashHead ? S.flashHead : S.flash);
   }
   // the boss's glow follows its phase: purple, then a hot pink pulse, then red with embers rising off it
   bossLook(dt) {

@@ -1,12 +1,47 @@
 // Pooled visual effects: particles (one instanced mesh), bullet tracers, the muzzle flash, muzzle smoke,
-// bullet impacts (dust, chips or splinters, and a scorched hole in the ground) and spent casings (brass and red
-// shotgun shells) that bounce on the ground. Nothing is allocated per shot.
+// bullet impacts (dust, chips or splinters, a soft cloud of dust, sparks off metal, and a hole that stays a while on
+// the ground or the wall it hit), a mist where a bullet hits a zombie, and spent casings (brass and red shotgun
+// shells) that bounce on the ground. Nothing is allocated per shot.
 import * as THREE from 'three';
 import { gunMaterials, flashTexture } from './gunModels.js';
 
 const CASE = { brass: { n: 40, r: 0.0065, len: 0.03 }, shell: { n: 12, r: 0.0125, len: 0.07 } }; // a little larger than real, to read at a distance
 
-const MAXP = 400, MAXS = 40, MAXH = 32;
+const MAXP = 400, MAXS = 40, MAXH = 32, MAXW = 48, MAXF = 72, MAXK = 60;
+// impacts: how long a hole in a wall and in the ground stays (s), the soft dust clouds (size m, life s) and sparks
+export const IMPACT = { wallLife: 20, groundLife: 10, puff: { size: 0.32, life: 0.9 }, spark: { speed: 7, life: 0.22 } };
+// a bullet hole made in code (no file): a dark, chipped core and a ring of lighter, broken surface round it, soft at the rim.
+// Grey, so each hole takes the colour of what it hit (instance colours)
+function holeTexture() {
+  const N = 32, a = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const dx = ((x + 0.5) / N) * 2 - 1, dy = ((y + 0.5) / N) * 2 - 1, r = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+    const jag = 0.07 * Math.sin(ang * 5 + 1.3) + 0.05 * Math.sin(ang * 11 + 0.4) + 0.03 * Math.sin(ang * 23);
+    const core = 0.26 + jag * 0.6, ring = 0.72 + jag, i = (y * N + x) * 4;
+    const l = r < core ? 14 : 170, al = r < core ? 240 : r < ring ? 150 * (1 - (r - core) / (ring - core)) : 0;
+    a[i] = a[i + 1] = a[i + 2] = l; a[i + 3] = Math.round(Math.max(0, al));
+  }
+  const t = new THREE.DataTexture(a, N, N); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
+// soft clouds of dust (and the mist of a hit): round points that swell and fade, lit by the light of the moment
+const PUFF_VS = /* glsl */`
+attribute float aSize; attribute float aA; attribute vec3 aCol;
+uniform float uScale; varying float vA; varying vec3 vCol;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+  float d = -mv.z; gl_PointSize = clamp(aSize * uScale / max(d, 0.2), 1.0, 160.0);
+  vA = aA * (1.0 - smoothstep(70.0, 130.0, d)); vCol = aCol;
+}`;
+const PUFF_FS = /* glsl */`
+uniform float uLight; varying float vA; varying vec3 vCol;
+void main() {
+  vec2 q = gl_PointCoord - 0.5; float d = length(q) * 2.0;
+  float lumpy = 0.85 + 0.15 * sin(q.x * 17.0 + q.y * 11.0) * sin(q.y * 13.0 - q.x * 7.0); // not a clean disc
+  float a = (1.0 - smoothstep(0.15, 1.0, d * lumpy)) * vA;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(vCol * uLight, a);
+}`;
 // a particle near the eye is drawn smaller, and not at all within hide (m): a chip of a hit a metre away that flies at
 // the camera would cover half the view (seen in the promo capture as big brown squares round the crosshair)
 export const NEAR = { hide: 0.4, full: 1.5 };
@@ -14,7 +49,7 @@ export const NEAR = { hide: 0.4, full: 1.5 };
 const TRACER = { crossbow: { len: 0.8, w: 0.026, speed: 110, col: 0xc8a070 }, pistol: { len: 2.5, w: 0.03, speed: 260, col: 0xffe0a0 }, smg: { len: 2.2, w: 0.028, speed: 280, col: 0xffd890, every: 2 }, shotgun: { len: 1.4, w: 0.022, speed: 220, col: 0xffd6a0 }, rifle: { len: 5, w: 0.04, speed: 340, col: 0xfff2c0 }, turret: { len: 2.5, w: 0.03, speed: 260, col: 0xfff1a0 } };
 // the third-person muzzle flash: size (m) by gun
 const FLASH = { crossbow: 0, flamer: 0, pistol: 0.42, smg: 0.36, shotgun: 0.75, rifle: 0.6, turret: 0.4 };
-const _up = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler(), _dq = new THREE.Quaternion();
+const _zAxis = new THREE.Vector3(0, 0, 1), _up = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _c = new THREE.Color(), _e = new THREE.Euler(), _dq = new THREE.Quaternion();
 
 export class Effects {
   constructor(scene) {
@@ -50,6 +85,32 @@ export class Effects {
     this.holes.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.holes.frustumCulled = false; this.holes.count = 0; scene.add(this.holes);
     this.holeList = []; for (let i = 0; i < MAXH; i++) this.holeList.push({ on: false, p: new THREE.Vector3(), s: 0.05, a: 0, life: 0 });
     this.hi = 0;
+    // the hole texture on the ground holes too (a chipped ring, not a flat dark disc)
+    const HT = holeTexture();
+    this.holes.material.dispose(); this.holes.material = new THREE.MeshLambertMaterial({ color: 0x8a7a64, map: HT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    // holes in walls, doors and drums: flat quads turned to the face that was hit, tinted by what it is
+    this.decals = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, map: HT, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), MAXW);
+    this.decals.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.decals.frustumCulled = false; this.decals.count = 0; this.decals.setColorAt(0, _c.set(0xffffff)); scene.add(this.decals);
+    this.decalList = []; for (let i = 0; i < MAXW; i++) this.decalList.push({ on: false, p: new THREE.Vector3(), q: new THREE.Quaternion(), s: 0.05, life: 0, col: new THREE.Color() });
+    this.di = 0;
+    // soft dust clouds and the mist of a hit: one Points draw
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAXF * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    pg.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(MAXF), 1).setUsage(THREE.DynamicDrawUsage));
+    pg.setAttribute('aA', new THREE.BufferAttribute(new Float32Array(MAXF), 1).setUsage(THREE.DynamicDrawUsage));
+    pg.setAttribute('aCol', new THREE.BufferAttribute(new Float32Array(MAXF * 3), 3).setUsage(THREE.DynamicDrawUsage));
+    pg.setDrawRange(0, 0);
+    this.puffU = { uScale: { value: 400 }, uLight: { value: 1 } };
+    this.puffs = new THREE.Points(pg, new THREE.ShaderMaterial({ uniforms: this.puffU, vertexShader: PUFF_VS, fragmentShader: PUFF_FS, transparent: true, depthWrite: false }));
+    this.puffs.frustumCulled = false; this.puffs.renderOrder = 3; scene.add(this.puffs);
+    this.puffList = []; for (let i = 0; i < MAXF; i++) this.puffList.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, max: 1, size: 0.3, a: 0.5, col: new THREE.Color() });
+    this.fi = 0;
+    // sparks: thin bright streaks along their flight (metal hits, headshots)
+    const kg = new THREE.BoxGeometry(1, 1, 1); kg.translate(0, 0, -0.5);
+    this.sparkMesh = new THREE.InstancedMesh(kg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), MAXK);
+    this.sparkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.sparkMesh.frustumCulled = false; this.sparkMesh.count = 0; this.sparkMesh.setColorAt(0, _c.set(0xffffff)); scene.add(this.sparkMesh);
+    this.sparkList = []; for (let i = 0; i < MAXK; i++) this.sparkList.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, max: 1, col: new THREE.Color() });
+    this.ki = 0;
     // casings: per kind an instanced body (and for shells a brass head)
     const M = gunMaterials(), cyl = (r, l, z) => new THREE.CylinderGeometry(r, r, l, 8).rotateX(Math.PI / 2).translate(0, 0, z);
     this.cases = {};
@@ -80,11 +141,13 @@ export class Effects {
   // a bullet hit on a zombie: blood (or dust), a mist, sparks for a headshot, more for a kill; kind tints it
   hit(pos, dir, o = {}) {
     const blood = this.blood, k = o.kind;
-    const col = k === 'spitter' ? 0x86c83a : k === 'bloater' ? 0xc6bc3a : blood ? 0x7a1010 : 0x4a3d30, dark = blood && !k ? 0x4a0808 : col;
+    const col = k === 'spitter' ? 0x86c83a : k === 'bloater' ? 0xc6bc3a : blood ? 0x7a1010 : 0x4a3d30;
     const n = (o.head ? 12 : 7) + (o.kill ? 8 : 0);
-    this.burst(pos, n, col, { speed: o.head ? 4.5 : 3.2, life: 0.5, size: 0.07, dir, jitter: 0.3, grav: 12 });
-    this.burst(pos, o.head ? 3 : 1, dark, { speed: 0.8, life: 0.22, size: 0.08, grow: 0.7, grav: 0, dir, jitter: 0.2 });
-    if (o.head) this.burst(pos, 8, 0xfff0c0, { speed: 5.5, life: 0.14, size: 0.045, grav: 0 }); // the crack of a headshot
+    this.burst(pos, n, col, { speed: o.head ? 4.5 : 3.2, life: 0.5, size: 0.045, dir, jitter: 0.3, grav: 12 }); // small chips: the mist below is the body of the hit
+    if (o.head) this.sparks(pos, 7, 0xfff0c0, { speed: 5, life: 0.16, dir }); // the crack of a headshot
+    // a mist where the bullet went in: red with Blood on, a grey-brown dust with it off, the spitter's and bloater's own colour
+    const mist = k === 'spitter' ? 0x7ab83a : k === 'bloater' ? 0xb8ac3a : blood ? 0x6a0c0c : 0x6a5c4a;
+    this.puff(pos, o.head ? 4 : o.kill ? 3 : 2, mist, { size: o.head ? 0.7 : 0.5, life: 0.6, a: blood || k ? 0.75 : 0.6, speed: 0.8, dir, rise: 0.15 });
     if (k === 'boss') { this.burst(pos, 6, 0x3a3442, { speed: 4, life: 0.5, size: 0.09, dir }); this.burst(pos, 5, 0xd84aff, { speed: 3, life: 0.3, size: 0.05, grav: 0 }); } // chips of its plates
     if ((blood || k === 'spitter' || k === 'bloater') && this.ground && (o.kill || Math.random() < 0.3)) {
       const x = pos.x + (dir ? dir.x * 0.6 : 0), z = pos.z + (dir ? dir.z * 0.6 : 0);
@@ -95,6 +158,36 @@ export class Effects {
     if (!this.ground) return;
     const S = this.splatList[this.si]; this.si = (this.si + 1) % MAXS;
     S.on = true; S.p.set(x, this.ground.height(x, z) + 0.025, z); S.s = size; S.sz = size * (0.6 + Math.random() * 0.6); S.a = Math.random() * 6; S.life = S.max = life; S.col.set(color);
+  }
+  // soft clouds that swell and fade: o.size (m), o.life (s), o.a (opacity), o.speed, o.dir (pushed along it), o.rise (m/s up)
+  puff(pos, n, color, o = {}) {
+    for (let k = 0; k < n; k++) {
+      const F = this.puffList[this.fi]; this.fi = (this.fi + 1) % MAXF;
+      F.on = true; F.p.copy(pos); const sp = o.speed ?? 0.6;
+      F.v.set((Math.random() - 0.5) * 2, Math.random() * 0.8, (Math.random() - 0.5) * 2).multiplyScalar(sp * (0.5 + Math.random()));
+      if (o.dir) F.v.addScaledVector(o.dir, sp * 0.8);
+      F.v.y += o.rise ?? 0.35;
+      F.max = F.life = (o.life ?? IMPACT.puff.life) * (0.75 + Math.random() * 0.5);
+      F.size = (o.size ?? IMPACT.puff.size) * (0.7 + Math.random() * 0.6); F.a = o.a ?? 0.5;
+      F.col.set(color).offsetHSL(0, 0, (Math.random() - 0.5) * 0.06);
+    }
+  }
+  // bright streaks that fly off and fall (o.speed, o.life, o.dir: thrown back along it, o.normal: off this face)
+  sparks(pos, n, color, o = {}) {
+    for (let k = 0; k < n; k++) {
+      const S = this.sparkList[this.ki]; this.ki = (this.ki + 1) % MAXK;
+      S.on = true; S.p.copy(pos); const sp = (o.speed ?? IMPACT.spark.speed) * (0.5 + Math.random() * 0.8);
+      S.v.set((Math.random() - 0.5) * 2, Math.random() * 1.4 - 0.2, (Math.random() - 0.5) * 2).normalize();
+      if (o.normal) { S.v.addScaledVector(o.normal, 1.2); } else if (o.dir) S.v.addScaledVector(o.dir, -0.8);
+      S.v.normalize().multiplyScalar(sp);
+      S.max = S.life = (o.life ?? IMPACT.spark.life) * (0.6 + Math.random() * 0.8); S.col.set(color);
+    }
+  }
+  // a hole on a wall, a door or a drum, turned to the face n, tinted col
+  decal(pos, n, size, col) {
+    const D = this.decalList[this.di]; this.di = (this.di + 1) % MAXW;
+    D.on = true; D.p.copy(pos).addScaledVector(n, 0.004); D.q.setFromUnitVectors(_zAxis, n); D.q.multiply(_dq.setFromAxisAngle(_zAxis, Math.random() * 6.28));
+    D.s = size; D.life = IMPACT.wallLife; D.col.set(col);
   }
   shockwave(pos, radius, color, dur = 0.4) {
     const m = this.rings[this.ri]; this.ri = (this.ri + 1) % this.rings.length;
@@ -156,14 +249,24 @@ export class Effects {
     if (F.isSprite) { F.scale.set(s, s, s); F.material.rotation = Math.random() * Math.PI * 2; } else F.rotation.set(Math.random() * 3, Math.random() * 3, 0);
     this.flashT = 0.05;
   }
-  // a bullet stopped by the ground (dust, chips and a hole) or a wall (splinters); p: the pellet (one sound a shot)
-  impact(pos, wood, p = 0) {
-    if (wood) { this.burst(pos, 6, 0x8a5a36, { speed: 3.2, life: 0.45, size: 0.05, grav: 10, jitter: 0.3 }); this.burst(pos, 2, 0xb8a080, { speed: 0.6, life: 0.5, size: 0.08, grow: 1.6, grav: -0.4 }); }
-    else {
-      this.burst(pos, 4, 0x6e5e44, { speed: 3.4, up: 2.2, life: 0.5, size: 0.045, grav: 12, jitter: 0.3 }); // chips of dirt
-      this.burst(pos, p ? 1 : 3, 0xb4a27c, { speed: 0.9, up: 1.6, life: 0.45, size: 0.05, grow: 1.6, grav: -0.6, jitter: 0.15 }); // a dust puff
+  // a bullet stopped by the ground (chips, a dust cloud and a hole), a wall (splinters, plaster dust and a hole in it)
+  // or a drum (sparks and a dent); p: the pellet (one sound a shot); o.surf 'ground' | 'wall' | 'metal', o.normal the
+  // face hit, o.dir the shot (looks only: the sound is as before, wood or ground)
+  impact(pos, wood, p = 0, o = {}) {
+    const surf = o.surf || (wood ? 'wall' : 'ground'), n = o.normal, back = n ? _p.copy(n) : null, few = p > 0;
+    if (surf === 'metal') {
+      this.sparks(pos, few ? 5 : 12, 0xffd27a, { normal: n, dir: o.dir });
+      this.puff(pos, 1, 0x8a8680, { size: 0.35, life: 0.6, a: 0.45, speed: 0.4, dir: back, rise: 0.2 });
+      if (n) this.decal(pos, n, 0.03 + Math.random() * 0.015, 0x3a3a3a);
+    } else if (surf === 'wall') {
+      this.burst(pos, few ? 3 : 6, 0x8a5a36, { speed: 3.2, life: 0.45, size: 0.05, grav: 10, jitter: 0.3, dir: back });
+      this.puff(pos, few ? 1 : 2, 0xcfc6b4, { size: 0.6, life: 1.1, a: 0.6, speed: 0.5, dir: back, rise: 0.12 }); // plaster and wood dust
+      if (n) this.decal(pos, n, 0.045 + Math.random() * 0.025, 0xd8d0c0);
+    } else {
+      this.burst(pos, few ? 2 : 4, 0x6e5e44, { speed: 3.4, up: 2.2, life: 0.5, size: 0.045, grav: 12, jitter: 0.3 }); // chips of dirt
+      this.puff(pos, few ? 1 : 2, 0xc4b08a, { size: 0.6, life: 1.1, a: 0.6, speed: 0.5, rise: 0.4 }); // a cloud of dust
       const H = this.holeList[this.hi]; this.hi = (this.hi + 1) % MAXH;
-      H.on = true; H.p.set(pos.x, (this.ground ? this.ground.height(pos.x, pos.z) : pos.y) + 0.02, pos.z); H.s = 0.035 + Math.random() * 0.025; H.a = Math.random() * 6; H.life = 8;
+      H.on = true; H.p.set(pos.x, (this.ground ? this.ground.height(pos.x, pos.z) : pos.y) + 0.02, pos.z); H.s = 0.05 + Math.random() * 0.035; H.a = Math.random() * 6; H.life = IMPACT.groundLife;
     }
     if (p === 0 && this.onImpact) this.onImpact(pos, wood);
   }
@@ -198,6 +301,7 @@ export class Effects {
       _m.compose(H.p, _q.setFromAxisAngle(_up, H.a), _s.set(s, 1, s)); this.holes.setMatrixAt(n++, _m);
     }
     this.holes.count = n; if (n) this.holes.instanceMatrix.needsUpdate = true;
+    this.updateImpacts(dt);
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) { this.flash.intensity = 0; this.flashMesh.visible = false; } }
     this.updateCases(dt);
     n = 0;
@@ -217,6 +321,44 @@ export class Effects {
       m.scale.setScalar(Math.max(0.1, u.r * (1 - (1 - k) * (1 - k)))); m.material.opacity = 0.9 * (1 - k);
     }
   }
+  // wall holes, dust clouds and sparks
+  updateImpacts(dt) {
+    let n = 0;
+    for (const D of this.decalList) {
+      if (!D.on) continue;
+      D.life -= dt; if (D.life <= 0) { D.on = false; continue; }
+      const s = D.s * Math.min(1, D.life * 0.5);
+      _m.compose(D.p, D.q, _s.set(s, s, 1)); this.decals.setMatrixAt(n, _m); this.decals.setColorAt(n, D.col); n++;
+    }
+    this.decals.count = n; if (n) { this.decals.instanceMatrix.needsUpdate = true; this.decals.instanceColor.needsUpdate = true; }
+    const G = this.puffs.geometry, pa = G.attributes.position.array, sa = G.attributes.aSize.array, aa = G.attributes.aA.array, ca = G.attributes.aCol.array;
+    n = 0;
+    for (const F of this.puffList) {
+      if (!F.on) continue;
+      F.life -= dt; if (F.life <= 0) { F.on = false; continue; }
+      F.p.addScaledVector(F.v, dt); F.v.multiplyScalar(1 - 2.2 * dt);
+      const k = 1 - F.life / F.max; let a = F.a * Math.min(1, k * 8) * (1 - k) * (1 - k);
+      if (this.eye) { const d = F.p.distanceTo(this.eye); if (d < 1.2) a *= Math.max(0, (d - 0.5) / 0.7); } // never a cloud over the eye
+      pa[n * 3] = F.p.x; pa[n * 3 + 1] = F.p.y; pa[n * 3 + 2] = F.p.z; sa[n] = F.size * (0.55 + 1.3 * Math.sqrt(k)); aa[n] = a;
+      ca[n * 3] = F.col.r; ca[n * 3 + 1] = F.col.g; ca[n * 3 + 2] = F.col.b; n++;
+    }
+    G.setDrawRange(0, n); this.puffs.visible = n > 0;
+    if (n) for (const at of ['position', 'aSize', 'aA', 'aCol']) G.attributes[at].needsUpdate = true;
+    n = 0;
+    for (const S of this.sparkList) {
+      if (!S.on) continue;
+      S.life -= dt; if (S.life <= 0) { S.on = false; continue; }
+      S.v.y -= 9 * dt; S.p.addScaledVector(S.v, dt);
+      const sp = S.v.length(), k = S.life / S.max;
+      if (sp < 1e-3) continue;
+      _q.setFromUnitVectors(_zAxis, _p.copy(S.v).divideScalar(sp)); // the streak (local -z) trails behind the spark
+      _m.compose(S.p, _q, _s.set(0.012, 0.012, Math.min(0.25, sp * 0.02) * (0.4 + 0.6 * k)));
+      this.sparkMesh.setMatrixAt(n, _m); this.sparkMesh.setColorAt(n, _c.copy(S.col).multiplyScalar(0.4 + 0.6 * k)); n++;
+    }
+    this.sparkMesh.count = n; if (n) { this.sparkMesh.instanceMatrix.needsUpdate = true; this.sparkMesh.instanceColor.needsUpdate = true; }
+  }
+  // points are sized in pixels: the game passes the view's height and field of view (as the glows do)
+  setView(viewH, fov) { this.puffU.uScale.value = viewH / (2 * Math.tan((fov * Math.PI) / 360)); }
   updateCases(dt) {
     for (const K of Object.values(this.cases)) {
       let n = 0;
@@ -243,6 +385,6 @@ export class Effects {
     }
   }
   // particles are unlit: dim them at night so dust and smoke do not glow (sparks stay bright enough)
-  setLight(k) { this.pm.material.color.setScalar(k); }
-  clear() { for (const S of this.splatList) S.on = false; this.splats.count = 0; for (const m of this.rings) m.visible = false; for (const P of this.parts) P.on = false; for (const m of this.tracers) m.visible = false; for (const H of this.holeList) H.on = false; this.holes.count = 0; this.pm.count = 0; for (const K of Object.values(this.cases)) { for (const c of K.list) c.on = false; for (const m of K.meshes) m.count = 0; } }
+  setLight(k) { this.pm.material.color.setScalar(k); this.puffU.uLight.value = k; }
+  clear() { for (const S of this.splatList) S.on = false; this.splats.count = 0; for (const m of this.rings) m.visible = false; for (const P of this.parts) P.on = false; for (const m of this.tracers) m.visible = false; for (const H of this.holeList) H.on = false; this.holes.count = 0; for (const D of this.decalList) D.on = false; this.decals.count = 0; for (const F of this.puffList) F.on = false; this.puffs.geometry.setDrawRange(0, 0); for (const S of this.sparkList) S.on = false; this.sparkMesh.count = 0; this.pm.count = 0; for (const K of Object.values(this.cases)) { for (const c of K.list) c.on = false; for (const m of K.meshes) m.count = 0; } }
 }

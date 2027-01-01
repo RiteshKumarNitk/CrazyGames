@@ -2,7 +2,7 @@
 
 Read this before changing anything. It holds what the code and README do not: how the owner works, the rules
 that must not break, the current state, and the traps already found. README.md describes every feature and file;
-IOS.md covers the iOS app. Last updated 2026-12-28.
+IOS.md covers the iOS app. Last updated 2027-01-01.
 
 ## The project in one paragraph
 
@@ -204,6 +204,14 @@ The Playgama build (`npm run playgama`) is the same game with the Bridge v2 scri
   title": these covers carry "CAN YOU SURVIVE?", so CrazyGames needs versions with the title only. The owner sent them
   the same day (the same scene, "ISLAND OUTBREAK" only, no border, in the exact sizes), kept as WebP in
   `release/covers-crazygames/source/` and as JPG beside them. Uploading them to CrazyGames is the owner's, in its portal.
+- **The new trailer on Playgama** (2026-12-29, the owner: "can i also upload our video on the playagama too"): the form's
+  trailer was still the 25 Dec one with the old zombies; it is now `release/promo-new/island-outbreak-trailer-16x9.mp4`
+  (filmed 2026-12-28 with the new zombies, 1920 x 1080, 23.9 s, 22.2 MB, moov first; media `cmy8d0ji21hyskm0hw7ijmuji`,
+  replacing `cmy2uwk8c0768lq0hhkir77oh`). The trailer reaches the catalog only with a submit a moderator publishes; whether
+  the qualification page shows it is not known. The page is CHANGED against the form again. The five screenshots in the
+  form are still the 25 Dec ones (old zombies); a screenshot upload adds to the gallery and no tool removes one, so the old
+  ones go in the console (the owner's) before the five in `release/promo-new/screens/` are uploaded. `promo/` still holds
+  the 25 Dec videos.
 - Ask before each QA run and, separately, before `publish_for_qualification`, again for every new archive; never in
   one question. Only the owner submits to moderation, in the console.
 
@@ -357,6 +365,103 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
   finished files).
 
 ## State at handoff
+
+**Branch `feat/scary-zombies-v2`** (made from `main` at `95899d3`; not committed). The owner, 2026-12-29, asked for a plan
+first ("Do NOT implement anything yet"), then approved it with "VISUALS ONLY": no spawn, attack telegraph, danger arrow,
+difficulty, speed, health, damage or hitbox changes, animation mechanics as they are; zombies that look like real decayed
+people ("not cartoon, not clay/toy-like"), the player like a real person; match six reference pictures (two came: the
+cover and one with five zombies; the Runner is to be MALE with short hair, the Spitter MALE and BALD; no Boss picture);
+route A (shading) first, then B (face and hands), no GLB models; no outside files; loading and phone fps equal or
+better; a clean Blood off version of every new colour; **the Walker only, as a sample, then wait for the owner's
+approval before the other types.**
+- **The Walker sample** (only `walk` looks change; README: "The Walker's skin"): `src/zombieSkin.js` (new, LF):
+  `fleshMaterial` (MeshPhong with `onBeforeCompile`: rest-pose noise for blotches, grain and veins; a normal "lean"
+  from the same noise; wet specular from redness; `RE_Direct_Flesh`, a knee per light; a rim from the irradiance; the
+  eye spill as emission), `setFleshQuality` (`FLESH_LOW` drops the noise; main.js calls it with `gfx.level`), and
+  `bakeShade` (a voxel occlusion bake of the merged geometry). `soft()` and `shape()` write the `surf` attribute
+  (x: 0 cloth, 1 skin, 2 teeth and claws; y: the eye glow on the skin round it) through the painters' `tag`. In
+  `src/zombieModel.js`: `FLESH` (skin and the two flash materials; the rig's `skinMats`, which `updateFlash` in
+  `src/zombies.js` reads), `EYE` with vertex colours (`pupil()`), `tooth()` rows for the walker, the gaunt head
+  (`headOpts` `h`, `narrow`, `cheek`; head detail 6, jaw 3), bony 5-sided fingers (`hand(..., bony)`).
+- **Checks**: a full e2e run with the retry (201 checks, no FAIL or FLAKY; then `desktop`, `fire`, `endless` and
+  `playgama` again after the wisps came off); sim-test (the flesh material and `surf` on all 12 walker looks and on no other type, the 4,700-triangle
+  budget, Blood off leaves no red on skin, teeth or claws, `setFleshQuality`); the other 11 types' triangle and vertex
+  counts are the same as before (measured). Pictures: `release/screens-walker-v2/` (git-ignored), day, night,
+  flashlight, face and Blood on, before and after.
+- **Measured** (Chrome with the GPU on a fast computer, interleaved with the old build, 36 walkers in view): a walker
+  look 4,120-4,590 triangles against 3,120-3,570 (vertices 4,350-4,660 against 2,570-2,770); a look builds in about
+  20-28 ms against 12-17 in Node (the bake is about 5 ms of it); frame time medium 21.7 against 21.4 ms by day and 19.4
+  against 18.2 at night (median of 9; single runs 15-36 ms, so a small cost cannot be ruled out); Graphics Low (phones by
+  default) 11.4 against 11.7 and 11.1 against 11.4; loading to the main page 4.16 against 4.09 s (median of 12, 3.4-7.0
+  s single loads). `game.js` +10 KB. Not measured: a real phone.
+- **Traps**: new `r()` calls only inside walker branches (`gaze` too), or every other type's looks change. A derivative
+  (dFdx) bump drew dotted seams along the low-poly triangles: use the rest-pose "lean". The flashlight is about 8 times the
+  sun at 2 m: without the per-light knee the skin goes white clay. The hair lift with smooth shading lit faceted patches
+  on the scalp (off for flesh). Hanging hair wisps were tried and taken off: strands that hang in the head's own
+  space point back and up when the walker hunches, a black hook beside the head. The pupil is the corner of an icosahedron (detail 2) turned to the gaze; detail 1 lost it.
+- **Phases 1 and 2** (2026-12-31; the owner after the walker sample: "make all the models detailed / next pbr marterials /
+  then planar reflections / then rim lighting / then volumetric light / then impacts effects", then "complete phase 1 and
+  2"; not committed, still on this branch):
+  - Phase 1, every type's skin (README: "The zombies' skin"): `flesh = true` for all 12 types (hounds too); the walker's
+    teeth (upper and lower, jaw scale `JS` per type), pupils, head detail 6 / jaw 3 and bony hands on the lean types;
+    cloth folds in the shader; skin and cloth branch so each pays only for its own noise (the weave noise is gone); the
+    Runner a man (BUILD without bust, `HOODIE` shirt, trousers, short hair); the Spitter a bald man (`dress = scream`
+    only, no skirt, no sleeves, trousers torn at the knee, two fewer throat growths for the 5,000 budget); the Abomination
+    one angular breastplate (two round pec plates read as a bra). `setZombieDetail('low')` (main.js, with
+    `gfx.level`) builds head, jaw, eyes and hands lighter; `buildZombieLook` builds a look uncached (tests). `bakeShade`
+    rewritten for speed (about 18 to 11 ms a bake; 12 directions kept).
+  - Phase 2, PBR (README: "The world's materials", `env/pbr.js`): `makeMaterials(level)` in `island/util.js` gives
+    `MAT.v`, `MAT.ground` (terrain, wet) and `MAT.prop` (props.js tiles, wet) a `worldMaterial` on Medium and High;
+    Low keeps Lambert and `MAT.ground = MAT.prop = MAT.v`. `part()` puts a `pbr` attribute (Uint8, normalized:
+    roughness, metalness) on parts whose colour is in `SURFACE`; `merge()` always writes one on Medium/High;
+    `addPbr()` gives the terrain and `flush()` a zero one. main.js: `makeMaterials(gfx.level); setWorldEnvironment(renderer)`,
+    and per frame `setWorldLight(1 - 0.85 * dayNight.k); setWorldWet(env.weather.rainLevel, dt)`.
+  - Checks: sim-test (every type's flesh, the 5,000 / 6,000 budgets, Low lighter, Blood off; the world materials test);
+    pictures in `scratchpad` (day, night, flashlight, storm; village, harbour, fuel stop; zombie line-ups and close-ups).
+  - Measured: see README Performance ("Every type's skin and the world's materials"). Low equal, Medium about 10% slower
+    in the 36-walker test (the bodies), PBR itself free, loading within noise.
+  - Traps: a geometry drawn with a world material needs the `pbr` attribute even when all zeros: without it WebGL reads
+    whatever generic value another program left at that slot (three only sets defaults on ShaderMaterials, and a VAO
+    does not re-set it). 0x8a5a36 is the cabin log colour and a kit rust colour: it stays out of `SURFACE` (wood). In
+    three r187 the specular lives in `specularColor`, `specularColorBlended` and `specularF90`: all three are scaled by
+    the gloss, or rough grass turns milky. The sky reflection must not light the ambient (`worldIblDiffuse` 0), or the
+    world brightens. `sed -i` in Git Bash strips CRLF: edit with a script that keeps it.
+- **Phase 3, planar reflections** (2026-12-31, the owner: "next"; not committed): `src/env/reflect.js` (LF; README:
+  "Planar reflections"), `mirror` in main.js made on High after the Environment (before `prewarm`, so its shader
+  compiles while loading) and drawn before each frame's render, the frozen debug render too; `__dbg.mirror` and
+  `__dbg.scene`. Checks: sim-test (`mirrorBody`: the lake from its shore in view, not behind, not inland, not under
+  water, the sea from the beach) and `settingsMatrix` (High draws mirror views at the lake, Medium and Low have none).
+  Measured: see README Performance. Traps: the mirror must skip a water body out of view (Pine Hollow is 94 m from the
+  lake, and the first version paid 8.5 ms there for water nobody saw); a skipped frame keeps the last view's
+  `mirrorMatrix`, so the old picture still lines up. Medium has no fake reflection yet (the plan said one): not done.
+- **Phase 4, rim light** (2027-01-01, the owner: "next phase"; not committed): `src/env/rim.js` (LF; README: "Rim light").
+  `addRim(material, k)` on the survivor's `MAT` (and the player's grime clone: `clone()` drops `onBeforeCompile`, so
+  player.js patches the clone again), the first-person `handMat`, and the gun materials but not the glass, the dot or
+  the bores; the flesh shader adds `rimLight(...) * fleshMoon` after its old irradiance rim (program key `flesh2`).
+  main.js: `setRimQuality(gfx.level)` with the other quality calls, `setRimLight(dayNight.e, overcast, camera)` just
+  before each render (the frozen debug render too), `__dbg.rim` (`RIM`, `RIM_U`). Only characters, hands and guns: a
+  rim on the terrain and the houses read as glowing fog edges, so the world has none. Checks: sim-test (colours per
+  phase, the shader once, gun metal yes and glass no, Low off) and `settingsMatrix` (on the survivor's clone, blue at
+  night, off on Low). Pictures: `release/screens-phase4-rim/`. Measured: README Performance (equal within noise).
+  Traps: the colour is set at render time, not in `update()`, so `__dbg.step` does not change it: an e2e check waits
+  for real frames. A rim that does not favour up-facing surfaces outlined the whole body evenly and looked drawn on.
+- **Phases 5 and 6, volumetric light and impacts** (2027-01-01, the owner: "next 2 phase"; not committed). Volumetric
+  light: `src/env/beams.js` (LF; README: "Volumetric light"), `GFX.beams` (Low false), made in `Environment` from
+  `lights.pooled` and `dayNight.camera` / `dayNight.torch`; the motes in weather.js light up in the beam. Impacts:
+  `src/effects.js` (`IMPACT`, `decal`, `puff`, `sparks`, `updateImpacts`, `setView`; main.js calls `fx.setView` after
+  `env.update`), `wallNormal` and the `surf` / `normal` passed to `fx.impact` in `src/weapons.js` (a drum is `metal`,
+  its sound still the ground's as before). Checks: sim-test (impacts by surface and pools, Blood off mist not red, the
+  wall's face from two rays, the beams per preset). Pictures: `release/screens-phase5-6/` (before and after). Measured:
+  README Performance. Traps: the cones are a ShaderMaterial without tone mapping or the colour-space chunk, so their
+  strengths (`BEAMS.lamp` 1.8) look high; tune by eye at night in mist. `smoothstep(a, b, x)` with a > b is undefined in
+  GLSL (the dust clouds drew squares): write `1.0 - smoothstep(b, a, x)`. A debug step (`__dbg.step`) does not run
+  `env.update`, so a cone's strength changes only with real frames. Dark mist on a dark zombie reads poorly: the mist is
+  big and the chips small.
+  The `telemetry` e2e was FLAKY in the full run: it slept a fixed 12 s, but `telemetry.frame` drops the first frame after
+  each inactive stretch, so a slow test browser could count under the 10 s a sample needs. It now waits for
+  `__dbg.telemetry.act` (a debug getter) to pass 10.5 s; 3 runs in 3 passed.
+- **Not done**: a fake reflection on Medium;
+  the player and first-person hands (route B); house and prop trims; a real phone.
 
 **Branch `feat/realistic-zombies`** (made from `feat/realistic-survivor` at `7aad89b`; committed and pushed on 2026-12-28,
 the owner: "haan commit push kar do"; not merged, not on Playgama). The owner, 2026-12-28: "yes commit and work on the zombies", then two pasted

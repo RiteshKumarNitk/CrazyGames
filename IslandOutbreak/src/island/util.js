@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { surfaceOf, worldMaterial } from '../env/pbr.js';
 
 export function rng(seed) {
   let a = seed >>> 0;
@@ -64,9 +65,19 @@ export function colored(geom, hex, jitter = 0, rand = Math.random) {
   return g;
 }
 
+// Graphics Medium and High: each part keeps what it is made of (glass, metal, paint ...), and merge() writes it as the
+// 'pbr' attribute for the world material (env/pbr.js). Low draws with Lambert and skips it.
+let PBR = false;
+// a geometry drawn with a world material needs the attribute, even all zeros: without it the shader reads whatever
+// value another program left at that slot
+export function addPbr(g) {
+  if (PBR && !g.attributes.pbr) g.setAttribute('pbr', new THREE.BufferAttribute(new Uint8Array(g.attributes.position.count * 2), 2, true));
+  return g;
+}
 export function merge(list) {
   let total = 0;
   for (const g of list) total += g.attributes.position.count;
+  const pb = PBR ? new Uint8Array(total * 2) : null;
   const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
   let o = 0;
   for (const g of list) {
@@ -76,12 +87,16 @@ export function merge(list) {
     nor.set(g.attributes.normal.array.subarray(0, n * 3), o * 3);
     if (g.attributes.color) col.set(g.attributes.color.array.subarray(0, n * 3), o * 3);
     else col.fill(1, o * 3, (o + n) * 3);
+    if (pb) {
+      if (g.attributes.pbr) pb.set(g.attributes.pbr.array.subarray(0, n * 2), o * 2);
+    }
     o += n;
   }
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (pb) out.setAttribute('pbr', new THREE.BufferAttribute(pb, 2, true));
   out.computeBoundingSphere();
   return out;
 }
@@ -94,12 +109,21 @@ export function part(geom, hex, p = [0, 0, 0], r = [0, 0, 0], s = [1, 1, 1], jit
   _q.setFromEuler(_e);
   _m.compose(_v.set(p[0], p[1], p[2]), _q, _s.set(s[0], s[1], s[2]));
   g.applyMatrix4(_m);
+  if (PBR) { // the surface rides on the geometry as an attribute, so it survives a clone() before merge()
+    const sf = surfaceOf(hex);
+    if (sf) { const n = g.attributes.position.count, a = new Uint8Array(n * 2), r = Math.round(sf[0] * 255), m = Math.round(sf[1] * 255); for (let i = 0; i < n; i++) { a[i * 2] = r; a[i * 2 + 1] = m; } g.setAttribute('pbr', new THREE.BufferAttribute(a, 2, true)); }
+  }
   return g;
 }
 
 export const MAT = {};
-export function makeMaterials() {
-  MAT.v = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+// level: the Graphics setting. Medium and High draw the world physically based (env/pbr.js): the ground and the props
+// outside get wet in the rain. Low keeps Lambert, as it always was.
+export function makeMaterials(level = 'low') {
+  PBR = level === 'medium' || level === 'high';
+  MAT.v = PBR ? worldMaterial() : new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  MAT.ground = PBR ? worldMaterial({ wet: true }) : MAT.v; // the terrain
+  MAT.prop = PBR ? worldMaterial({ wet: true }) : MAT.v; // rocks, crates and wrecks outdoors
   MAT.vBasic = new THREE.MeshBasicMaterial({ vertexColors: true });
   MAT.tree = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
   MAT.glow = new THREE.MeshBasicMaterial({ color: 0xffd36b });

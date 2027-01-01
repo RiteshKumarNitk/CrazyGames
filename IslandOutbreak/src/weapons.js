@@ -17,6 +17,17 @@ export const GUNS = {
 export const PRIMARIES = ['shotgun', 'smg', 'rifle', 'crossbow', 'flamer'];
 
 const _d = new THREE.Vector3(), _o = new THREE.Vector3(), _hit = new THREE.Vector3(), _m = new THREE.Vector3();
+const _u = new THREE.Vector3(), _v = new THREE.Vector3(), _o2 = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _nrm = new THREE.Vector3();
+// the face a bullet hit (for the hole's decal; looks only): two more rays a few centimetres beside the first find the
+// wall's plane; if one misses (an edge), the hole faces back along the shot, level
+export function wallNormal(o, d, t, cast, out = _nrm) {
+  _u.set(-d.z, 0, d.x); if (_u.lengthSq() < 1e-8) _u.set(1, 0, 0); _u.normalize(); _v.crossVectors(d, _u).normalize();
+  const t1 = cast(_o2.copy(o).addScaledVector(_u, 0.05), d, Math.max(0, t - 0.6), t + 0.6);
+  if (t1 > 0) { _a.copy(_o2).addScaledVector(d, t1); const t2 = cast(_o2.copy(o).addScaledVector(_v, 0.05), d, Math.max(0, t - 0.6), t + 0.6);
+    if (t2 > 0) { _b.copy(_o2).addScaledVector(d, t2); _o2.copy(o).addScaledVector(d, t); _a.sub(_o2); _b.sub(_o2); out.crossVectors(_a, _b);
+      if (out.lengthSq() > 1e-10) { out.normalize(); if (out.dot(d) > 0) out.negate(); return out; } } }
+  out.set(-d.x, 0, -d.z); if (out.lengthSq() < 1e-8) out.set(0, 1, 0); return out.normalize();
+}
 
 export class Weapon {
   constructor(id, mods = null) { this.set(id, mods); }
@@ -70,13 +81,19 @@ export class Weapon {
       for (const z of ctx.zombies) { const h = z.hitTest(_o, d, this.G.range); if (h && h.t > t0) on.push(h); }
       on.sort((a, b) => a.t - b.t);
       const take = on.slice(0, 1 + this.G.pierce), far = take.length ? take[take.length - 1].t : this.G.range;
-      let tg = ctx.ground.ray(_o, d, t0, far), wood = false;
-      if (ctx.houses) { const tw = ctx.houses.rayHit(_o, d, t0, tg > 0 ? tg : far); if (tw > 0) { tg = tw; wood = true; } }
-      if (ctx.solids) { const ts = ctx.solids.rayHit(_o, d, t0, tg > 0 ? tg : far, ctx.ground); if (ts > 0) { tg = ts; wood = true; } }
-      if (ctx.barrels) { const bh = ctx.barrels.rayHit(_o, d, t0, tg > 0 ? tg : far); if (bh) { tg = bh.t; wood = false; if (!barrelsHit.includes(bh.b)) barrelsHit.push(bh.b); } }
+      let tg = ctx.ground.ray(_o, d, t0, far), wood = false, surf = 'ground', cast = null, drum = null;
+      if (ctx.houses) { const tw = ctx.houses.rayHit(_o, d, t0, tg > 0 ? tg : far); if (tw > 0) { tg = tw; wood = true; surf = 'wall'; cast = (a, b, c, e) => ctx.houses.rayHit(a, b, c, e); } }
+      if (ctx.solids) { const ts = ctx.solids.rayHit(_o, d, t0, tg > 0 ? tg : far, ctx.ground); if (ts > 0) { tg = ts; wood = true; surf = 'wall'; cast = (a, b, c, e) => ctx.solids.rayHit(a, b, c, e, ctx.ground); } }
+      if (ctx.barrels) { const bh = ctx.barrels.rayHit(_o, d, t0, tg > 0 ? tg : far); if (bh) { tg = bh.t; wood = false; surf = 'metal'; drum = bh.b; if (!barrelsHit.includes(bh.b)) barrelsHit.push(bh.b); } }
       const got = tg > 0 ? take.filter((h) => h.t < tg) : take;
       let end;
-      if (tg > 0) { end = _hit.copy(_o).addScaledVector(d, tg); if (p < 3 || Math.random() < 0.3) ctx.fx.impact(end, wood, p); } // looks and sound only
+      if (tg > 0) { // looks and sound only: the face hit turns the hole's decal and the dust
+        end = _hit.copy(_o).addScaledVector(d, tg);
+        if (p < 3 || Math.random() < 0.3) {
+          const n = surf === 'wall' ? wallNormal(_o, d, tg, cast) : surf === 'metal' ? _nrm.set(end.x - drum.x, 0, end.z - drum.z).normalize() : null;
+          ctx.fx.impact(end, wood, p, { dir: d, surf, normal: n });
+        }
+      }
       else if (got.length) end = _hit.copy(_o).addScaledVector(d, got[got.length - 1].t);
       else end = _hit.copy(_o).addScaledVector(d, this.G.range);
       if (p < 4) ctx.fx.tracer(ctx.muzzle, end);

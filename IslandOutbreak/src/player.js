@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { buildSurvivorRig, disposeRig, SKEL, LIDS } from './survivorModel.js';
 import { buildGunModel } from './gunModels.js';
 import { GunAnimator } from './viewmodel.js';
+import { addRim } from './env/rim.js';
 
 const WALK = 5.2, SPRINT = 8.2, GRAV = 22, JUMP_V = 7.5, RADIUS = 0.35;
 // the dodge roll: how long, how fast at the start, how long it keeps you from harm, and how soon it can be used again
@@ -106,7 +107,7 @@ export class Player {
     const old = this.rig;
     this.rig = buildSurvivorRig(avatar, { shadow: true });
     // its own copy of the shared material, so dirt and blood can darken this survivor only
-    if (!this.mat && this.rig.meshes[0]) this.mat = this.rig.meshes[0].material.clone();
+    if (!this.mat && this.rig.meshes[0]) this.mat = addRim(this.rig.meshes[0].material.clone(), 0.8); // (a clone loses the rim's shader hook)
     if (this.mat) for (const m of this.rig.meshes) m.material = this.mat;
     this.rig.gunMount.add(this.gun); if (this.oldGun) this.rig.gunMount.add(this.oldGun);
     if (old) { this.rig.root.position.copy(old.root.position); this.rig.root.rotation.copy(old.root.rotation); this.rig.root.visible = old.root.visible; this.scene.remove(old.root); disposeRig(old); }

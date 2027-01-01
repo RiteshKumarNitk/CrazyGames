@@ -7,10 +7,11 @@ import { Track, ISLAND1, CAMP } from '../src/island/track.js';
 import { Ground, DEEP_DEPTH, aimAt } from '../src/ground.js';
 import { Player } from '../src/player.js';
 import { Zombie, findSpawn, findAhead, AHEAD, spawnOk, SPAWN_GAP, ANIM_NEAR, ANIM_FAR, TYPES, Acid, ZOMBIE_MODS, SLEEP, WAKE, HELMET_PASS, Drops, Corpses } from '../src/zombies.js';
-import { buildZombieRig, KINDS, VARIANTS, setZombieGore } from '../src/zombieModel.js';
+import { buildZombieRig, KINDS, VARIANTS, setZombieGore, setZombieDetail, buildZombieLook } from '../src/zombieModel.js';
+import { setFleshQuality } from '../src/zombieSkin.js';
 import { waveSpec, isNight, isBoss, INTRO, bossFor, bossesFor, RAMP, PACK, alphaChance, breakFor, BREAK } from '../src/waves.js';
 import { CARDS, newRunStats, drawCards, applyCard } from '../src/cards.js';
-import { Weapon, Arsenal, GUNS, PRIMARIES } from '../src/weapons.js';
+import { Weapon, Arsenal, GUNS, PRIMARIES, wallNormal } from '../src/weapons.js';
 import { Pickups, Grenades, FUSE } from '../src/pickups.js';
 import { buildGun } from '../src/characters.js';
 import { buildGunModel, GUN_IDS } from '../src/gunModels.js';
@@ -19,7 +20,8 @@ import { WEEKLY, weekKey, weeklyMutator, initWeekly, finishWeekly, WEEKLY_GOAL, 
 import { rulesFor, dailyMods, nightAt, initDaily, finishDaily, DAILY_GOAL, DAILY_REWARD, DAILY_MODS } from '../src/modes.js';
 import { initMissions, track as trackMission, MISSIONS } from '../src/missions.js';
 import { Camp, initCamp, buyCamp, campCost } from '../src/camp.js';
-import { Effects, NEAR } from '../src/effects.js';
+import { Effects, NEAR, IMPACT } from '../src/effects.js';
+import { LightBeams, BEAMS } from '../src/env/beams.js';
 import { Houses, TREES } from '../src/houses.js';
 import { AVATAR, DEFAULT_AVATAR, cleanAvatar, randomAvatar, buildSurvivorRig, disposeRig } from '../src/survivorModel.js';
 import { GUN_MODS, gunMods, buyGunMod, MELEES, buyMelee, equipMelee } from '../src/shop.js';
@@ -44,7 +46,11 @@ import { SITES, STEP } from '../src/buildings.js';
 import { CONT_V, savedRun, initRuns, RUN_MODES } from '../src/modes.js';
 import { buildArena, ARENA_RULES } from '../src/arena.js';
 import { buildVegetation } from '../src/island/world.js';
-import { makeMaterials } from '../src/island/util.js';
+import { makeMaterials, MAT, merge, part } from '../src/island/util.js';
+import { worldWet, setWorldWet } from '../src/env/pbr.js';
+import { mirrorBody } from '../src/env/reflect.js';
+import { RIM_U, addRim, setRimLight, setRimQuality } from '../src/env/rim.js';
+import { LAKE as LAKE_W } from '../src/island/track.js';
 import { stickVector, lookScale, TouchControls, LAYOUT_DEFAULTS, SAFE, SLOP, cleanPos, NO_HIDE, STICK } from '../src/touch.js';
 import { modeCards, unlockList, nextUnlock, SETTING_TABS } from '../src/menu.js';
 import { KEY_ACTIONS, initKeys, bindKey, keyLookup, keyName, defaultKeys } from '../src/controls.js';
@@ -421,6 +427,57 @@ check(rigBad === 0 && KINDS.every((k) => TYPES[k]), `all ${KINDS.length} zombie 
   setZombieGore(true);
   const back = geo.every((g, i) => g.attributes.color.array.every((v, j) => v === orig[i][j])) && fresh.userData.gore.on, same = geo.every((g, i) => g.attributes.position.array.every((v, j) => v === pos[i][j]));
   check(stained === KINDS.length && mouthOn > 0 && off && mouthOff === 0 && freshOff && back && same, `Blood off repaints every look without blood, in place (all ${stained} types had some; ${mouthOn} mouth vertices go), a look built then comes clean, Blood on brings it all back, and no shape changes`); }
+{ // every type (scary-zombies-v2): the flesh material and its surface tags on every look; a triangle budget per type (Graphics
+  // low a step lighter); Blood off leaves no red on skin, teeth or claws (cloth may be red; the firefighter's embers glow
+  // orange in its burns, so it is left out of that count); gfx low drops the shader's noise and medium brings it back
+  const W = []; for (const k of KINDS) for (let v = 0; v < VARIANTS; v++) W.push(buildZombieRig(v, TYPES[k].scale, k));
+  const fleshy = W.every((R) => R.skinMats && R.mesh.material[0] === R.skinMats.skin && R.mesh.geometry.attributes.surf?.itemSize === 2);
+  const tri = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3, BUDGET = (k) => (k === 'boss' ? 6000 : 5000);
+  const over = W.filter((R) => tri(R.mesh.geometry) > BUDGET(R.kind)).map((R) => R.key), maxT = Math.max(...W.map((R) => tri(R.mesh.geometry)));
+  const headT = (G) => tri(G.head) + tri(G.jaw) + tri(G.eyes) + tri(G.armL.low); // the parts Graphics low makes coarser
+  setZombieDetail('low'); const lowT = headT(buildZombieLook(11, 'runner')); setZombieDetail('medium'); const medT = headT(buildZombieLook(11, 'runner')), plain = true, others = W;
+  const redSkin = () => { let n = 0; for (const R of W) { if (R.kind === 'firefighter') continue; const g = R.mesh.geometry, c = g.attributes.color.array, t = g.attributes.surf.array; for (let i = 0; i < c.length / 3; i++) { const r = c[i * 3]; if (r > 0.12 && r > c[i * 3 + 1] * 1.8 && r > c[i * 3 + 2] * 1.8 && t[i * 2] > 0.5) n++; } } return n; };
+  const redOn = redSkin(); setZombieGore(false); const redOff = redSkin(); setZombieGore(true);
+  const M = W[0].skinMats.skin; setFleshQuality('low'); const low = 'FLESH_LOW' in M.defines; setFleshQuality('medium'); const med = !('FLESH_LOW' in M.defines);
+  check(fleshy && plain && !over.length && lowT < medT * 0.85 && redOn > 0 && redOff === 0 && low && med, `every type wears the flesh material with surface tags (${others.length} looks); the heaviest look ${maxT} triangles (budget 5000, the boss 6000${over.length ? '; over: ' + over.join(' ') : ''}); Graphics low builds the head, jaw, eyes and hands lighter (${lowT} triangles against ${medT}); Blood off clears ${redOn} red skin, tooth and claw vertices to 0; gfx low drops the skin's noise`); }
+// ---------------------------------------------------------------- the world's materials: physically based on Graphics Medium and High, Lambert on Low
+{
+  makeMaterials('medium');
+  const std = MAT.v.isMeshStandardMaterial && MAT.ground.isMeshStandardMaterial && 'WORLD_WET' in MAT.ground.defines && !('WORLD_WET' in (MAT.v.defines || {}));
+  const box = (hex) => part(new THREE.BoxGeometry(1, 1, 1), hex);
+  const g = merge([box(0x26323a), box(0x8a5a36), box(0x6f7378)]), pb = g.attributes.pbr, n = g.attributes.position.count / 3;
+  const glass = !!pb && pb.getX(0) < 0.1 && pb.getY(0) === 0, wood = !!pb && pb.getX(n) === 0 && pb.getY(n) === 0, metal = !!pb && pb.getY(2 * n) > 0.7; // (0x8a5a36 is cabin logs as well as rust: it stays wood)
+  for (let i = 0; i < 60 * 30; i++) setWorldWet(1, 1 / 30); const soaked = worldWet();
+  for (let i = 0; i < 30 * 30; i++) setWorldWet(0, 1 / 30); const drying = worldWet();
+  makeMaterials('low');
+  const lambert = MAT.v.isMeshLambertMaterial && MAT.ground === MAT.v && !merge([box(0x26323a)]).attributes.pbr;
+  check(std && glass && wood && metal && soaked > 0.9 && drying < soaked && drying > 0.3 && lambert, `the world's materials: Medium is physically based (glass roughness ${pb ? pb.getX(0).toFixed(2) : '-'}, metal metalness ${pb ? pb.getY(2 * n).toFixed(2) : '-'}, logs rough); a minute of storm soaks the ground (${soaked.toFixed(2)}), half a minute dry leaves it damp (${drying.toFixed(2)}); Low stays Lambert with no extra attribute`);
+}
+
+// ---------------------------------------------------------------- planar reflections (Graphics High): which water is mirrored, and when none is
+{
+  const cam = (x, y, z, tx, ty, tz) => { const c = new THREE.PerspectiveCamera(75, 16 / 9, 0.1, 2600); c.position.set(x, y, z); c.lookAt(tx, ty, tz); c.updateMatrixWorld(); return c; };
+  const shore = cam(LAKE_W.x + 62, 0.2, LAKE_W.z, LAKE_W.x, -1.5, LAKE_W.z), away = cam(LAKE_W.x + 62, 0.2, LAKE_W.z, LAKE_W.x + 200, 0, LAKE_W.z);
+  const lake = mirrorBody(shore.position, shore), behind = mirrorBody(away.position, away), far = mirrorBody(new THREE.Vector3(300, 5, -300), null);
+  const under = mirrorBody(new THREE.Vector3(LAKE_W.x, LAKE_W.y - 1, LAKE_W.z), null), sea = mirrorBody(new THREE.Vector3(250, 1, 630), null);
+  check(lake && lake.y === LAKE_W.y && !behind && !far && !under && sea && sea.y < 0 && sea !== lake, 'planar reflections: the lake is mirrored from its shore when in view, not with it behind the player, not from far inland or under water; the beach mirrors the sea');
+}
+// rim light: a cool moonlight edge at night, a faint warm one by day, dimmer under cloud; the survivor, the hands and
+// the guns take it (the clone the player makes for grime too) and Graphics Low turns it off for them (the zombies keep theirs)
+{
+  const c = new THREE.PerspectiveCamera(); c.updateMatrixWorld(); c.matrixWorldInverse.copy(c.matrixWorld).invert();
+  setRimLight(0, 0, c); const day = RIM_U.rimColor.value.clone(); setRimLight(1, 0, c); const night = RIM_U.rimColor.value.clone();
+  setRimLight(1, 1, c); const cloud = RIM_U.rimColor.value.clone(); setRimLight(0.5, 0, c); const dusk = RIM_U.rimColor.value.clone();
+  const lum = (x) => x.r + x.g + x.b, m = addRim(new THREE.MeshStandardMaterial(), 0.8), key = m.customProgramCacheKey();
+  const s = { uniforms: {}, vertexShader: '', fragmentShader: '#include <common>\n#include <lights_fragment_end>' }; m.onBeforeCompile(s);
+  const again = addRim(m, 0.8) === m && m.customProgramCacheKey() === key, M = gunMaterials();
+  setRimQuality('low'); const low = RIM_U.rimOn.value; setRimQuality('medium'); const med = RIM_U.rimOn.value;
+  check(night.b > night.r && lum(night) > lum(day) * 2 && dusk.r > dusk.b && lum(cloud) < lum(night) && Math.abs(RIM_U.rimUp.value.y - 1) < 1e-6 &&
+    /rimLight\(normal, vViewPosition, 0\.800\)/.test(s.fragmentShader) && s.uniforms.rimColor === RIM_U.rimColor && key.includes('rim0.800') && again &&
+    M.metal.customProgramCacheKey().includes('rim') && !M.glass.customProgramCacheKey().includes('rim') && low === 0 && med === 1,
+  'rim light: moonlight blue at night, warm at dusk, dimmer under cloud, in the shader once, on the gun metal but not the glass, off on Low');
+}
+
 // an open field near camp, no houses
 const field = (fn) => { const p = new Player(scene, ground); p.spawn(CAMP.x, CAMP.z, 0); return fn(p); };
 const approach = (type, secs = 4, start = 30) => field((p) => {
@@ -934,6 +991,41 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
     const flying = E.tracers.filter((m) => m.visible).length; for (let i = 0; i < 30; i++) E.update(1 / 60);
     check(scene.children.length === n0 && flying > 0 && E.tracers.every((m) => !m.visible) && E.holes.count <= 32 && hits.length === 40, `tracers fly and vanish, holes and impacts come from fixed pools (${flying} tracers in flight, ${hits.length} impact sounds for 120 bullets)`);
     E.clear(); }
+  // impacts by surface (looks only): the ground gets a hole and a dust cloud, a wall a hole turned to its face and plaster
+  // dust, a drum sparks and a dent; a zombie hit a mist that is red only with Blood on; all from fixed pools
+  { const E = new Effects(scene); E.ground = ground; E.eye = new THREE.Vector3(CAMP.x, 1.6, CAMP.z + 30); const sounds = []; E.onImpact = (p, w) => sounds.push(w);
+    const at = new THREE.Vector3(CAMP.x, 1.2, CAMP.z), nrm = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3(0, 0, -1);
+    E.impact(at, false, 0, { surf: 'ground', dir }); const g1 = [E.holeList.filter((h) => h.on).length, E.decalList.filter((d) => d.on).length];
+    E.impact(at, true, 0, { surf: 'wall', dir, normal: nrm }); const w1 = E.decalList.find((d) => d.on), wq = new THREE.Vector3(0, 0, 1).applyQuaternion(w1.q);
+    E.impact(at, false, 0, { surf: 'metal', dir, normal: nrm }); const sp = E.sparkList.filter((k) => k.on).length;
+    const puffs = E.puffList.filter((p) => p.on).length;
+    for (let k = 0; k < 400; k++) E.impact(at, k % 2 === 1, k % 3, { surf: ['ground', 'wall', 'metal'][k % 3], dir, normal: nrm });
+    const pooled = E.decalList.length === 48 && E.puffList.length === 72 && E.sparkList.length === 60;
+    for (let k = 0; k < 20; k++) E.update(1 / 30);
+    const drawn = E.puffs.geometry.drawRange.count, decals = E.decals.count;
+    const mistOf = (blood, kind) => { E.clear(); E.blood = blood; E.hit(at, dir, { kind }); const p = E.puffList.find((q) => q.on); return p.col; };
+    const off = mistOf(false), on = mistOf(true), spit = mistOf(false, 'spitter'); E.blood = true;
+    check(g1[0] === 1 && g1[1] === 0 && wq.distanceTo(nrm) < 1e-6 && w1.p.z > at.z && sp >= 8 && puffs >= 4 && sounds.slice(0, 3).join() === 'false,true,false' && pooled &&
+      drawn > 0 && decals > 0 && decals <= 48 && off.r < off.g * 1.4 && on.r > on.g * 3 && spit.g > spit.r,
+      `impacts: a hole in the ground, a hole on a wall turned to its face, sparks off a drum, dust clouds, pooled (${decals} wall holes, ${drawn} clouds drawn); a hit's mist red only with Blood on`);
+    E.clear(); }
+  // the face a bullet hit: two rays beside it find a slanted wall's plane; at an edge it faces back along the shot
+  { const plane = new THREE.Plane(new THREE.Vector3(1, 0, 1).normalize(), -5), ray = new THREE.Ray(), hitP = new THREE.Vector3();
+    const cast = (o, d, t0, t1) => { ray.set(o, d); const p = ray.intersectPlane(plane, hitP); if (!p) return -1; const t = p.distanceTo(o); return t >= t0 && t <= t1 ? t : -1; };
+    const o = new THREE.Vector3(0, 1.5, 0), d = new THREE.Vector3(0.2, -0.05, 1).normalize(), t = cast(o, d, 0, 50);
+    const n = wallNormal(o, d, t, cast, new THREE.Vector3()), edge = wallNormal(o, d, t, () => -1, new THREE.Vector3());
+    check(t > 0 && n.distanceTo(plane.normal.clone().negate()) < 1e-3 && Math.abs(edge.y) < 1e-9 && edge.dot(d) < 0, `a bullet hole turns to the wall it hit (${n.toArray().map((v) => v.toFixed(2))}), and at an edge faces back along the shot`);
+  }
+  // volumetric light (looks only): cones under the lamps above 1.2 m and the flashlight's beam on Medium and High, nothing
+  // on Low; a cone follows its lamp's light, fog and rain make it stronger
+  { const sc = new THREE.Scene(), cam = new THREE.PerspectiveCamera(); sc.add(cam);
+    const torch = new THREE.SpotLight(0xffffff, 0); cam.add(torch); torch.position.set(0.3, -0.25, 0); cam.add(torch.target); torch.target.position.set(0, 0, -10);
+    const lamps = [{ type: 'lamp', x: 0, y: 5, z: 0, cur: 1 }, { type: 'flood', x: 10, y: 7, z: 0, cur: 0.5 }, { type: 'lantern', x: 20, y: 1, z: 0, cur: 1 }, { type: 'lamp', x: 30, y: 0.9, z: 0, cur: 1 }];
+    const low = new LightBeams(sc, GFX.low, lamps, () => 0, cam, torch), med = new LightBeams(sc, GFX.medium, lamps, () => 0, cam, torch);
+    med.update(1, 200, 0.8); const k1 = med.cones.material.uniforms.uK.value, I = Array.from(med.aI.array); med.update(2, 200, 0); const k2 = med.cones.material.uniforms.uK.value;
+    check(GFX.low.beams === false && GFX.medium.beams && GFX.high.beams && !low.on && !low.cones && !low.beam && med.cones.count === 2 && I[0] === 1 && I[1] === 0.5 &&
+      Math.abs(k1 - BEAMS.lamp) < 1e-9 && k2 > k1 && med.beam.parent === cam && !med.beam.visible && med.bI.array[0] === 0,
+      'volumetric light: cones under the tall lamps, the beam on the camera, brighter in fog, off with the flashlight, none on Low'); }
 }
 
 // ---------------------------------------------------------------- collision: trunks, props, water (src/collision.js)

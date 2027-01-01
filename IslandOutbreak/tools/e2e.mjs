@@ -242,14 +242,18 @@ const scenarios = {
     check(k1.length === 1 && k1[0][1].early === false && k1[0][1].head === true && Number.isInteger(k1[0][1].sec), `telemetry: the first kill ever sends first_kill once, with its second of play (${JSON.stringify(k1)})`);
     check(t1.tutAt === 0 && rs && rs[1].first_run === true && rs[1].first_zombie === true, `telemetry: a new save's first run sends run_started with first_run (${JSON.stringify(rs && rs[1])})`);
     check(step && step[1].step_id === 'move' && step[1].step_index === 1 && skip && skip[1].step_id === 'shoot' && skip[1].step_index === 2 && t1.tut === 3, `telemetry: a tutorial step done and Skip, each with the step (${JSON.stringify([step && step[1], skip && skip[1]])})`);
-    await sleep(12000); // real seconds of play: the performance sample needs 10 s of it before a run's end sends it
+    // real seconds of play: the performance sample needs 10 s of it before a run's end sends it. Wait for the counted
+    // play, not a fixed time: a slow test browser drops the first (long) frame after each pause, so 12 s of waiting
+    // could count under 10 (FLAKY twice)
+    await page.waitForFunction(() => window.__dbg.telemetry.act >= 10500 || window.__pg.events.some((e) => e[0] === 'performance_sample'), { timeout: 120000, polling: 250 }).catch(() => {});
     const t2 = await page.evaluate(async () => {
       const D = window.__dbg, pg = window.__pg, n = pg.events.length; pg.emit('pause_state_changed', true); // the platform pauses it, as a tab switch would
       await new Promise((r) => setTimeout(r, 300)); const paused = D.state;
       document.getElementById('btnQuit').click(); await new Promise((r) => setTimeout(r, 300));
-      return { paused, state: D.state, ev: pg.events.slice(n) };
+      return { paused, state: D.state, ev: pg.events.slice(n), samples: pg.events.filter((e) => e[0] === 'performance_sample') };
     });
-    const re = t2.ev.find((e) => e[0] === 'run_ended'), ps = t2.ev.find((e) => e[0] === 'performance_sample');
+    // the sample goes out at the quit, or, when the slow test browser reached the 30 s window first, at that window
+    const re = t2.ev.find((e) => e[0] === 'run_ended'), ps = t2.ev.find((e) => e[0] === 'performance_sample') || t2.samples[t2.samples.length - 1];
     check(t2.paused === 'pause' && t2.state === 'title' && re && re[1].result === 'quit', `telemetry: Save and quit sends run_ended 'quit' (${JSON.stringify(re && re[1])})`);
     const P = ps && ps[1];
     check(P && P.target_fps === 60 && P.active_ms >= 10000 && P.window_ms >= P.active_ms && P.frame_count > 0 && P.fps_avg > 0 && P.frame_time_max_ms >= P.frame_time_p50_ms && /^\d+\.\d+\.\d+-b\d+$/.test(P.game_version) && P.device === 'desktop' && typeof P.gfx === 'string', `telemetry: the play before quitting goes out as one performance_sample (${P ? `${P.frame_count} frames, ${P.active_ms} ms active, ${P.fps_avg} fps avg` : 'none'})`);
@@ -365,6 +369,19 @@ const scenarios = {
         return { size, spawned: Object.values(D.run.spawnTier).reduce((a, b) => a + b, 0), view: D.player.view };
       });
       check(r.spawned === r.size && r.view === view, `matrix ${gfx}/${view}/${w}x${h}: wave 3 spawns in full`);
+      // the lake mirrors the island on High only (src/env/reflect.js), drawn while the lake is in view
+      const m0 = await page.evaluate(() => { const D = window.__dbg, P = D.player; D.calm(); P.spawn(-33, -60, 0); D.step(3); const c = D.camera.position; P.yaw = Math.atan2(-95 - c.x, -72 - c.z); P.pitch = -0.1; D.step(2); return D.mirror ? D.mirror.frames : -1; });
+      const m1 = gfx === 'high' ? await page.waitForFunction((f0) => window.__dbg.mirror.frames > f0 + 1, { timeout: 30000, polling: 100 }, m0).then(() => page.evaluate(() => window.__dbg.mirror.frames)).catch(() => m0) : m0;
+      check(gfx === 'high' ? m0 >= 0 && m1 > m0 + 1 : m0 === -1, `matrix ${gfx}: the lake ${gfx === 'high' ? `mirrors the island (${m1 - m0} mirror views drawn)` : 'has no mirror (High only)'}`);
+      // the rim light (src/env/rim.js): on the survivor's own material (a clone) and the guns, off on Low; its colour goes blue at night
+      // (the colour is set as each frame is drawn, so wait for real frames)
+      await page.evaluate(() => window.__dbg.tod(1));
+      const nightB = await page.waitForFunction(() => { const c = window.__dbg.rim.RIM_U.rimColor.value; return c.b > c.r * 1.5 && c.b; }, { timeout: 30000, polling: 100 }).then((h) => h.jsonValue()).catch(() => 0);
+      await page.evaluate(() => window.__dbg.tod(0));
+      const dayB = await page.waitForFunction((nb) => { const c = window.__dbg.rim.RIM_U.rimColor.value; return c.b < nb * 0.5 && c.b + 1e-6; }, { timeout: 30000, polling: 100 }, nightB).then((h) => h.jsonValue()).catch(() => 1);
+      const rim = await page.evaluate((nb, db) => { const D = window.__dbg, U = D.rim.RIM_U;
+        return { on: U.rimOn.value, player: D.player.mat ? D.player.mat.customProgramCacheKey().includes('rim') : false, blue: nb > 0 && db < nb }; }, nightB, dayB);
+      check(rim.player && rim.blue && rim.on === (gfx === 'low' ? 0 : 1), `matrix ${gfx}: rim light ${gfx === 'low' ? 'off (Low)' : 'on'}, on the survivor, moonlight blue at night`);
       const bg = await page.evaluate(async () => {
         Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
         Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });

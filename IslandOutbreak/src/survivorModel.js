@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { paint, smooth, loft, chain, mg, at, box, cyl, shade, reseed } from './meshKit.js';
 import { buildHead } from './survivorHead.js';
+import { addRim } from './env/rim.js';
 
 export const AVATAR = {
   frame: { label: 'Body type', options: [{ id: 'a', name: 'Body A' }, { id: 'b', name: 'Body B' }] },
@@ -81,7 +82,7 @@ export function outfitColors(avatar) {
 }
 
 // skin and cloth take a soft sheen; the gear is flat-shaded by its own normals
-const MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0 });
+const MAT = addRim(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.74, metalness: 0 }), 0.8);
 
 // joint positions (metres, standing, facing +Z); grip: from the wrist to the middle of the fist
 export const SKEL = {

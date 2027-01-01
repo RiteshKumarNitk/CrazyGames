@@ -9,6 +9,7 @@ import { buildProps } from './props.js';
 import { EnvLights } from './lights.js';
 import { Weather, pickWeather } from './weather.js';
 import { Atmosphere } from './atmosphere.js';
+import { LightBeams } from './beams.js';
 import { WIND, addWind, updateWind } from './wind.js';
 
 export { pickWeather, WIND };
@@ -51,6 +52,9 @@ export class Environment {
     this.lights.setGround((x, z) => ground.terrain(x, z));
     this.weather = new Weather(scene, gfx);
     this.atmo = new Atmosphere(scene, gfx);
+    // light through the haze: cones under the lamps at night and the flashlight's beam (not on Low)
+    this.beams = new LightBeams(scene, gfx, this.lights.pooled, (x, z) => ground.terrain(x, z), dayNight.camera, dayNight.torch);
+    this._tp = new THREE.Vector3(); this._td = new THREE.Vector3();
     dayNight.setWater(water);
     this.cullT = 0; this.prevWeather = null;
     this._dir = new THREE.Vector3(); this._smoke = new THREE.Color();
@@ -79,6 +83,11 @@ export class Environment {
     camera.getWorldDirection(this._dir);
     const w = this.weather.cur, haze = 0.7 + (1 - w.fog) * 1.2 + w.dust * 0.6;
     this.atmo.update(dt, cam, this._dir, dn, (x, z) => this.ground.terrain(x, z), haze);
+    // the flashlight's beam and the motes in it: more in fog, rain and dust; none indoors is not needed (walls hide it)
+    const torchK = this.beams.on ? Math.min(1, dn.torch.intensity / 55) : 0, air = haze + w.rain * 0.6;
+    this.beams.update(air, this.scene.fog.far, torchK);
+    const U = this.weather.u; U.uTorchK.value = torchK;
+    if (torchK > 0) { dn.torch.getWorldPosition(this._tp); dn.torch.target.getWorldPosition(this._td); U.uTorchP.value.copy(this._tp); U.uTorchD.value.copy(this._td.sub(this._tp).normalize()); }
     // the sun (or moon) light comes from the time of day's direction, its shadow box on the player
     if (focus) { this.sun.target.position.copy(focus); this.sun.position.copy(focus).add(dn.sunOff); }
     // draw distance for the props
@@ -92,5 +101,5 @@ export class Environment {
       }
     }
   }
-  get stats() { return { ...this.props.stats, cleared: this.cleared, buildMs: this.buildMs, lights: this.gfx.lights, weather: this.weather.name }; }
+  get stats() { return { ...this.props.stats, cleared: this.cleared, buildMs: this.buildMs, lights: this.gfx.lights, weather: this.weather.name, beams: this.beams.stats }; }
 }

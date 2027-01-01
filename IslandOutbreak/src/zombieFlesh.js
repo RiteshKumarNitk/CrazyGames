@@ -14,22 +14,27 @@ export const hashK = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z
 // A smooth part, painted per vertex: color(c, x, y, z, k, clean, i) as shape()'s, with k a number from the vertex's
 // place (the same point gets the same colour) and i the vertex (for parts that carry tags, built with merge: false).
 // jitter roughens the surface a little; ao darkens what faces the ground (under the jaw, the arms, the belly). The
-// shapes made here share their vertices already; a three.js shape (with seams) is merged first.
-export function soft(g, { color, rand, jitter = 0.003, ao = 0.18, merge = false }) {
+// shapes made here share their vertices already; a three.js shape (with seams) is merged first. tag (optional): an
+// object the painters write while they paint a vertex, { v: the surface (0 cloth, 1 skin, 2 hard), g: eye glow on it },
+// reset to { v: 1, g: 0 } before each; it becomes the 'surf' attribute that zombieSkin.js shades by.
+export function soft(g, { color, rand, jitter = 0.003, ao = 0.18, merge = false, tag = null }) {
   for (const k of Object.keys(g.attributes)) if (k !== 'position') g.deleteAttribute(k);
   let m = g;
   if (merge || !g.index) { m = mergeVertices(g, 1e-5); if (m !== g) g.dispose(); }
   const p = m.attributes.position;
   if (jitter && rand) for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + (rand() - 0.5) * jitter, p.getY(i) + (rand() - 0.5) * jitter, p.getZ(i) + (rand() - 0.5) * jitter);
   m.computeVertexNormals();
-  const n = m.attributes.normal, cols = new Float32Array(p.count * 3), clean = new Float32Array(p.count * 3), c = new THREE.Color();
+  const n = m.attributes.normal, cols = new Float32Array(p.count * 3), clean = new Float32Array(p.count * 3), c = new THREE.Color(), surf = tag ? new Float32Array(p.count * 2) : null;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.25 + 0.5 * hashK(x * 31, y * 31, z * 31), d = 1 - ao * Math.max(0, -n.getY(i));
+    if (tag) { tag.v = 1; tag.g = 0; }
     color(c, x, y, z, k, false, i); c.multiplyScalar(d); cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+    if (tag) { surf[i * 2] = tag.v; surf[i * 2 + 1] = tag.g; }
     color(c, x, y, z, k, true, i); c.multiplyScalar(d); clean[i * 3] = c.r; clean[i * 3 + 1] = c.g; clean[i * 3 + 2] = c.b;
   }
   m.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   m.setAttribute('clean', new THREE.BufferAttribute(clean, 3));
+  if (surf) m.setAttribute('surf', new THREE.BufferAttribute(surf, 2));
   return m;
 }
 
@@ -106,12 +111,12 @@ export function skirt(y0, y1, a0, b0, a1, b1, rand, rag = 0.06) {
 // head units: the pivot at the top of the neck; the skull's middle, its half sizes, and where the eyes sit
 export const HEAD_C = V(0, 0.15, -0.005), HEAD_R = V(0.087, 0.112, 0.106), EYE_AT = V(0.034, 0.121, 0.082);
 const dirTo = (x, y, z) => V(x, y, z).normalize();
-// o: { w: width, d: depth, brow, gaunt (hollow cheeks), nose (0 rotted away .. 1), eyeD/browD/cheekD/hollowD (set by headOpts) }
+// o: { w: width, d: depth, h: height (a lower crown), brow, gaunt (hollow cheeks), nose (0 rotted away .. 1), eyeD/browD/cheekD/hollowD (set by headOpts) }
 export function headOpts(o = {}) {
-  const w = o.w || 1, d = o.d || 1, R = V(HEAD_R.x * w, HEAD_R.y, HEAD_R.z * d);
+  const w = o.w || 1, d = o.d || 1, h = o.h || 1, R = V(HEAD_R.x * w, HEAD_R.y * h, HEAD_R.z * d);
   const eyeD = [-1, 1].map((s) => dirTo((s * EYE_AT.x) / R.x, (EYE_AT.y - HEAD_C.y) / R.y, (EYE_AT.z - HEAD_C.z) / R.z));
   return {
-    w, d, brow: o.brow ?? 1, gaunt: o.gaunt ?? 1, nose: o.nose ?? 1, lumps: o.lumps ?? 1, seed: o.seed || 0, eyeD,
+    w, d, h, narrow: o.narrow ?? 0.2, cheek: o.cheek ?? 1, brow: o.brow ?? 1, gaunt: o.gaunt ?? 1, nose: o.nose ?? 1, lumps: o.lumps ?? 1, seed: o.seed || 0, eyeD,
     browD: eyeD.map((e) => dirTo(e.x * 0.98, e.y + 0.24, e.z)),
     cheekD: [-1, 1].map((s) => dirTo(s * 0.72, -0.44, 0.55)), hollowD: [-1, 1].map((s) => dirTo(s * 0.62, -0.74, 0.3)),
   };
@@ -120,10 +125,10 @@ const _d = new THREE.Vector3();
 const near = (n, e, sx, sy, sz) => { _d.subVectors(n, e); return Math.exp(-(_d.x * _d.x / sx + _d.y * _d.y / sy + _d.z * _d.z / sz)); };
 // the head's surface at direction n; tag (optional) takes how much of a socket, nostril, mouth or scalp the point is
 export function headAt(n, o, out, tag = null) {
-  const Rx = HEAD_R.x * o.w, Ry = HEAD_R.y, Rz = HEAD_R.z * o.d;
+  const Rx = HEAD_R.x * o.w, Ry = HEAD_R.y * (o.h || 1), Rz = HEAD_R.z * o.d;
   let x = n.x * Rx, y = n.y * Ry, z = n.z * Rz;
   const front = ss(0.15, 0.75, n.z), below = ss(0.05, -0.85, n.y), back = ss(0.1, -0.9, n.z);
-  x *= 1 - 0.2 * front * below - 0.06 * ss(0.35, 0.9, n.z) * ss(-0.05, 0.5, n.y); // the face narrows to the mouth; temples
+  x *= 1 - (o.narrow ?? 0.2) * front * below - 0.06 * ss(0.35, 0.9, n.z) * ss(-0.05, 0.5, n.y); // the face narrows to the mouth; temples
   y += 0.012 * ss(0.4, 1, n.y) * (1 - 0.6 * front); // the crown sits high toward the back
   z -= 0.012 * back * ss(-0.55, 0.25, n.y) - 0.004 * back * ss(0.2, 0.7, n.y); // the back of the skull
   z -= 0.01 * front * ss(0.25, 0.95, n.y); // the forehead slopes back
@@ -131,7 +136,7 @@ export function headAt(n, o, out, tag = null) {
   let sock = 0, push = 0;
   for (const e of o.eyeD) sock = Math.max(sock, near(n, e, 0.042, 0.022, 0.04));
   for (const e of o.browD) push += 0.0078 * o.brow * near(n, e, 0.07, 0.01, 0.05);
-  for (const e of o.cheekD) push += 0.0062 * near(n, e, 0.04, 0.03, 0.04);
+  for (const e of o.cheekD) push += 0.0062 * (o.cheek ?? 1) * near(n, e, 0.04, 0.03, 0.04);
   for (const e of o.hollowD) push -= 0.0095 * o.gaunt * near(n, e, 0.05, 0.04, 0.05);
   push -= 0.02 * sock;
   if (o.lumps) push += 0.0025 * o.lumps * Math.sin(n.x * 17 + o.seed) * Math.sin(n.y * 13 + o.seed * 1.3) * Math.sin(n.z * 11 + o.seed * 0.7); // swelling and rot
@@ -225,18 +230,20 @@ export const jointCap = (y, r, z = 0) => ellipsoid(0, 0, y, z, r, r * 1.08, r);
 export const WRIST = -0.598;
 // a hand from the wrist (y 0) down: { palm, fingers: [{ geo, tip, dir }] }; the palm faces -z, the back of the hand +z,
 // the fingers curl toward the palm by claw (0 straight .. 1 a fist), the thumb on the side toward the body (side: +1
-// left); fl makes the fingers longer (long, bony fingers) or shorter (stubby ones); dir is where a claw at the tip points
-export function hand(side = 1, claw = 0.4, s = 1, fl = 1, spread = 0.4) {
+// left); fl makes the fingers longer (long, bony fingers) or shorter (stubby ones); dir is where a claw at the tip points;
+// bony: five-sided, thinner fingers with a knuckle at each joint (the round of a finger shows where it bends)
+export function hand(side = 1, claw = 0.4, s = 1, fl = 1, spread = 0.4, bony = false) {
+  const fs = bony ? 5 : 3, FR = bony ? [0.0082, 0.0094, 0.0083, 0.0062, 0] : [0.0095, 0.0095, 0.0085, 0.0068, 0], TR = bony ? [0.0098, 0.0108, 0.0088, 0.0066, 0] : [0.011, 0.011, 0.0092, 0.0074, 0];
   const palm = loft([{ y: 0.008, a: 0.026, b: 0.019 }, { y: -0.03, a: 0.035, b: 0.018, f: 0.1 }, { y: -0.068, a: 0.038, b: 0.015 }, { y: -0.086, a: 0.033, b: 0.012 }], 6);
   const fingers = [], c1 = 0.25 + claw * 0.55, c2 = c1 + 0.3 + claw * 0.9;
   for (let f = 0; f < 4; f++) {
     const x = (-1.5 + f) * 0.0175, L = (f === 1 || f === 2 ? 1 : f === 0 ? 0.88 : 0.8) * fl;
     const fan = (f - 1.5) * spread * 0.012; // the fingers spread apart toward their tips
     const a = V(x, -0.078, 0.002), b = a.clone().add(V(fan, -0.038 * L * Math.cos(c1), -0.038 * L * Math.sin(c1))), c = b.clone().add(V(fan * 1.2, -0.032 * L * Math.cos(c2), -0.032 * L * Math.sin(c2)));
-    fingers.push({ geo: tube([a.clone().add(V(0, 0.012, 0)), a, b, c, c.clone().addScaledVector(V(0, -Math.cos(c2), -Math.sin(c2)), 0.006)], [0.0095, 0.0095, 0.0085, 0.0068, 0], 3), tip: c, dir: V(0, -Math.cos(c2), -Math.sin(c2)) });
+    fingers.push({ geo: tube([a.clone().add(V(0, 0.012, 0)), a, b, c, c.clone().addScaledVector(V(0, -Math.cos(c2), -Math.sin(c2)), 0.006)], FR, fs), tip: c, dir: V(0, -Math.cos(c2), -Math.sin(c2)) });
   }
   const ft = Math.sqrt(fl), ta = V(-side * 0.027, -0.022, -0.007), tb = ta.clone().add(V(-side * 0.015 * ft, -0.03 * ft, -0.014 * ft)), tc = tb.clone().add(V(side * 0.002, -0.026 * ft, (-0.012 - claw * 0.01) * ft));
-  fingers.push({ geo: tube([ta.clone().add(V(side * 0.006, 0.008, 0.003)), ta, tb, tc, tc.clone().addScaledVector(tc.clone().sub(tb).normalize(), 0.006)], [0.011, 0.011, 0.0092, 0.0074, 0], 3), tip: tc, dir: tc.clone().sub(tb).normalize() });
+  fingers.push({ geo: tube([ta.clone().add(V(side * 0.006, 0.008, 0.003)), ta, tb, tc, tc.clone().addScaledVector(tc.clone().sub(tb).normalize(), 0.006)], TR, fs), tip: tc, dir: tc.clone().sub(tb).normalize() });
   if (s !== 1) { palm.scale(s, s, s); for (const F of fingers) { F.geo.scale(s, s, s); F.tip.multiplyScalar(s); } }
   return { palm, fingers };
 }

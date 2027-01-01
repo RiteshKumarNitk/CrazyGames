@@ -1,6 +1,6 @@
 import { courseClear } from './course.js';
 import * as THREE from 'three';
-import { rng, colored, merge, part, MAT, smoothstep, fbm, clamp, lerp } from './util.js';
+import { rng, colored, merge, part, MAT, smoothstep, fbm, clamp, lerp, addPbr } from './util.js';
 import { baseHeight, hillPart, volcanoPart, polyDist, shoreZ, LAKE, LAGOON, CLIFF, VALLEY, CAMP, HELIX, HILL, CAVE, VOLCANO, RUINS, PLAINS, RIVER, GORGE, SEA_Y } from './track.js';
 import { makePlants } from './trees.js';
 
@@ -97,7 +97,7 @@ export function buildTerrain(track, I = {}) {
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, MAT.v);
+    const mesh = new THREE.Mesh(addPbr(geo), MAT.ground || MAT.v);
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;
     group.add(mesh);
@@ -265,7 +265,7 @@ function flush(list, material) {
   g.setAttribute('color', new THREE.Float32BufferAttribute(list.col, 3));
   g.computeVertexNormals();
   g.computeBoundingSphere();
-  const m = new THREE.Mesh(g, material);
+  const m = new THREE.Mesh(addPbr(g), material);
   m.matrixAutoUpdate = false;
   return m;
 }

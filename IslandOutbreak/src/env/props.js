@@ -236,7 +236,7 @@ export function buildProps({ track, ground, houses, gfx, scene, stationS = 0 }) 
   for (const [, t] of tiles) {
     for (const cat of ['big', 'detail']) {
       if (!t[cat].length) continue;
-      const m = new THREE.Mesh(merge(t[cat]), MAT.v);
+      const m = new THREE.Mesh(merge(t[cat]), MAT.prop || MAT.v);
       m.matrixAutoUpdate = false; m.updateMatrix();
       m.castShadow = cat === 'big' && gfx.shadows; m.receiveShadow = gfx.shadows;
       m.userData.envFar = cat === 'big' ? gfx.propFar : gfx.detailFar;

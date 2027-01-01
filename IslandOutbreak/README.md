@@ -29,6 +29,40 @@ Done:
   blast hurts zombies and doors too). The body shapes are in `src/zombieFlesh.js` (`BUILD`, `CLAWS` in
   `src/zombieModel.js`); the posture per type is in `GAIT` and `animate` in `src/zombies.js`. Speeds, health, hit
   spheres and animation names did not change with the new bodies.
+- The zombies' skin (2026-12-29 for the Walker, 2026-12-31 for every type; only the look changed): rotten skin drawn by its own
+  shader (`fleshMaterial` in `src/zombieSkin.js`): blotches, fine grain and dark veins from noise over the body's rest
+  pose, so they stay put as it moves; a wet shine where the skin is raw or red; a faint rim of light round its edge, so
+  it shows against the dark; and a knee on each light, so the flashlight no longer washes it white. The folds (under the
+  jaw, the armpits, between the fingers) are darkened once when the look is built (`bakeShade`, a coarse occlusion
+  bake). Each vertex says what it is (`surf`: cloth, skin or teeth and claws). The eyes glow yellow with a dark pupil
+  and light their sockets, the mouth is a row of big uneven teeth stained at the root (bloody tips only with Blood on),
+  the skull is gaunter with sunken cheeks and thin hair, the fingers bony. Graphics Low (the default on
+  phones) drops the noise (`setFleshQuality`).
+  All 12 types wear it now (the hounds too), with the Walker's teeth, pupils and finer head on every type, a jaw sized per
+  type (swollen on the Spitter, long on the Howler and Screamer), cloth that hangs in dark folds, and bony fingers on
+  the lean types. The Runner is a young man with short hair in a torn shirt and trousers; the Spitter a bald man in a
+  torn, sleeveless hospital shirt and trousers torn at the knee; the Abomination has one broad, angular breastplate.
+  Skin and cloth each pay only for their own noise in the shader. On Graphics Low the head, jaw, eyes and hands are
+  built with fewer triangles (`setZombieDetail`; about 20% fewer for a look).
+- The world's materials (2026-12-31, Graphics Medium and High; only the look changed): physically based instead of
+  Lambert (`src/env/pbr.js`). Window glass and wet puddles mirror the sky, metal posts and trims shine and reflect,
+  containers, warehouse walls and car paint have a sheen, rust is dull. Grass, earth, wood and stone get no sheen at
+  all, so they look exactly as before (checked pixel for pixel). Rain soaks the ground over about a minute: it darkens,
+  takes a soft sheen, and puddles form in the flat places; it dries over a few minutes. The reflections dim at night
+  and under a storm sky. Graphics Low (phones) keeps the old Lambert material.
+- Planar reflections (2026-12-31, Graphics High only; only the look changed): the lake, the lagoon and the sea mirror
+  the island, the sky, the zombies and the stars at night (`src/env/reflect.js`). Medium and Low keep the plain water.
+- Rim light (2027-01-01, only the look changed): a thin edge of sky light round the outline of the zombies, the survivor,
+  the first-person hands and the guns, strongest on the parts that face up (shoulders, heads, raised arms), so a figure
+  reads against the dark (`src/env/rim.js`). Its colour follows the time of day: a faint warm edge by day, orange at
+  dusk, a cool moonlight blue at night, dimmer under cloud. Graphics Low keeps the zombies' rim only.
+- Volumetric light (2027-01-01, Graphics Medium and High; only the look changed): soft cones of light through the haze
+  under the street lamps and floodlights at night, the flashlight's beam, and the floating motes that light up inside
+  it (`src/env/beams.js`). Fog, rain and dust make them stronger. Low has none.
+- Bullet impacts (2027-01-01, only the look changed): a soft cloud of dust where a bullet hits the ground or a wall,
+  a hole that stays on the wall (turned to the face it hit) and in the ground, sparks and a dent on a fuel drum, and a
+  mist where a bullet goes into a zombie: red with Blood on, a grey-brown dust with it off, green on a Spitter, yellow
+  on a Bloater. The chips are smaller, and the old square "mist" of cubes is gone (`src/effects.js`).
 - Wave table (`src/waves.js`): new types one at a time (Runner wave 2, Spitter 4, Brute 5, Bloater 6),
   every 3rd wave is a night, every 5th a horde. Endless: more zombies, a harder mix and more health.
 - Day and night: light, fog, sky, moon and stars blend over the break before a night wave.
@@ -378,6 +412,29 @@ weather only changes how things look and sound.
 - `env/atmosphere.js` the sun disc and halo, and faint light shafts slanting through the haze by day and
   at sunset (Medium and High).
 - `env/wind.js` shared wind uniforms; tree leaves and grass sway in the vertex shader, harder in storms.
+- `env/pbr.js` the world's physically based material on Medium and High (`worldMaterial`). What a surface is comes
+  from the colour of its part (`SURFACE`, `surfaceOf`: glass, metal, painted metal, rust, car paint, rubber, brass;
+  everything else rough), carried as the `pbr` vertex attribute (roughness, metalness) through `merge()` in
+  `island/util.js`. The reflections come from a sky gradient made once at start (PMREM, about 10 ms) and add only
+  gloss: the ambient light stays the hemisphere light, and rough surfaces get no sheen at all. `setWorldWet` soaks
+  the terrain and the props outdoors in rain (puddles from noise on the world position, no textures). Low keeps
+  Lambert and writes no `pbr` attribute.
+- `env/beams.js` volumetric light (`LightBeams`, `BEAMS`): one instanced draw of open cones, one under each lamp higher
+  than 1.2 m, and one cone on the camera from the flashlight toward its target; additive, brightest through the middle
+  of a cone (the view through the most lit air), fading at the sides, the far end, into the fog and near the camera.
+  A lamp's cone follows its light (`cur`, flicker too); `Environment.update` passes the haze (fog, rain, dust) and the
+  flashlight's strength, and sets the motes' beam uniforms (`uTorchP`, `uTorchD`, `uTorchK` in weather.js). Only when
+  `GFX.beams` (Medium, High).
+- `env/rim.js` the rim light (`RIM` colours per phase of the day, `RIM_U` shared uniforms, `setRimLight` each frame
+  before the render, `addRim` patches a lit material's shader, `setRimQuality`: off on Low for all but the zombies).
+  A fresnel edge times how much the surface faces the world's up (`rimUp`, in view space); no light is added, so no
+  shader compiles again. The zombies' flesh shader calls the same `rimLight`.
+- `env/reflect.js` planar reflections on High (`WaterMirror`, `mirrorBody`, `MIRROR`). The sea, the lake and the
+  lagoon lie within 0.2 m of one height, so one mirror camera serves them: while the camera is within 140 m of one,
+  above it and with it in view, the scene is drawn again from the camera mirrored in that water's plane (an oblique
+  near plane cuts off what is under the water), at half resolution, every 2nd frame, without the shadow maps and the
+  water; the water reads it through its projection, rippled, tinted blue and stronger at a grazing look. Inland, or
+  with the water behind the player or a hill, nothing is drawn.
 - `env/quality.js` the Low / Medium / High presets (trees, shadows, draw distances, prop density, lamp
   lights, rain density, smoke, corpses). Auto = Medium on desktop, Low on phones and tablets.
 - `src/daynight.js` now blends day, a warm sunset and a cold blue night (sun, sky gradient, fog, clouds,
@@ -587,6 +644,29 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
   fit in 6 ms a frame on the main page and, if Play comes first, one every 8th frame between waves, never in a
   frame already slower than 1/24 s (it was one every 3rd frame, a stutter while walking about). A look takes 3-8 ms
   to build on a fast computer; its vertex key is a number now, not text (25% faster, the looks unchanged).
+  The Walker's skin of 2026-12-29 (its own shader, the baked folds, finer head, teeth and eyes) brings a walker look to
+  4,120-4,590 triangles from 3,120-3,570 and its build to about 20-28 ms from 12-17 in Node; measured in Chrome with the
+  GPU against the old build, 36 walkers in view, the median frame was 21.7 against 21.4 ms by day and 19.4 against 18.2
+  at night (medium), 11.4 against 11.7 and 11.1 against 11.4 on Graphics Low, and loading 4.16 against 4.09 s (all
+  within the runs' noise; no phone measured).
+  Every type's skin and the world's materials (2026-12-31): a look now has 4,150-4,960 triangles (the Abomination
+  5,630, hounds unchanged) against 3,170-4,020 on main, and 3,340-4,240 on Graphics Low. All 144 looks build in about
+  5 s in Node against 3.3 s (they are built on the main page, a few each frame). Measured in Chrome with the GPU against
+  main, 36 walkers in view: Graphics Low 15.5 against 15.3 ms by day and 15.4 against 15.1 at night (within noise);
+  Medium 22.9 against 20.7 ms (about 10% slower: the denser bodies; the skin's noise is 0.6 ms of it). The world's
+  physically based material costs nothing measurable (23.2 against 23.3 ms by day with it off and on). Loading was
+  5.2-5.8 s against 5.1-5.6 s (within noise). No phone measured.
+  Planar reflections (High only), measured in Chrome with the GPU on the same page with the mirror drawn and not: at the
+  lake's shore 15.1 against 11.8 ms, on the beach 14.7 against 12.3 ms, inland (Pine Hollow, the lake out of view) 15.9
+  against 15.9 ms.
+  Rim light (2027-01-01), the same build with the rim and without it, 36 walkers in view, interleaved, median of 3:
+  Low 8.8 against 9.1 ms by day and 9.3 against 9.0 ms at night, Medium 18.4 against 17.9 ms by day and 18.4 against
+  18.4 ms at night (within noise); loading 2.8 and 3.1 s either way. No phone measured.
+  Volumetric light and impacts (2027-01-01), against the build before them, 36 walkers and 30 impacts in view, median
+  of 3: Low 12.1 against 12.0 ms by day and 11.8 against 11.9 ms at night, Medium 18.8 against 18.6 ms by day and 18.9
+  against 18.4 ms at night (the flashlight's beam); loading 4.9-5.3 s against 5.3-5.4 s. Facing a lamp in mist with the
+  flashlight on, the cones and the beam shown and hidden on the same page: Medium 14.5 against 14.0 ms, High 16.7
+  against 16.7 ms. No phone measured.
   The bodies of 2026-12-28 (smooth shapes, claws, teeth, growths) have about 3,100-4,100 triangles a look against
   1,000-1,600 before (the Abomination 4,900 against 1,600; a hound 1,200 against 1,000), but fewer vertices (smooth parts share them: a walker 2,611 against 3,348). All 144 looks build
   in 2.2 s in Node against 1.5 s before (about 15 ms a look against 10). Measured in Chrome with the GPU on a fast
@@ -898,8 +978,10 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/hud.js` the in-run HUD (cached writes). `src/icons.js` SVG icons. `src/armory.js` armory stats.
   `src/profile.js` player level and rank.
 - `src/daynight.js` day, sunset and night light, sky, fog, water tint, moon, stars, flashlight. `src/weapons.js` gun table and firing.
-- `src/env/` the island environment: props, lamps and fires, weather, wind, sun and light shafts, graphics presets (see above).
-- `src/minimap.js` minimap and full map. `src/effects.js` particles, tracers, muzzle flash and smoke, casings, bullet impacts and holes.
+- `src/env/` the island environment: props, lamps and fires, weather, wind, sun and light shafts, the world's physically based material (`pbr.js`), planar reflections on High (`reflect.js`), graphics presets (see above).
+- `src/minimap.js` minimap and full map. `src/effects.js` particles, tracers, muzzle flash and smoke, casings, bullet impacts and holes (`IMPACT`; `impact(pos,
+  wood, p, { surf, normal, dir })` with surf ground, wall or metal; `decal`, `puff`, `sparks`; the hole texture is made in
+  code; `setView` sizes the dust clouds). `wallNormal` in `src/weapons.js` finds the face a bullet hit with two more rays.
 - `src/houses.js` safehouses: placement, models, doors, collision, bullet and camera rays, zombie paths.
 - `src/survivorModel.js` avatar options, ready-made outfits and the survivor model and rig. `src/shop.js` upgrades, outfits, coins.
 - `src/survivorHead.js` the survivor's head, face, hair and beards. `src/meshKit.js` the shape tools the survivor and the
@@ -909,6 +991,7 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/ground.js` ground height and water depth (cabin floors included).
   `src/zombieModel.js` zombie models (one look per type, cached per type and variant; knees and elbows).
   `src/zombieFlesh.js` the zombies' body-shape tools (trunk rings per type, skull and jaw, arms, clawed hands, legs, feet).
+  `src/zombieSkin.js` the zombies' skin shader (`fleshMaterial`, `setFleshQuality`) and the baked folds (`bakeShade`).
 - `src/sfx.js` the sound engine (recordings, the bank, voices, buses, ambience); `src/audio/` the procedural recipes, 3D placement, reload foley and both scores (see above); `src/audio/recorded-list.js` the recordings the game loads (generated).
 - `public/audio/` the recorded sounds (copied to `dist/audio/` by the build); `SOUND_CREDITS.md` their sources, authors and licence (CC0).
   `tools/audio/build.mjs` makes them from the sources, `tools/audio/lib.mjs` its audio helpers (ffmpeg decoding and MP3 encoding, cuts, filters, the outdoor tail), `tools/audio/sources.json` the pinned source files, `tools/audio/fetch.mjs` downloads them into `.audio-cache/` (git-ignored).

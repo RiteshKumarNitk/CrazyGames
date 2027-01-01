@@ -3,6 +3,9 @@
 // 10th wave, the wave table, day and night, upgrade cards after every wave, safehouses with lockable doors, coins, shop, avatar editor, minimap and full map.
 import * as THREE from 'three';
 import { makeMaterials } from './island/util.js';
+import { setWorldEnvironment, setWorldLight, setWorldWet } from './env/pbr.js';
+import { WaterMirror } from './env/reflect.js';
+import { setRimLight, setRimQuality, RIM, RIM_U } from './env/rim.js';
 import { Track, ISLAND1, CAMP } from './island/track.js';
 import { buildTerrain, buildWater, buildProps, buildVegetation, buildSky, buildLandmarks, QUALITY } from './island/world.js';
 import { Platform, GAME_VERSION } from './sdk.js';
@@ -10,7 +13,8 @@ import { Telemetry, waveType } from './telemetry.js';
 import { Ground, aimAt } from './ground.js';
 import { Player } from './player.js';
 import { Zombie, findSpawn, findAhead, spawnOk, Acid, TYPES, ZOMBIE_MODS, Corpses, setZombieFx, SLEEP, HELMET_PASS } from './zombies.js';
-import { buildZombieRig, KINDS, zombieWarmer, poolStats, setZombieGore } from './zombieModel.js';
+import { buildZombieRig, KINDS, zombieWarmer, poolStats, setZombieGore, setZombieDetail } from './zombieModel.js';
+import { setFleshQuality } from './zombieSkin.js';
 import { waveSpec, bossFor, PACK, breakFor, BREAK } from './waves.js';
 const waveDmg = () => (run.W && run.W.dmgMul) || 1; // past wave 10 every wave hits a little harder (RAMP in waves.js)
 import { rulesFor, nightAt, initDaily, finishDaily, dailyMods, NIGHTS_UNLOCK, DAILY_GOAL, DAILY_REWARD, todayKey, weeklyMutator, initWeekly, finishWeekly, weekKey, WEEKLY_UNLOCK, WEEKLY_GOAL, WEEKLY, CONT_V, savedRun, initRuns } from './modes.js';
@@ -55,7 +59,7 @@ const DEBUG = params.has('debug');
 const DEMO = DEBUG && params.has('demo'); // a bot plays: for automated checks and screenshots
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
-let renderer, scene, camera, sun, hemi, skyInfo, waterInfo, landmarks, track, ground, houses;
+let renderer, scene, camera, sun, hemi, skyInfo, waterInfo, landmarks, track, ground, houses, mirror = null;
 let vegMeshes = [], groundTiles = [], cullT = 0;
 let player, arsenal, fx, map, sfx, acid, dayNight, pickups, nades, camp, hud, home$, vm, corpses;
 let zwarm = null; // builds every zombie look before play (src/zombieModel.js)
@@ -134,6 +138,7 @@ async function boot() {
   initSettings(save);
   // graphics: Low / Medium / High (auto = Medium on desktop, Low on phones and tablets)
   gfx = resolveGfx(DEBUG && GFX[params.get('gfx')] ? params.get('gfx') : save.gfx, Platform.device, params.has('lowq'));
+  setFleshQuality(gfx.level); setZombieDetail(gfx.level); setRimQuality(gfx.level); // low: the zombies' skin without its fine bumps, coarser heads (before any is built)
   const low = gfx.level === 'low';
   Object.assign(QUALITY, { trees: gfx.trees, shadows: gfx.shadows, far: gfx.far });
   document.body.classList.toggle('touch', TOUCH());
@@ -152,7 +157,7 @@ async function boot() {
   }
   camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 2600);
   makeScene();
-  makeMaterials();
+  makeMaterials(gfx.level); setWorldEnvironment(renderer); // Medium and High: the world is physically based, with the sky to reflect
   const steps = [
     () => { track = new Track(ISLAND1); },
     () => { skyInfo = buildSky(scene, {}); },
@@ -175,6 +180,7 @@ async function boot() {
   // the abandoned island: props, lamps and fires, weather, wind, sun shafts (scenery only, see src/env/)
   env = new Environment({ scene, track, ground, houses, gfx, sun, dayNight, water: waterInfo.mats, stationS: STATION_S, vegMeshes });
   vegMeshes.push(...env.vegMeshes);
+  if (gfx.level === 'high') mirror = new WaterMirror(scene, [waterInfo.mats[0], waterInfo.mats[2]]); // the lake and lagoon, the sea: real reflections on High
   barrels = new Barrels(scene); barrels.place(houses, ground); // solid, so before the zombie paths
   ground.nav = new NavField(ground, houses); // zombie paths round everything solid (src/nav.js)
   arena = buildArena(ground, houses, home);
@@ -279,7 +285,7 @@ async function boot() {
     hit: (z, dmg, head = false) => { const d = new THREE.Vector3().subVectors(z.pos, player.pos).setY(0).normalize(); const p = head ? z.headPoint(new THREE.Vector3()) : z.center(new THREE.Vector3()); const k = z.damage(dmg, d, head); fx.hit(p, d, { head, kill: k, kind: z.type }); return k; },
     step: (n = 1) => { for (let i = 0; i < n; i++) { update(1 / 30); fx.update(1 / 30); } },
     // environment checks: weather by name, time of day (0 day .. 0.5 sunset .. 1 night), a fixed camera, the env itself
-    env, weather: (name) => env.setWeather(name, true), tod: (k) => { dayNight.hold(k); for (let i = 0; i < 40; i++) env.weather.update(0.25, time, camera.position, dayNight); },
+    env, rim: { RIM, RIM_U }, get mirror() { return mirror; }, get telemetry() { return telemetry; }, get scene() { return scene; }, weather: (name) => env.setWeather(name, true), tod: (k) => { dayNight.hold(k); for (let i = 0; i < 40; i++) env.weather.update(0.25, time, camera.position, dayNight); },
     cam: (p, at) => { cullT = 0; env.cullT = 0; fixedCam = p ? { pos: new THREE.Vector3(...p), at: new THREE.Vector3(...at) } : null; if (p && state === 'title') { camera.position.copy(fixedCam.pos); camera.lookAt(fixedCam.at); } },
   };
   last = performance.now();
@@ -1683,7 +1689,7 @@ function loop(now) {
   time += dt;
   adaptRes(Math.min(0.5, raw)); // the real frame time (dt is capped for the game)
   telemetry.frame(raw * 1000, state === 'play' && !document.hidden); // the performance sample counts only frames of play
-  if (DEBUG && window.__dbg && window.__dbg.frozen) { renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive') vm.render(renderer); return; } // debug: hold this moment
+  if (DEBUG && window.__dbg && window.__dbg.frozen) { setRimLight(dayNight.e || 0, dayNight.wx.overcast, camera); if (mirror) mirror.update(renderer, scene, camera, time); renderer.render(scene, camera); if (player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive') vm.render(renderer); return; } // debug: hold this moment
   if (state === 'play' || state === 'dead') { const n = DEMO ? Math.max(1, +params.get('sim') || 1) : 1, ts = state === 'play' && !DEMO ? timeScale(dt) : 1, pts = ts < 1 ? playerScale(ts) : 1; for (let i = 0; i < n; i++) update(dt * ts, dt * pts); }
   else if (state === 'title') titleCam(dt);
   if (state !== 'play' && tut) tutFrame(); // paused, cards, the menu: the tutorial card goes away (update() is not running)
@@ -1694,6 +1700,7 @@ function loop(now) {
   if (env) {
     const cp = camera.position;
     env.update(dt, time, camera, { focus: player.pos, indoor: !!houses.indoorAt(cp.x, cp.z), viewH: renderer.domElement.height });
+    fx.setView(renderer.domElement.height, camera.fov); // the dust clouds are sized in pixels
     sfx.weather(env.weather.rainLevel, env.weather.windTarget || 0);
     audioFrame(dt, !!houses.indoorAt(cp.x, cp.z));
   }
@@ -1702,6 +1709,8 @@ function loop(now) {
   if (waterInfo) { waterInfo.waves(time); if (waterInfo.tex) waterInfo.tex.offset.y -= dt * 1.4; }
   if (fx) fx.update(dt);
   cullVeg(dt, camera.position);
+  setRimLight(dayNight.e || 0, dayNight.wx.overcast, camera); // the outline light: moonlight at night, a warm edge at dusk
+  if (mirror) mirror.update(renderer, scene, camera, time); // near water on High: the mirror view first
   renderer.render(scene, camera);
   if (player && player.view === 'first' && state !== 'title' && state !== 'dead' && state !== 'revive') vm.render(renderer); // hands and gun on top (not once killed: the view falls to the ground)
   // messages count real seconds (dt is capped at 0.05 s a frame, so at 5 fps a 4.5 s banner would stay 18 s and keep
@@ -1905,6 +1914,7 @@ function update(dt, pdt = dt) {
   } else player.animateGun(pdt, arsenal.w);
   look.dx = look.dy = 0;
   setGunLight(1 - 0.65 * dayNight.k);
+  setWorldLight(1 - 0.85 * dayNight.k); setWorldWet(env.weather.rainLevel, dt); // the sky's reflection dims at night; rain wets the ground
   // the sun and its shadow box follow the player in env.update()
   // HUD (every write is cached in hud.js)
   const alive = waveAlive();
