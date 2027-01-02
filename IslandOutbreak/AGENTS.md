@@ -366,7 +366,11 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-**Branch `feat/island-zones`** (made from `feat/scary-zombies-v2` at `dddd258`; not committed). The owner, 2027-01-01,
+**Branch `feat/island-zones`** (made from `feat/scary-zombies-v2` at `dddd258`; committed as `bad7944` and pushed on
+2027-01-02, the owner: "sab mst chal rha hai / ise upload kar do", then "GitHub + Playgama (Recommended)"; `main` moved
+forward to it, then `12dd712` is version 1.0.2, build 3. Uploaded to the Playgama draft as `island-outbreak-1.0.2-b3`
+(`cmyema4pd0h31kb0hzw2u1404`, build check PASSED, Bridge 2.5.4); the live page still runs 1.0.1 until the QA and publish
+questions are answered). The owner, 2027-01-01,
 after the six visual phases: "baki k objects ka kya jese tree building and can we customize this city khi par jangal khi
 par city khi par kuch or", then "make better plan / and also apply all that phases on all of them / we did before for
 zombies", then "implement them all". The plan's steps (padaav): 0 commit and a baseline, 1 the zone map, 2 trees, 3 ground
