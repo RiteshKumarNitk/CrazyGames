@@ -1,3 +1,3 @@
 // Written by tools/version.mjs from package.json: change the version there (npm run version:patch and friends).
-export const VERSION = '1.0.1';
-export const BUILD = 2;
+export const VERSION = '1.0.2';
+export const BUILD = 3;
