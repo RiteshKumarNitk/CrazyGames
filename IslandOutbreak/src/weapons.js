@@ -81,16 +81,18 @@ export class Weapon {
       for (const z of ctx.zombies) { const h = z.hitTest(_o, d, this.G.range); if (h && h.t > t0) on.push(h); }
       on.sort((a, b) => a.t - b.t);
       const take = on.slice(0, 1 + this.G.pierce), far = take.length ? take[take.length - 1].t : this.G.range;
-      let tg = ctx.ground.ray(_o, d, t0, far), wood = false, surf = 'ground', cast = null, drum = null;
-      if (ctx.houses) { const tw = ctx.houses.rayHit(_o, d, t0, tg > 0 ? tg : far); if (tw > 0) { tg = tw; wood = true; surf = 'wall'; cast = (a, b, c, e) => ctx.houses.rayHit(a, b, c, e); } }
-      if (ctx.solids) { const ts = ctx.solids.rayHit(_o, d, t0, tg > 0 ? tg : far, ctx.ground); if (ts > 0) { tg = ts; wood = true; surf = 'wall'; cast = (a, b, c, e) => ctx.solids.rayHit(a, b, c, e, ctx.ground); } }
+      let tg = ctx.ground.ray(_o, d, t0, far), wood = false, surf = 'ground', cast = null, drum = null, shape = null;
+      if (ctx.houses) { const tw = ctx.houses.rayHit(_o, d, t0, tg > 0 ? tg : far); if (tw > 0) { tg = tw; wood = true; surf = ctx.houses.hitMat || 'wall'; cast = (a, b, c, e) => ctx.houses.rayHit(a, b, c, e); } }
+      if (ctx.solids) { const ts = ctx.solids.rayHit(_o, d, t0, tg > 0 ? tg : far, ctx.ground); if (ts > 0) { tg = ts; wood = true; shape = ctx.solids.hit; surf = shape && shape.tag === 'tree' ? 'tree' : (shape && shape.mat) || 'wall'; cast = (a, b, c, e) => ctx.solids.rayHit(a, b, c, e, ctx.ground); } }
       if (ctx.barrels) { const bh = ctx.barrels.rayHit(_o, d, t0, tg > 0 ? tg : far); if (bh) { tg = bh.t; wood = false; surf = 'metal'; drum = bh.b; if (!barrelsHit.includes(bh.b)) barrelsHit.push(bh.b); } }
       const got = tg > 0 ? take.filter((h) => h.t < tg) : take;
       let end;
       if (tg > 0) { // looks and sound only: the face hit turns the hole's decal and the dust
         end = _hit.copy(_o).addScaledVector(d, tg);
         if (p < 3 || Math.random() < 0.3) {
-          const n = surf === 'wall' ? wallNormal(_o, d, tg, cast) : surf === 'metal' ? _nrm.set(end.x - drum.x, 0, end.z - drum.z).normalize() : null;
+          const n = drum ? _nrm.set(end.x - drum.x, 0, end.z - drum.z).normalize() // a drum, a trunk: out from the middle
+            : surf === 'tree' && shape && shape.k === 0 ? _nrm.set(end.x - shape.x, 0, end.z - shape.z).normalize()
+            : surf !== 'ground' ? wallNormal(_o, d, tg, cast) : null;
           ctx.fx.impact(end, wood, p, { dir: d, surf, normal: n });
         }
       }

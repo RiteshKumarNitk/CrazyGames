@@ -7,7 +7,8 @@ import { setWorldEnvironment, setWorldLight, setWorldWet } from './env/pbr.js';
 import { WaterMirror } from './env/reflect.js';
 import { setRimLight, setRimQuality, RIM, RIM_U } from './env/rim.js';
 import { Track, ISLAND1, CAMP } from './island/track.js';
-import { buildTerrain, buildWater, buildProps, buildVegetation, buildSky, buildLandmarks, QUALITY } from './island/world.js';
+import { buildTerrain, buildRoad, buildStreets, buildWater, buildProps, buildVegetation, buildSky, buildLandmarks, QUALITY } from './island/world.js';
+import { setCityGlow } from './facade.js';
 import { Platform, GAME_VERSION } from './sdk.js';
 import { Telemetry, waveType } from './telemetry.js';
 import { Ground, aimAt } from './ground.js';
@@ -60,7 +61,7 @@ const DEMO = DEBUG && params.has('demo'); // a bot plays: for automated checks a
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 let renderer, scene, camera, sun, hemi, skyInfo, waterInfo, landmarks, track, ground, houses, mirror = null;
-let vegMeshes = [], groundTiles = [], cullT = 0;
+let vegMeshes = [], groundTiles = [], roadMarks = [], cullT = 0;
 let player, arsenal, fx, map, sfx, acid, dayNight, pickups, nades, camp, hud, home$, vm, corpses;
 let zwarm = null; // builds every zombie look before play (src/zombieModel.js)
 // gameplay extras (src/gameplay.js): barricades, flares, the bonus objective, phone haptics, melee and torch state
@@ -161,10 +162,10 @@ async function boot() {
   const steps = [
     () => { track = new Track(ISLAND1); },
     () => { skyInfo = buildSky(scene, {}); },
-    () => { const g = buildTerrain(track, {}); groundTiles = g.children; scene.add(g); },
+    () => { const g = buildTerrain(track, {}), r = buildRoad(track, g), c = buildStreets(g), marks = [...r.marks, ...c.marks]; for (const m of [...r.tiles, ...c.tiles, ...marks]) g.add(m); groundTiles = [...g.children].filter((m) => !marks.includes(m)); roadMarks = marks; scene.add(g); },
     () => { ground = new Ground(track); ground.solids = new Colliders(ground.B); houses = new Houses(); houses.plan(ground, track); ground.setHouses(houses); houses.build(scene, ground); },
     () => { waterInfo = buildWater(track, scene); buildProps(track, scene, STATION_S = track.sOf(0, 160), ground.solids); landmarks = buildLandmarks(track, scene, ground.solids); },
-    () => { vegMeshes = buildVegetation(track, scene, { trees: TREES.count, block: (x, z) => houses.treeBlock(x, z), onTree: (x, z, name, s) => ground.solids.addCircle(x, z, (TREE_R[name] || 0.3) * s, 'tree') }); },
+    () => { vegMeshes = roadMarks.concat(buildVegetation(track, scene, { trees: TREES.count, block: (x, z) => houses.treeBlock(x, z), onTree: (x, z, name, s) => ground.solids.addTrunk(x, z, (TREE_R[name] || 0.3) * s) })); }, // the road's lines are culled with the plants
     () => { map = new MiniMap(ground, $('mini'), $('mapFull'), houses, true); }, // its island picture is painted on the main page (bake), or at Play
   ];
   const LT = [], lt0 = performance.now(); // how long each loading step takes, logged as [load] for checking start-up on a device
@@ -601,8 +602,9 @@ function snapRun() {
 // where a new run starts: a different place each time (a site's landing spot, or the camp cabin's door)
 function pickLanding() {
   const L = [{ id: 'camp', name: 'Camp cabin', x: home.x, z: home.z, yaw: home.yaw }];
-  for (const s of houses.sites) L.push({ id: s.id, name: s.name, x: s.land.x, z: s.land.z, yaw: Math.atan2(s.x - s.land.x, s.z - s.land.z) });
-  const want = DEBUG && params.get('land'), pool = want ? L.filter((p) => p.id === want) : L.filter((p) => p.id !== save.lastLand);
+  const want = DEBUG && params.get('land');
+  for (const s of houses.sites) if (!s.noLand || want === s.id) L.push({ id: s.id, name: s.name, x: s.land.x, z: s.land.z, yaw: Math.atan2(s.x - s.land.x, s.z - s.land.z) }); // no landing in Downtown (debug: ?land=downtown)
+  const pool = want ? L.filter((p) => p.id === want) : L.filter((p) => p.id !== save.lastLand);
   const p = pool[Math.floor(Math.random() * pool.length)] || L[0];
   save.lastLand = p.id; return p;
 }
@@ -1915,6 +1917,7 @@ function update(dt, pdt = dt) {
   look.dx = look.dy = 0;
   setGunLight(1 - 0.65 * dayNight.k);
   setWorldLight(1 - 0.85 * dayNight.k); setWorldWet(env.weather.rainLevel, dt); // the sky's reflection dims at night; rain wets the ground
+  setCityGlow(dayNight.k); // Downtown's signs and lit windows
   // the sun and its shadow box follow the player in env.update()
   // HUD (every write is cached in hud.js)
   const alive = waveAlive();
@@ -1944,6 +1947,10 @@ function update(dt, pdt = dt) {
 }
 
 const FAR_TREES = 140; // past this a tree tile shows its stand-ins (src/island/trees.js impostor)
+// past this (from a tile's edge) Downtown's blocks show their far version (facade.js: the core, bands of windows, the roof).
+// Low (phones by default): 40 m, about the tile round the player and the edges of the next, so the street by day costs
+// about what the old sites did
+const CITY_LOD = { low: 40, medium: 120, high: 170 };
 function cullVeg(dt, cam) {
   cullT -= dt;
   if (cullT > 0) return;
@@ -1961,6 +1968,12 @@ function cullVeg(dt, cam) {
   }
   const gf = scene.fog.far + 20;
   for (const m of groundTiles) { const bs = m.geometry.boundingSphere; m.visible = bs.center.distanceTo(cam) - bs.radius < gf; }
+  const cl = CITY_LOD[gfx.level] || CITY_LOD.medium;
+  for (const m of houses.city || []) {
+    const L = m.userData.cityLod; if (!L) continue;
+    const bs = m.geometry.boundingSphere, d = bs.center.distanceTo(cam) - bs.radius;
+    m.visible = L === 'near' ? d < cl : d >= cl && d < gf;
+  }
 }
 
 // ------------------------------------------------------------------ input

@@ -3,6 +3,9 @@
 // and turned to face the viewer; each fades in and out on its own so they never pop.
 // Medium and High only; they show by day and at sunset and fade under heavy cloud.
 import * as THREE from 'three';
+import { zoneWeights } from '../island/zones.js';
+// under a canopy the sun comes down in more and brighter shafts: how much each zone has (the rest, open ground, few)
+export const SHAFTS = { forest: { jungle: 1, pine: 0.85, wild: 0.5, farm: 0.15, coast: 0.3, dry: 0.1, city: 0.15, ash: 0.35 }, boost: 1.5 };
 
 function radialTex(stops) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 128;
@@ -28,7 +31,7 @@ export class Atmosphere {
     this.sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTex([[0, 'rgba(255,255,245,1)'], [0.12, 'rgba(255,250,225,1)'], [0.2, 'rgba(255,230,170,0.5)'], [0.5, 'rgba(255,200,130,0.12)'], [1, 'rgba(255,180,120,0)']]), blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true }));
     this.sun.scale.set(420, 420, 1); this.sun.renderOrder = -9; scene.add(this.sun);
     this.shafts = [];
-    const n = gfx.shafts ? (gfx.level === 'high' ? 8 : 5) : 0;
+    const n = gfx.shafts ? (gfx.level === 'high' ? 8 : 5) : 0; // all of them under a canopy, about half in the open (SHAFTS)
     if (n) {
       const geo = new THREE.PlaneGeometry(1, 1); geo.translate(0, 0.5, 0); // origin at the bottom end
       const tex = shaftTex();
@@ -40,6 +43,7 @@ export class Atmosphere {
       }
     }
     this._b = { x: new THREE.Vector3(), y: new THREE.Vector3(), z: new THREE.Vector3(), m: new THREE.Matrix4() };
+    this._zw = {}; this.forest = 0;
   }
   // dn: the DayNight; ground(x, z) for heights; haze: how much haze shows the beams (weather)
   update(dt, cam, camDir, dn, ground, haze = 1) {
@@ -51,14 +55,19 @@ export class Atmosphere {
     this.sun.material.opacity = Math.max(0, day * 1.4 - 0.4) * (1 - oc * 0.9);
     this.sun.visible = this.sun.material.opacity > 0.01 && sunDir.y > -0.05;
     // light shafts
-    const strength = Math.max(0, day * 1.3 - 0.3) * (1 - oc * 0.85) * haze;
-    for (const s of this.shafts) {
-      const u = s.userData;
+    const zw = zoneWeights(cam.x, cam.z, this._zw); let forest = 0;
+    for (const id in SHAFTS.forest) forest += (zw[id] || 0) * SHAFTS.forest[id];
+    this.forest += (forest - this.forest) * Math.min(1, dt * 0.5); // eases as the player walks from one zone to the next
+    const strength = Math.max(0, day * 1.3 - 0.3) * (1 - oc * 0.85) * haze * (0.55 + this.forest * SHAFTS.boost);
+    const shown = Math.ceil(this.shafts.length * (0.45 + 0.55 * this.forest));
+    for (let i = 0; i < this.shafts.length; i++) {
+      const s = this.shafts[i], u = s.userData;
+      if (i >= shown && u.age >= u.life) { s.visible = false; continue; } // a beam past the zone's count ends its life and rests
       u.age += dt;
       if (u.age >= u.life) { // a new beam somewhere ahead of the camera
         const a = Math.atan2(camDir.x, camDir.z) + (Math.random() - 0.5) * 2.2, d = 9 + Math.random() * 32;
         u.p.set(cam.x + Math.sin(a) * d, 0, cam.z + Math.cos(a) * d); u.p.y = ground(u.p.x, u.p.z) - 0.5;
-        u.life = 7 + Math.random() * 8; u.age = 0; u.w = 1.2 + Math.random() * 2.6; u.len = 26 + Math.random() * 16;
+        u.life = 7 + Math.random() * 8; u.age = 0; u.w = (1.2 + Math.random() * 2.6) * (1 - this.forest * 0.35); u.len = 26 + Math.random() * 16; // narrower through gaps in a canopy
       }
       const f = Math.sin((u.age / u.life) * Math.PI);
       const d = Math.hypot(u.p.x - cam.x, u.p.z - cam.z);

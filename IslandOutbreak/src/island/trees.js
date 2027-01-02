@@ -159,6 +159,7 @@ function kapok(rnd) {
   }
   tops.push(V3(0, H, 0));
   for (const t of tops) blob(B, t.clone().add(V3(0, 0.7, 0)), 2.5 + rnd() * 0.6, [1.25, 0.55, 1.25], 0x7cc44a, 0x2f6b2a, rnd);
+  if (!LO) vines(B, tops.slice(0, 4), 1, 4.5, 8, rnd); // lianas hanging from the crown (near version only)
   blob(B, V3(0, H + 1.1, 0), 2.6, [1.5, 0.5, 1.5], 0x86cc52, 0x3a7a2e, rnd);
   return { g: B.build(), h: H + 2.4, canopyR: 5.8, low: H - 1.4 };
 }
@@ -210,7 +211,8 @@ function pine(rnd) {
   const B = new Builder();
   const H = 11;
   tube(B, [V3(0, -0.3, 0), V3(0, H * 0.75, 0)], 0.3, 0.14, 6, BARK_D, BARK);
-  const tiers = 6;
+  if (!LO) flare(B, 0.3, 4, BARK_D, BARK, rnd); // the trunk spreads into roots at the ground
+  const tiers = LO ? 6 : 7;
   for (let i = 0; i < tiers; i++) {
     const t = i / tiers;
     tier(B, 1.6 + t * (H - 3), lerp(2.9, 0.9, t), lerp(2.6, 2.4, t), 9, i % 2 ? 0x3f8a4a : 0x4a9853, 0x1f4f2c, rnd);
@@ -253,6 +255,106 @@ function acacia(rnd) {
   blob(B, V3(0, H + 0.9, 0), 2.6, [1.7, 0.32, 1.7], 0x9ccf5a, 0x3d7a2e, rnd, 0.22);
   blob(B, V3(0.8, H + 1.3, 0.5), 1.8, [1.4, 0.3, 1.4], 0xaad866, 0x4a8a34, rnd, 0.22);
   return { g: B.build(), h: H + 1.8, canopyR: 4.6, low: H };
+}
+
+// ---------------- more kinds, one per zone's own look (src/island/zones.js) ----------------
+// lianas or aerial roots: thin tubes hanging from points, n of them, lengths lo..hi
+function vines(B, from, n, lo, hi, rnd) {
+  for (let k = 0; k < n * from.length; k++) {
+    const f = from[k % from.length], a = rnd() * Math.PI * 2, r = 0.4 + rnd() * 1.6, x = f.x + Math.cos(a) * r, z = f.z + Math.sin(a) * r, y = f.y - 0.2, len = lo + rnd() * (hi - lo);
+    tube(B, [V3(x, y, z), V3(x + 0.25, y - len * 0.55, z + 0.1), V3(x + 0.05, y - len, z + 0.2)], 0.06, 0.035, 3, 0x3f6a2a, 0x5c8a38);
+  }
+}
+// roots spreading from a trunk's foot
+function flare(B, r, n, c0, c1, rnd) {
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2 + rnd() * 0.5, out = r * 3 + rnd() * r;
+    tube(B, [V3(0, 0.9, 0), V3(Math.cos(a) * out * 0.55, 0.15, Math.sin(a) * out * 0.55), V3(Math.cos(a) * out, -0.25, Math.sin(a) * out)], r * 0.55, r * 0.18, 4, c0, c1);
+  }
+}
+// spruce: tall and narrow, dark blue-green tiers that droop (the pine woods)
+function spruce(rnd) {
+  const B = new Builder();
+  const H = 15;
+  tube(B, [V3(0, -0.3, 0), V3(0, H * 0.8, 0)], 0.36, 0.12, 6, BARK_D, 0x5a4030);
+  if (!LO) flare(B, 0.36, 5, BARK_D, BARK, rnd);
+  const tiers = LO ? 6 : 8;
+  for (let i = 0; i < tiers; i++) {
+    const t = i / tiers;
+    tier(B, 1.9 + t * (H - 3.2), lerp(2.3, 0.55, t), lerp(2.1, 1.7, t), LO ? 7 : 9, i % 2 ? 0x2f6a42 : 0x386f48, 0x163a24, rnd);
+  }
+  return { g: B.build(), h: H + 0.8, canopyR: 2.4, low: 1.6 };
+}
+// birch: a slender white trunk with black marks, light leaves in small clumps (farmland and villages)
+function birch(rnd) {
+  const B = new Builder();
+  const H = 7.5, pts = [];
+  for (let i = 0; i <= 6; i++) pts.push(V3(Math.sin(i * 1.3) * 0.12, (H * i) / 6 - 0.3, Math.cos(i * 0.9) * 0.08));
+  if (LO) tube(B, pts, 0.18, 0.08, 5, 0xcac6b8, 0xe2ddd0);
+  else for (let i = 0; i < 6; i++) { // white bark with thin dark bands, not whole black lengths
+    const r0 = lerp(0.18, 0.08, i / 6), r1 = lerp(0.18, 0.08, (i + 1) / 6), a = pts[i], b = pts[i + 1];
+    if (rnd() < 0.7) {
+      const u = 0.3 + rnd() * 0.4, w = 0.08, p = a.clone().lerp(b, u), q = a.clone().lerp(b, u + w), rp = lerp(r0, r1, u), rq = lerp(r0, r1, u + w);
+      tube(B, [a, p], r0, rp, 6, 0xd8d4c8, 0xe8e4da); tube(B, [p, q], rp * 1.04, rq * 1.04, 6, 0x2e2a26, 0x4a4540); tube(B, [q, b], rq, r1, 6, 0xd8d4c8, 0xe8e4da);
+    } else tube(B, [a, b], r0, r1, 6, 0xd8d4c8, 0xe8e4da);
+  }
+  const ends = [V3(0, H + 0.6, 0)];
+  for (let k = 0; k < 4; k++) {
+    const a = k * 1.6 + rnd() * 0.5, y = H * (0.5 + k * 0.1), e = V3(Math.cos(a) * 1.3, y + 1.2, Math.sin(a) * 1.3);
+    tube(B, [V3(0, y, 0), e], 0.07, 0.03, 4, 0xbdb8aa, 0xd8d4c8); ends.push(e);
+  }
+  for (const e of ends) blob(B, e, 1.1 + rnd() * 0.35, [1, 1.15, 1], 0xb4d86a, 0x4f8a34, rnd, 0.32);
+  return { g: B.build(), h: H + 2, canopyR: 2.4, low: H * 0.45 };
+}
+// burnt: a charred trunk snapped off, a few black stubs (the ash fields)
+function burnt(rnd) {
+  const B = new Builder();
+  const H = 4.5 + rnd() * 3;
+  tube(B, [V3(0, -0.3, 0), V3(0.15, H * 0.55, 0.05), V3(-0.1, H, 0.12)], 0.38, 0.16, 6, 0x1c1a18, 0x2e2a26);
+  if (!LO) flare(B, 0.34, 4, 0x1a1816, 0x2a2622, rnd);
+  for (let k = 0; k < 3; k++) {
+    const a = k * 2.2 + rnd(), y = H * (0.45 + k * 0.15);
+    tube(B, [V3(0, y, 0), V3(Math.cos(a) * 0.9, y + 0.5, Math.sin(a) * 0.9)], 0.1, 0.05, 4, 0x221f1c, 0x35302b);
+  }
+  // a glowing split near the foot, the fire not quite out
+  B.tri(V3(0.3, 0.2, 0.2), V3(0.34, 1.1, 0.12), V3(0.36, 0.3, 0.02), _a.set(0xc0501a).clone(), _b.set(0xff8a3a).clone(), _a.clone());
+  return { g: B.build(), h: H + 0.4, canopyR: 1.2, low: H };
+}
+// strangler fig: twisted roots for a trunk, a wide dark crown and aerial roots hanging down (the jungle)
+function fig(rnd) {
+  const B = new Builder();
+  const H = 12;
+  for (let k = 0; k < (LO ? 3 : 4); k++) {
+    const a = (k / 4) * Math.PI * 2 + rnd() * 0.4;
+    tube(B, [V3(Math.cos(a) * 1.5, -0.3, Math.sin(a) * 1.5), V3(Math.cos(a + 0.8) * 0.6, H * 0.35, Math.sin(a + 0.8) * 0.6), V3(Math.cos(a + 1.6) * 0.3, H * 0.75, Math.sin(a + 1.6) * 0.3)], 0.34, 0.2, 5, 0x5a4a38, 0x7a6a52);
+  }
+  const tops = [];
+  for (let k = 0; k < 5; k++) {
+    const a = k * 1.26 + rnd() * 0.4, r = 3.5 + rnd() * 1.5, e = V3(Math.cos(a) * r, H + rnd(), Math.sin(a) * r);
+    tube(B, [V3(0, H * 0.72, 0), V3(Math.cos(a) * r * 0.5, H - 0.6, Math.sin(a) * r * 0.5), e], 0.24, 0.1, 5, 0x5a4a38, 0x7a6a52); tops.push(e);
+  }
+  for (const t of tops) blob(B, t.clone().add(V3(0, 0.6, 0)), 2.6 + rnd() * 0.7, [1.3, 0.6, 1.3], 0x5fae3e, 0x1f5424, rnd);
+  blob(B, V3(0, H + 1.4, 0), 3, [1.4, 0.55, 1.4], 0x6cb845, 0x24602a, rnd);
+  if (!LO) vines(B, tops, 2, 5, 10, rnd);
+  return { g: B.build(), h: H + 2.6, canopyR: 6, low: H - 1.5 };
+}
+// tree fern: a shaggy trunk and a crown of long fronds (jungle understorey)
+function treefern(rnd) {
+  const B = new Builder();
+  const H = 3 + rnd() * 1.2;
+  tube(B, [V3(0, -0.2, 0), V3(0.15, H * 0.5, 0), V3(0, H, 0.08)], 0.2, 0.15, LO ? 4 : 6, 0x3f3024, 0x5a4634);
+  const n = LO ? 7 : 11;
+  for (let k = 0; k < n; k++) leaf(B, V3(0, H, 0), (k / n) * Math.PI * 2 + rnd() * 0.3, 2.4 + rnd() * 0.5, 0.9, 1.9, 0.5, 0x2f7a2c, 0x7ccc4e, 7, 0.2);
+  return { g: B.build(), h: H + 1.2, canopyR: 2.6, low: H - 0.6 };
+}
+// street tree: a straight trunk in mottled bark and a round, clipped crown (the town)
+function plane(rnd) {
+  const B = new Builder();
+  const H = 5.2;
+  tube(B, [V3(0, -0.3, 0), V3(0, H, 0)], 0.26, 0.2, 6, 0x7a7466, 0xa09888);
+  for (let k = 0; k < 3; k++) { const a = k * 2.1 + rnd() * 0.4; tube(B, [V3(0, H - 0.5, 0), V3(Math.cos(a) * 1.3, H + 1.3, Math.sin(a) * 1.3)], 0.12, 0.07, 4, 0x8a8474, 0xa09888); }
+  blob(B, V3(0, H + 1.9, 0), 2.5, [1.05, 0.95, 1.05], 0x8acb52, 0x2e6a2a, rnd, 0.18);
+  return { g: B.build(), h: H + 4.3, canopyR: 2.8, low: H - 0.2 };
 }
 
 // ---------------- ground cover ----------------
@@ -355,6 +457,7 @@ export function makePlants() {
     kapok: twin(kapok, 11), round: twin(roundTree, 12), palm: twin(palm, 13), pine: twin(pine, 14),
     banana: twin(banana, 15), dead: twin(deadTree, 16), acacia: twin(acacia, 17),
     round2: twin(roundTree, 22), palm2: twin(palm, 23), kapok2: twin(kapok, 21),
+    spruce: twin(spruce, 31), birch: twin(birch, 32), burnt: twin(burnt, 33), fig: twin(fig, 34), treefern: twin(treefern, 35), plane: twin(plane, 36),
   };
   const cover = { fern: fern(rnd), bush: bush(rnd), grass: grass(rnd), flower: flower(rnd), rock: rock(rnd) };
   return { trees, cover, giant: giantTree(rnd) };

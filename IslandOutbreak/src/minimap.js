@@ -151,7 +151,7 @@ export class MiniMap {
       c.fillStyle = '#ffe9b0'; c.fillText(`\u2302 House ${h.id + 1}${h.locked ? ' \uD83D\uDD12' : ''}`, x, y - 8);
     }
     if (this.houses && this.houses.sites) for (const s of this.houses.sites) {
-      const [x, y] = at(s.x, s.z);
+      const [x, y] = s.label ? at(s.label[0], s.label[1]) : at(s.x, s.z); // Downtown's name off Old Flats' own
       c.font = `bold ${Math.round(10 * sc + 6)}px system-ui, sans-serif`; c.fillStyle = '#000a'; c.fillText(s.name, x + 1, y + 1); c.fillStyle = '#bfe3ff'; c.fillText(s.name, x, y);
       // how much is left to search there
       let left = 0, all = 0; for (const b of s.blds || []) for (const L of b.loot) { all++; if (L.stock) left++; }

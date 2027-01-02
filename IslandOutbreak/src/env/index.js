@@ -15,8 +15,9 @@ import { WIND, addWind, updateWind } from './wind.js';
 export { pickWeather, WIND };
 
 // trees and bushes that grew right where a prop now stands (a cabin, a truck, a tent) are taken
-// out, so nothing pokes through a roof; their instances are just scaled to nothing
-function clearTrees(meshes, taken) {
+// out, so nothing pokes through a roof; their instances are just scaled to nothing, and their trunks stop being solid
+// (solids), or an unseen trunk would stand in a field or a cabin
+export function clearTrees(meshes, taken, solids = null) {
   const cell = 16, grid = new Map(), key = (i, j) => i * 100003 + j;
   for (const t of taken) {
     if (t.r < 0.9) continue; // small things can sit under a tree
@@ -31,7 +32,7 @@ function clearTrees(meshes, taken) {
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, m);
       const x = m.elements[12], z = m.elements[14], list = grid.get(key(Math.floor(x / cell), Math.floor(z / cell)));
-      if (list && list.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + 1.6)) { mesh.setMatrixAt(i, zero); hit = true; n++; }
+      if (list && list.some((t) => Math.hypot(t.x - x, t.z - z) < t.r + 1.6)) { mesh.setMatrixAt(i, zero); hit = true; n++; if (solids) solids.removeTreeAt(x, z); }
     }
     if (hit) mesh.instanceMatrix.needsUpdate = true;
   }
@@ -47,7 +48,7 @@ export class Environment {
     const still = MAT.tree.clone(), rock = plants().cover.rock;
     for (const m of vegMeshes) if (m.geometry === rock) m.material = still;
     addWind(MAT.tree);
-    this.cleared = clearTrees(vegMeshes, this.props.taken);
+    this.cleared = clearTrees(vegMeshes, this.props.taken, ground.solids);
     this.lights = new EnvLights(scene, this.props.emitters, gfx);
     this.lights.setGround((x, z) => ground.terrain(x, z));
     this.weather = new Weather(scene, gfx);

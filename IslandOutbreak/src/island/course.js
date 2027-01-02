@@ -103,12 +103,27 @@ export function finishCourse(c) {
   // cares which sample it gets (they all give up past 30 m), so it keeps the first one. ~25x faster than a full scan.
   const grid = new Int32Array(gw * gh), B = 8, K = 5;
   const bw = Math.ceil((x1 - x0) / B) + 1, bh = Math.ceil((z1 - z0) / B) + 1, head = new Int32Array(bw * bh).fill(-1), next = new Int32Array(N);
-  for (let i = 0; i < N; i += 2) { const k = Math.floor((z[i] - z0) / B) * bw + Math.floor((x[i] - x0) / B); next[i] = head[k]; head[k] = i; }
+  // sat: the samples in the buckets summed from the corner (a summed-area table), so a cell with none in its 11 x 11
+  // buckets keeps the first sample at once without reading them: most of the grid is far from the course
+  const W1 = bw + 1, sat = new Int32Array(W1 * (bh + 1));
+  for (let i = 0; i < N; i += 2) { const k = Math.floor((z[i] - z0) / B) * bw + Math.floor((x[i] - x0) / B); next[i] = head[k]; head[k] = i; sat[(Math.floor(k / bw) + 1) * W1 + (k % bw) + 1]++; }
+  for (let v = 1; v <= bh; v++) for (let u = 1; u <= bw; u++) sat[v * W1 + u] += sat[(v - 1) * W1 + u] + sat[v * W1 + u - 1] - sat[(v - 1) * W1 + u - 1];
   for (let gj = 0; gj < gh; gj++) for (let gi = 0; gi < gw; gi++) {
     const px = x0 + gi * G, pz = z0 + gj * G, bi = Math.floor((px - x0) / B), bj = Math.floor((pz - z0) / B);
     let best = 0, bd = 1e18;
-    for (let v = Math.max(0, bj - K), v1 = Math.min(bh - 1, bj + K); v <= v1; v++) for (let u = Math.max(0, bi - K), u1 = Math.min(bw - 1, bi + K); u <= u1; u++) {
-      for (let i = head[v * bw + u]; i >= 0; i = next[i]) { const d = (x[i] - px) ** 2 + (z[i] - pz) ** 2; if (d < bd || (d === bd && i < best)) { bd = d; best = i; } }
+    const va = Math.max(0, bj - K), vb = Math.min(bh - 1, bj + K), ua = Math.max(0, bi - K), ub = Math.min(bw - 1, bi + K);
+    if (sat[(vb + 1) * W1 + ub + 1] - sat[va * W1 + ub + 1] - sat[(vb + 1) * W1 + ua] + sat[va * W1 + ua] === 0) { grid[gj * gw + gi] = 0; continue; }
+    // the buckets ring by ring out from the cell's own; a ring is left out once even its nearest point ((ring - 1) x 8 m
+    // away at least) is further than the best sample found. The same answer (the least distance, then the least index,
+    // in any order)
+    const scan = (k) => { for (let i = head[k]; i >= 0; i = next[i]) { const d = (x[i] - px) ** 2 + (z[i] - pz) ** 2; if (d < bd || (d === bd && i < best)) { bd = d; best = i; } } };
+    for (let r = 0; r <= K; r++) {
+      if (r > 1 && ((r - 1) * B) ** 2 > bd) break;
+      const r0 = bj - r, r1 = bj + r, c0 = bi - r, c1 = bi + r;
+      for (let v = Math.max(va, r0), ve = Math.min(vb, r1); v <= ve; v++) {
+        if (v === r0 || v === r1) { for (let u = Math.max(ua, c0), ue = Math.min(ub, c1); u <= ue; u++) scan(v * bw + u); }
+        else { if (c0 >= ua) scan(v * bw + c0); if (c1 <= ub) scan(v * bw + c1); } // (r > 0 here, so the two sides differ)
+      }
     }
     grid[gj * gw + gi] = best;
   }
@@ -191,11 +206,20 @@ export function getTrail(track) {
   const wrapI = (i) => (i + N) % N;
   // where the old path passes over itself (the spiral round the giant tree, the west trestle),
   // the upper road keeps the coaster's height: a flyover
-  const minH = new Float32Array(N).fill(-1e9);
-  for (let i = 0; i < N; i += 2) for (let j = 0; j < N; j += 2) {
-    const gap = Math.min(Math.abs(i - j), N - Math.abs(i - j));
-    if (gap < 80 || Math.abs(x[i] - x[j]) > 16 || Math.abs(z[i] - z[j]) > 16) continue;
-    if (Math.hypot(x[i] - x[j], z[i] - z[j]) < 16 && ty[i] > ty[j] + 4) for (let o = -2; o <= 2; o++) minH[wrapI(i + o)] = Math.max(minH[wrapI(i + o)], Math.max(g[j], 1.2) + 7.2);
+  // (the samples j within 16 m on both axes are in the 16 m cells round i's: only those are read, not every pair;
+  // minH only ever takes the larger value, so the order does not matter)
+  const minH = new Float32Array(N).fill(-1e9), cells = new Map(), ck = (cx, cz) => cx * 4096 + cz;
+  for (let j = 0; j < N; j += 2) { const k = ck(Math.floor(x[j] / 16), Math.floor(z[j] / 16)); let a = cells.get(k); if (!a) cells.set(k, (a = [])); a.push(j); }
+  for (let i = 0; i < N; i += 2) {
+    const cx = Math.floor(x[i] / 16), cz = Math.floor(z[i] / 16);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+      const L = cells.get(ck(cx + a, cz + b)); if (!L) continue;
+      for (const j of L) {
+        const gap = Math.min(Math.abs(i - j), N - Math.abs(i - j));
+        if (gap < 80 || Math.abs(x[i] - x[j]) > 16 || Math.abs(z[i] - z[j]) > 16) continue;
+        if (Math.hypot(x[i] - x[j], z[i] - z[j]) < 16 && ty[i] > ty[j] + 4) for (let o = -2; o <= 2; o++) minH[wrapI(i + o)] = Math.max(minH[wrapI(i + o)], Math.max(g[j], 1.2) + 7.2);
+      }
+    }
   }
   // follow the ground, stay above water, then smooth and limit the slope
   let h = new Float32Array(N);
@@ -222,9 +246,19 @@ export function getTrail(track) {
   // where the road runs well above the ground it is a bridge
   T.bridge = new Uint8Array(N);
   for (let i = 0; i < N; i++) T.bridge[i] = y[i] - g[i] > 2.5 ? 1 : 0;
-  // a coarse hash of road samples, so the ground never covers a road that passes close to another
-  T.hash = new Map();
-  for (let i = 0; i < N; i++) { const key = Math.floor(x[i] / 8) * 4096 + Math.floor(z[i] / 8); let a = T.hash.get(key); if (!a) T.hash.set(key, (a = [])); a.push(i); }
+  // a coarse hash of road samples, so the ground never covers a road that passes close to another: 8 m cells as one
+  // flat table (each cell's samples in order), and the bank's sine per sample, for trailCarve
+  {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < N; i++) { const cx = Math.floor(x[i] / 8), cz = Math.floor(z[i] / 8); x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); z0 = Math.min(z0, cz); z1 = Math.max(z1, cz); }
+    const W = x1 - x0 + 1, H = z1 - z0 + 1, start = new Int32Array(W * H + 1), at = new Int32Array(W * H), idx = new Int32Array(N);
+    const cellOf = (i) => (Math.floor(x[i] / 8) - x0) * H + Math.floor(z[i] / 8) - z0;
+    for (let i = 0; i < N; i++) start[cellOf(i) + 1]++;
+    for (let k = 0; k < W * H; k++) { start[k + 1] += start[k]; at[k] = start[k]; }
+    for (let i = 0; i < N; i++) idx[at[cellOf(i)]++] = i;
+    T.flat = { x0, z0, W, H, start, idx };
+    T.sinBank = new Float64Array(N); for (let i = 0; i < N; i++) T.sinBank[i] = Math.sin(bank[i]);
+  }
   return T;
 }
 export function trailReady() { return T; }
@@ -235,20 +269,22 @@ export function trailCarve(px, pz, h) {
   if (!q || q.dist > 30) return h;
   // follow the banked road surface across its width, then level out beyond the edge
   const i = q.i, ox = clamp((px - T.x[i]) * -T.tz[i] + (pz - T.z[i]) * T.tx[i], -TRAIL_HALF - 1, TRAIL_HALF + 1);
-  const y = T.y[i] + ox * Math.sin(T.bank[i]) - 0.45;
+  const y = T.y[i] + ox * T.sinBank[i] - 0.45;
   let out = T.bridge[i] && h < y - 2.5 ? h : lerp(h, y, 1 - smoothstep(TRAIL_HALF + 1.5, TRAIL_HALF + 13, q.dist));
   // any road strip right here (not only the nearest one) must stay clear of the ground
-  const cx = Math.floor(px / 8), cz = Math.floor(pz / 8);
-  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-    const list = T.hash.get((cx + a) * 4096 + cz + b);
-    if (!list) continue;
-    for (const j of list) {
-      const dx = px - T.x[j], dz = pz - T.z[j];
-      if (dx * dx + dz * dz > (TRAIL_HALF + 2) ** 2) continue;
-      const oj = clamp(dx * -T.tz[j] + dz * T.tx[j], -TRAIL_HALF - 1, TRAIL_HALF + 1);
-      const yj = T.y[j] + oj * Math.sin(T.bank[j]) - 0.45;
-      if (T.bridge[j] && out < yj - 2.5) continue;
-      if (Math.abs(dx * T.tx[j] + dz * T.tz[j]) < 1.2) out = Math.min(out, yj);
+  const F = T.flat, cx = Math.floor(px / 8) - F.x0, cz = Math.floor(pz / 8) - F.z0, R2 = (TRAIL_HALF + 2) ** 2;
+  for (let a = -1; a <= 1; a++) {
+    const u = cx + a; if (!(u >= 0 && u < F.W)) continue;
+    for (let b = -1; b <= 1; b++) {
+      const v = cz + b; if (!(v >= 0 && v < F.H)) continue;
+      for (let q2 = F.start[u * F.H + v], e = F.start[u * F.H + v + 1]; q2 < e; q2++) {
+        const j = F.idx[q2], dx = px - T.x[j], dz = pz - T.z[j];
+        if (dx * dx + dz * dz > R2) continue;
+        const oj = clamp(dx * -T.tz[j] + dz * T.tx[j], -TRAIL_HALF - 1, TRAIL_HALF + 1);
+        const yj = T.y[j] + oj * T.sinBank[j] - 0.45;
+        if (T.bridge[j] && out < yj - 2.5) continue;
+        if (Math.abs(dx * T.tx[j] + dz * T.tz[j]) < 1.2) out = Math.min(out, yj);
+      }
     }
   }
   return out;

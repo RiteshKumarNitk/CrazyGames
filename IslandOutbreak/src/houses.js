@@ -3,7 +3,10 @@
 // Walls block the player, zombies, bullets and the camera. Houses are axis-aligned (turned in 90 degree
 // steps), so every wall is a simple box.
 import * as THREE from 'three';
-import { part, merge, MAT } from './island/util.js';
+import { part, boxAt, merge, MAT } from './island/util.js';
+import { lookAt, weather, tileRows, gutters } from './trim.js';
+import { flushBlocks } from './facade.js';
+import { onStreet } from './island/city.js';
 import { courseClear } from './island/course.js';
 import { planSites, stairs, stairY, stepCount, treadTop, lowGround } from './buildings.js';
 import { CAMP, PLAINS, LAGOON, VALLEY, LAKE, VOLCANO, RUINS, HELIX, CLIFF, shoreZ } from './island/track.js';
@@ -76,7 +79,7 @@ export class House {
   build(scene, ground) {
     const g = new THREE.Group();
     g.position.set(this.cx, this.floorY, this.cz); g.rotation.y = this.rot;
-    const S = [], logA = 0x8a5a36, logB = 0x7a4e2e, fz = D / 2;
+    const S = [], logA = 0x8a5a36, logB = 0x7a4e2e, fz = D / 2, wl = lookAt(this.cx, this.cz); // the zone's dirt and moss on the logs (src/trim.js)
     if (ground) { // the porch steps go down to the lowest ground in front of the door
       const a0 = DOOR_X - (DOOR_W + 0.6) / 2, a1 = DOOR_X + (DOOR_W + 0.6) / 2;
       this.outsideY = Math.min(this.outsideY, lowGround(this, true, fz, 1, a0, a1, ground));
@@ -85,63 +88,64 @@ export class House {
     const logs = (x0, x1, z0, z1, y0, y1) => { // a wall of stacked logs between two corners
       for (let y = y0, k = 0; y < y1 - 0.01; y += 0.4, k++) {
         const h = Math.min(0.4, y1 - y);
-        S.push(part(new THREE.BoxGeometry(x1 - x0, h * 0.96, z1 - z0), k % 2 ? logA : logB, [(x0 + x1) / 2, y + h / 2, (z0 + z1) / 2], [0, 0, 0], [1, 1, 1], 0.08));
+        S.push(weather(boxAt(x1 - x0, h * 0.96, z1 - z0, k % 2 ? logA : logB, [(x0 + x1) / 2, y + h / 2, (z0 + z1) / 2], [0, 0, 0], [1, 1, 1], 0.08), wl));
       }
     };
     for (const [x0, x1, z0, z1, y0, y1] of this.localWalls) logs(x0, x1, z0, z1, Math.max(0, y0), y1);
     // corner posts
-    for (const x of [-W / 2, W / 2]) for (const z of [-fz, fz]) S.push(part(new THREE.CylinderGeometry(0.16, 0.16, H + 0.1, 6), 0x5e3a22, [x, (H + 0.1) / 2, z]));
+    for (const x of [-W / 2, W / 2]) for (const z of [-fz, fz]) S.push(weather(part(new THREE.CylinderGeometry(0.16, 0.16, H + 0.1, 6, 4), 0x5e3a22, [x, (H + 0.1) / 2, z]), wl));
     // windows: dark glass with boards nailed across (visual only, walls stay solid)
     const win = (x, z, ry) => {
-      S.push(part(new THREE.BoxGeometry(1.0, 0.8, T + 0.06), 0x1d2a33, [x, 1.5, z], [0, ry, 0]));
-      S.push(part(new THREE.BoxGeometry(1.16, 0.1, T + 0.1), 0x5e3a22, [x, 1.95, z], [0, ry, 0]));
-      S.push(part(new THREE.BoxGeometry(1.16, 0.1, T + 0.1), 0x5e3a22, [x, 1.05, z], [0, ry, 0]));
-      for (const a of [0.55, -0.45]) S.push(part(new THREE.BoxGeometry(1.15, 0.12, T + 0.12), 0xb08a5a, [x, 1.5, z], [0, ry, a], [1, 1, 1], 0.1));
+      S.push(boxAt(1.0, 0.8, T + 0.06, 0x1d2a33, [x, 1.5, z], [0, ry, 0]));
+      S.push(boxAt(1.16, 0.1, T + 0.1, 0x5e3a22, [x, 1.95, z], [0, ry, 0]));
+      S.push(boxAt(1.16, 0.1, T + 0.1, 0x5e3a22, [x, 1.05, z], [0, ry, 0]));
+      for (const a of [0.55, -0.45]) S.push(boxAt(1.15, 0.12, T + 0.12, 0xb08a5a, [x, 1.5, z], [0, ry, a], [1, 1, 1], 0.1));
     };
     win(-1.8, -fz + T / 2, 0); win(1.4, -fz + T / 2, 0); win(-W / 2 + T / 2, 0, Math.PI / 2); win(W / 2 - T / 2, 1.2, Math.PI / 2);
     // door frame
-    S.push(part(new THREE.BoxGeometry(0.1, DOOR_H, T + 0.08), 0x4e2e18, [DOOR_X - DOOR_W / 2 - 0.05, DOOR_H / 2, fz - T / 2]));
-    S.push(part(new THREE.BoxGeometry(0.1, DOOR_H, T + 0.08), 0x4e2e18, [DOOR_X + DOOR_W / 2 + 0.05, DOOR_H / 2, fz - T / 2]));
-    S.push(part(new THREE.BoxGeometry(DOOR_W + 0.2, 0.12, T + 0.08), 0x4e2e18, [DOOR_X, DOOR_H + 0.06, fz - T / 2]));
+    S.push(boxAt(0.1, DOOR_H, T + 0.08, 0x4e2e18, [DOOR_X - DOOR_W / 2 - 0.05, DOOR_H / 2, fz - T / 2]));
+    S.push(boxAt(0.1, DOOR_H, T + 0.08, 0x4e2e18, [DOOR_X + DOOR_W / 2 + 0.05, DOOR_H / 2, fz - T / 2]));
+    S.push(boxAt(DOOR_W + 0.2, 0.12, T + 0.08, 0x4e2e18, [DOOR_X, DOOR_H + 0.06, fz - T / 2]));
     // floor and stone foundation down to the lowest ground under the house
-    S.push(part(new THREE.BoxGeometry(W - 0.05, 0.1, D - 0.05), 0x9a7048, [0, -0.05, 0], [0, 0, 0], [1, 1, 1], 0.05));
-    for (let x = -W / 2 + 0.6; x < W / 2; x += 0.6) S.push(part(new THREE.BoxGeometry(0.02, 0.012, D - 2 * T), 0x6e4a2c, [x, 0.002, 0]));
+    S.push(boxAt(W - 0.05, 0.1, D - 0.05, 0x9a7048, [0, -0.05, 0], [0, 0, 0], [1, 1, 1], 0.05));
+    for (let x = -W / 2 + 0.6; x < W / 2; x += 0.6) S.push(boxAt(0.02, 0.012, D - 2 * T, 0x6e4a2c, [x, 0.002, 0]));
     const fh = this.floorY - this.minG + 0.7;
-    S.push(part(new THREE.BoxGeometry(W + 0.3, fh, D + 0.3), 0x7a7a72, [0, -0.1 - fh / 2, 0], [0, 0, 0], [1, 1, 1], 0.1));
+    S.push(weather(boxAt(W + 0.3, fh, D + 0.3, 0x7a7a72, [0, -0.1 - fh / 2, 0], [0, 0, 0], [1, 1, 1], 0.1), wl));
     // porch steps if the floor stands above the ground at the door
     const rise = this.floorY - this.outsideY, steps = stepCount(rise);
-    for (let k = 0; k < steps; k++) { const hh = rise + treadTop(rise, steps, k); S.push(part(new THREE.BoxGeometry(DOOR_W + 0.6, hh, 0.42), 0x7a7a72, [DOOR_X, -rise + hh / 2, fz + 0.2 + 0.4 * k], [0, 0, 0], [1, 1, 1], 0.08)); }
+    for (let k = 0; k < steps; k++) { const hh = rise + treadTop(rise, steps, k); S.push(boxAt(DOOR_W + 0.6, hh, 0.42, 0x7a7a72, [DOOR_X, -rise + hh / 2, fz + 0.2 + 0.4 * k], [0, 0, 0], [1, 1, 1], 0.08)); }
     // furniture: bed, table and stools, shelf with tins, crate, rug, lantern
     const bx = -W / 2 + T + 0.52, bz = -fz + T + 1.02;
-    S.push(part(new THREE.BoxGeometry(1.0, 0.32, 2.0), 0x6e4a2c, [bx, 0.16, bz]));
-    S.push(part(new THREE.BoxGeometry(0.92, 0.14, 1.92), 0xd8d0b8, [bx, 0.39, bz]));
-    S.push(part(new THREE.BoxGeometry(0.94, 0.1, 1.2), 0x5a6e8a, [bx, 0.48, bz + 0.35], [0, 0, 0], [1, 1, 1], 0.1));
-    S.push(part(new THREE.BoxGeometry(0.6, 0.12, 0.35), 0xf0ece0, [bx, 0.52, bz - 0.72]));
-    S.push(part(new THREE.BoxGeometry(1.2, 0.06, 0.9), 0x8a6040, [1.0, 0.77, -1.2]));
-    for (const lx of [0.48, 1.52]) for (const lz of [-1.58, -0.82]) S.push(part(new THREE.BoxGeometry(0.06, 0.74, 0.06), 0x5e3a22, [lx, 0.37, lz]));
+    S.push(boxAt(1.0, 0.32, 2.0, 0x6e4a2c, [bx, 0.16, bz]));
+    S.push(boxAt(0.92, 0.14, 1.92, 0xd8d0b8, [bx, 0.39, bz]));
+    S.push(boxAt(0.94, 0.1, 1.2, 0x5a6e8a, [bx, 0.48, bz + 0.35], [0, 0, 0], [1, 1, 1], 0.1));
+    S.push(boxAt(0.6, 0.12, 0.35, 0xf0ece0, [bx, 0.52, bz - 0.72]));
+    S.push(boxAt(1.2, 0.06, 0.9, 0x8a6040, [1.0, 0.77, -1.2]));
+    for (const lx of [0.48, 1.52]) for (const lz of [-1.58, -0.82]) S.push(boxAt(0.06, 0.74, 0.06, 0x5e3a22, [lx, 0.37, lz]));
     for (const lx of [0.55, 1.45]) S.push(part(new THREE.CylinderGeometry(0.18, 0.16, 0.45, 6), 0x7a5232, [lx, 0.225, -0.35]));
     const shx = W / 2 - T - 0.17;
-    S.push(part(new THREE.BoxGeometry(0.32, 1.7, 1.55), 0x6e4a2c, [shx, 0.85, -0.5]));
+    S.push(boxAt(0.32, 1.7, 1.55, 0x6e4a2c, [shx, 0.85, -0.5]));
     for (let k = 0; k < 3; k++) {
-      S.push(part(new THREE.BoxGeometry(0.34, 0.04, 1.5), 0x8a6040, [shx - 0.02, 0.35 + k * 0.5, -0.5]));
+      S.push(boxAt(0.34, 0.04, 1.5, 0x8a6040, [shx - 0.02, 0.35 + k * 0.5, -0.5]));
       for (let j = 0; j < 4; j++) S.push(part(new THREE.CylinderGeometry(0.06, 0.06, 0.14, 6), [0xb8302a, 0x2f6fb0, 0xd8b030, 0x3f7a3a][(j + k) % 4], [shx - 0.04, 0.44 + k * 0.5, -1.0 + j * 0.32]));
     }
-    S.push(part(new THREE.BoxGeometry(0.7, 0.7, 0.7), 0xa87b45, [-W / 2 + T + 0.45, 0.35, fz - T - 0.55], [0, 0.3, 0], [1, 1, 1], 0.08));
-    S.push(part(new THREE.BoxGeometry(2.0, 0.015, 1.4), 0x8a3a2a, [-0.3, 0.008, 0.4], [0, 0, 0], [1, 1, 1], 0.05));
+    S.push(boxAt(0.7, 0.7, 0.7, 0xa87b45, [-W / 2 + T + 0.45, 0.35, fz - T - 0.55], [0, 0.3, 0], [1, 1, 1], 0.08));
+    S.push(boxAt(2.0, 0.015, 1.4, 0x8a3a2a, [-0.3, 0.008, 0.4], [0, 0, 0], [1, 1, 1], 0.05));
     const body = new THREE.Mesh(merge(S), MAT.v); body.castShadow = true; body.receiveShadow = true; g.add(body);
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 0.12), LAMP_MAT); lamp.position.set(1.2, 0.89, -1.3); g.add(lamp);
     // roof (hidden while the player is inside so the camera can see in)
     const RS = [], ang = 0.5, half = D / 2 + 0.45, slab = half / Math.cos(ang), ridge = H + half * Math.tan(ang);
-    for (const side of [-1, 1]) RS.push(part(new THREE.BoxGeometry(W + 0.7, 0.14, slab), 0x6e3226, [0, H + (half * Math.tan(ang)) / 2 + 0.07, (side * half) / 2], [side * ang, 0, 0], [1, 1, 1], 0.08));
+    for (const side of [-1, 1]) RS.push(boxAt(W + 0.7, 0.14, slab, 0x6e3226, [0, H + (half * Math.tan(ang)) / 2 + 0.07, (side * half) / 2], [side * ang, 0, 0], [1, 1, 1], 0.08));
     const gable = new THREE.Shape(); gable.moveTo(-D / 2, 0); gable.lineTo(D / 2, 0); gable.lineTo(0, ridge - H); gable.closePath();
     for (const x of [-W / 2, W / 2 - 0.2]) { const eg = new THREE.ExtrudeGeometry(gable, { depth: 0.2, bevelEnabled: false }); eg.rotateY(Math.PI / 2); eg.translate(x, H, 0); RS.push(part(eg, 0x7a4e2e)); }
     RS.push(part(new THREE.CylinderGeometry(0.1, 0.1, 0.25, 6), 0x5a5a5a, [-W / 4, ridge + 0.05, -0.6]));
+    tileRows(RS, W + 0.7, half, ang, H, 0x6e3226); gutters(RS, W + 0.7, half, H, fz, T, W / 2 - 0.45); // shingle rows, gutters and a downpipe
     this.roof = new THREE.Mesh(merge(RS), MAT.v); this.roof.castShadow = true; g.add(this.roof);
     // the door: hinge at the left edge, opening inward
     const hinge = new THREE.Group(); hinge.position.set(DOOR_X - DOOR_W / 2, 0, fz - T / 2); g.add(hinge);
-    const DS = [part(new THREE.BoxGeometry(DOOR_W - 0.04, DOOR_H - 0.03, 0.08), 0x6a3f22, [DOOR_W / 2, DOOR_H / 2, 0], [0, 0, 0], [1, 1, 1], 0.06)];
-    for (const y of [0.4, 1.75]) DS.push(part(new THREE.BoxGeometry(DOOR_W - 0.12, 0.12, 0.12), 0x5a3418, [DOOR_W / 2, y, 0]));
-    DS.push(part(new THREE.BoxGeometry(0.12, 1.5, 0.12), 0x5a3418, [DOOR_W / 2, 1.07, 0], [0, 0, 0.62]));
+    const DS = [boxAt(DOOR_W - 0.04, DOOR_H - 0.03, 0.08, 0x6a3f22, [DOOR_W / 2, DOOR_H / 2, 0], [0, 0, 0], [1, 1, 1], 0.06)];
+    for (const y of [0.4, 1.75]) DS.push(boxAt(DOOR_W - 0.12, 0.12, 0.12, 0x5a3418, [DOOR_W / 2, y, 0]));
+    DS.push(boxAt(0.12, 1.5, 0.12, 0x5a3418, [DOOR_W / 2, 1.07, 0], [0, 0, 0.62]));
     for (const z of [-0.08, 0.08]) DS.push(part(new THREE.SphereGeometry(0.045, 6, 4), 0xc9a24a, [DOOR_W - 0.16, 1.02, z]));
     this.leaf = new THREE.Mesh(merge(DS), MAT.v); this.leaf.castShadow = true; hinge.add(this.leaf);
     this.lockLights = [];
@@ -149,7 +153,7 @@ export class House {
     this.hinge = hinge;
     // pieces of a broken door on the floor
     const BR = [];
-    for (let k = 0; k < 4; k++) BR.push(part(new THREE.BoxGeometry(0.3, 0.06, 1.1 + k * 0.15), 0x6a3f22, [DOOR_X - 0.5 + k * 0.33, 0.04, fz - T - 0.9 - k * 0.1], [0, k * 0.4 - 0.6, 0]));
+    for (let k = 0; k < 4; k++) BR.push(boxAt(0.3, 0.06, 1.1 + k * 0.15, 0x6a3f22, [DOOR_X - 0.5 + k * 0.33, 0.04, fz - T - 0.9 - k * 0.1], [0, k * 0.4 - 0.6, 0]));
     this.debris = new THREE.Mesh(merge(BR), MAT.v); this.debris.visible = false; g.add(this.debris);
     scene.add(g); this.group = g;
   }
@@ -175,6 +179,8 @@ const ANCHORS = [
 const AVOID = [[CAMP.x, CAMP.z, 42], [VOLCANO.x, VOLCANO.z, VOLCANO.r + 15], [RUINS.x, RUINS.z, 45], [HELIX.x, HELIX.z, 38], [CLIFF.x, CLIFF.z, 25], [LAKE.x, LAKE.z, LAKE.r + 10], [LAGOON.x, LAGOON.z, LAGOON.r + 12]];
 
 export const TREES = { count: 7200, clear: 6, site: 4, land: 14 };
+// the largest margin blocks() answers from its grid (a larger one reads every cabin and building)
+export const BLOCK_M = 12;
 export class Houses {
   // list: the safehouse cabins; blds: the walk-through buildings of the sites (src/buildings.js)
   constructor() { this.list = []; this.player = null; this.sites = []; this.blds = []; }
@@ -216,6 +222,7 @@ export class Houses {
   build(scene, ground) {
     for (const h of this.list) h.build(scene, ground);
     for (const b of this.blds) b.build(scene, ground);
+    this.city = flushBlocks(scene); // Downtown's closed blocks, a mesh per tile (facade.js)
     this.stN = -1; // the steps were set again from the ground
     if (ground.solids) this.addSolids(ground.solids);
   }
@@ -231,7 +238,8 @@ export class Houses {
   // trees: 40% fewer than the island's 12000 (it had far more trees than houses to hold), and none in a clearing
   // round each cabin and building, each site, and the spot where a run lands
   treeBlock(x, z) {
-    if (this.blocks(x, z, TREES.clear) || this.siteAt(x, z, TREES.site)) return true;
+    if (this.blocks(x, z, TREES.clear) || onStreet(x, z, 1.2)) return true; // Downtown's streets and pavements too
+    for (const s of this.sites) if (!s.grid && Math.hypot(x - s.x, z - s.z) < s.r + TREES.site) return true; // Downtown: only its blocks
     for (const s of this.sites) if (Math.hypot(x - s.land.x, z - s.land.z) < TREES.land) return true;
     return false;
   }
@@ -285,18 +293,59 @@ export class Houses {
     }
     return this.stGrid.get((Math.floor(x / 16) + 1024) * 4096 + Math.floor(z / 16) + 1024);
   }
+  // the cabins and the buildings over a 16 m cell, each in list order (built again when one is added); Downtown made the
+  // lists long, and the ground's depth asks this for every body every frame
+  floorCell(x, z) {
+    const n = this.list.length + this.blds.length;
+    if (this.flN !== n) {
+      this.flN = n; this.flGrid = new Map();
+      const put = (x0, x1, z0, z1, it, kind) => {
+        for (let i = Math.floor(x0 / 16); i <= Math.floor(x1 / 16); i++) for (let j = Math.floor(z0 / 16); j <= Math.floor(z1 / 16); j++) {
+          const k = (i + 1024) * 4096 + j + 1024; let c = this.flGrid.get(k); if (!c) this.flGrid.set(k, (c = { h: [], b: [] })); c[kind].push(it);
+        }
+      };
+      for (const h of this.list) put(h.outer.x0, h.outer.x1, h.outer.z0, h.outer.z1, h, 'h');
+      for (const b of this.blds) put(b.foot.x0 - 0.05, b.foot.x1 + 0.05, b.foot.z0 - 0.05, b.foot.z1 + 0.05, b, 'b');
+    }
+    return this.flGrid.get((Math.floor(x / 16) + 1024) * 4096 + Math.floor(z / 16) + 1024);
+  }
   floorAt(x, z) {
-    for (const h of this.list) if (x > h.outer.x0 && x < h.outer.x1 && z > h.outer.z0 && z < h.outer.z1 && h.onFloor(x, z)) return h.floorY;
-    for (const b of this.blds) if (x > b.foot.x0 - 0.05 && x < b.foot.x1 + 0.05 && z > b.foot.z0 - 0.05 && z < b.foot.z1 + 0.05) return b.floorY;
+    const c = this.floorCell(x, z); if (!c) return NaN;
+    for (const h of c.h) if (x > h.outer.x0 && x < h.outer.x1 && z > h.outer.z0 && z < h.outer.z1 && h.onFloor(x, z)) return h.floorY;
+    for (const b of c.b) if (x > b.foot.x0 - 0.05 && x < b.foot.x1 + 0.05 && z > b.foot.z0 - 0.05 && z < b.foot.z1 + 0.05) return b.floorY;
     return NaN;
   }
+  // is (x, z) within m of a cabin (or the way to its door) or a building? Within BLOCK_M it reads only the ones near
+  // its 16 m cell (blockCell): the trees and the props ask tens of thousands of times, and Downtown made the lists long
   blocks(x, z, m = 3) {
-    for (const h of this.list) {
+    const c = m <= BLOCK_M ? this.blockCell(x, z) : null;
+    if (m <= BLOCK_M && !c) return false;
+    for (const h of c ? c.h : this.list) {
       if (x > h.outer.x0 - m && x < h.outer.x1 + m && z > h.outer.z0 - m && z < h.outer.z1 + m + 2) return true;
       const d = h.doorOut || (h.doorOut = h.doorPoint('out', 2.6)); if (Math.hypot(x - d.x, z - d.z) < m + 1.6) return true; // the way to the door, whichever way the cabin faces
     }
-    for (const b of this.blds) if (x > b.foot.x0 - m && x < b.foot.x1 + m && z > b.foot.z0 - m && z < b.foot.z1 + m) return true;
+    for (const b of c ? c.b : this.blds) if (x > b.foot.x0 - m && x < b.foot.x1 + m && z > b.foot.z0 - m && z < b.foot.z1 + m) return true;
     return false;
+  }
+  // the cabins and the buildings that blocks() can find from a 16 m cell with any m up to BLOCK_M, each in list order
+  // (built again when one is added)
+  blockCell(x, z) {
+    const n = this.list.length + this.blds.length;
+    if (this.bkN !== n) {
+      this.bkN = n; this.bkGrid = new Map(); const M = BLOCK_M;
+      const put = (x0, x1, z0, z1, it, kind) => {
+        for (let i = Math.floor(x0 / 16); i <= Math.floor(x1 / 16); i++) for (let j = Math.floor(z0 / 16); j <= Math.floor(z1 / 16); j++) {
+          const k = (i + 1024) * 4096 + j + 1024; let c = this.bkGrid.get(k); if (!c) this.bkGrid.set(k, (c = { h: [], b: [] }));
+          const L = c[kind]; if (L[L.length - 1] !== it) L.push(it);
+        }
+      };
+      for (const h of this.list) {
+        put(h.outer.x0 - M, h.outer.x1 + M, h.outer.z0 - M, h.outer.z1 + M + 2, h, 'h');
+        const d = h.doorOut || (h.doorOut = h.doorPoint('out', 2.6)), r = M + 1.6; put(d.x - r, d.x + r, d.z - r, d.z + r, h, 'h');
+      }
+      for (const b of this.blds) put(b.foot.x0 - M, b.foot.x1 + M, b.foot.z0 - M, b.foot.z1 + M, b, 'b');
+    }
+    return this.bkGrid.get((Math.floor(x / 16) + 1024) * 4096 + Math.floor(z / 16) + 1024);
   }
   houseOf(x, z) { for (const h of this.list) if (h.inside(x, z)) return h; return null; }
   near(x, z, m) { return this.blocks(x, z, m); }
@@ -325,17 +374,20 @@ export class Houses {
     return hit;
   }
   // 3D ray against walls, closed doors and furniture: distance to the first hit or -1
+  // hitMat: what the nearest hit is made of, for the bullet's impact (effects.js SURF): log cabins and barns wood,
+  // warehouses and containers metal, the plastered buildings concrete
   rayHit(o, d, t0, maxT) {
-    let best = -1;
-    const test = (b) => { // no arrays per box: this runs for every acid glob and shot, every frame
+    let best = -1, mat = 'wall';
+    const test = (b, m) => { // no arrays per box: this runs for every acid glob and shot, every frame
       S.t0 = t0; S.t1 = best > 0 ? best : maxT;
-      if (slab(o.x, d.x, b.x0, b.x1) && slab(o.y, d.y, b.y0, b.y1) && slab(o.z, d.z, b.z0, b.z1)) best = S.t0;
+      if (slab(o.x, d.x, b.x0, b.x1) && slab(o.y, d.y, b.y0, b.y1) && slab(o.z, d.z, b.z0, b.z1)) { best = S.t0; mat = m; }
     };
-    for (const h of this.list) { for (const b of h.walls) test(b); const c = h.closedBox(); if (c) test(c); for (const b of h.furniture) test(b); }
+    for (const h of this.list) { for (const b of h.walls) test(b, 'wood'); const c = h.closedBox(); if (c) test(c, 'wood'); for (const b of h.furniture) test(b, 'wood'); }
     if (this.blds.length) { // the buildings whose box the ray's span touches: their walls (windows are gaps) and furniture
       const ex = o.x + d.x * maxT, ez = o.z + d.z * maxT, rx0 = Math.min(o.x, ex), rx1 = Math.max(o.x, ex), rz0 = Math.min(o.z, ez), rz1 = Math.max(o.z, ez);
-      for (const B of this.blds) { const u = B.outer; if (rx1 < u.x0 || rx0 > u.x1 || rz1 < u.z0 || rz0 > u.z1) continue; for (const b of B.w3) test(b); }
+      for (const B of this.blds) { const u = B.outer; if (rx1 < u.x0 || rx0 > u.x1 || rz1 < u.z0 || rz0 > u.z1) continue; const m = B.tpl.metal || B.tpl.container ? 'metal' : B.tpl.barn ? 'wood' : 'concrete'; for (const b of B.w3) test(b, m); }
     }
+    this.hitMat = best > 0 ? mat : null;
     return best;
   }
   // is the straight line between two feet positions cut by a wall or closed door (melee through walls)?

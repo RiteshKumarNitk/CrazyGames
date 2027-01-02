@@ -62,8 +62,15 @@ export const shoreZ = (x) => 652 + 14 * Math.sin(x * 0.013) + 6 * Math.sin(x * 0
 
 const gauss = (x, z, cx, cz, s) => Math.exp(-((x - cx) ** 2 + (z - cz) ** 2) / (2 * s * s));
 
-// distance from a point to a polyline (horizontal)
+// distance from a point to a polyline (horizontal). Every caller only asks about the first 44 m (the river's and the
+// gorge's banks, their water), so a point more than POLY_FAR from the line's box gets the distance to that box: a
+// smaller number than the true one but still over every caller's limit, and the terrain asks this for every vertex
+const POLY_FAR = 50, PBOX = new WeakMap();
 export function polyDist(x, z, poly) {
+  let b = PBOX.get(poly);
+  if (!b) { b = [1e9, 1e9, -1e9, -1e9]; for (const [px, pz] of poly) { b[0] = Math.min(b[0], px); b[1] = Math.min(b[1], pz); b[2] = Math.max(b[2], px); b[3] = Math.max(b[3], pz); } PBOX.set(poly, b); }
+  const ox = Math.max(b[0] - x, 0, x - b[2]), oz = Math.max(b[1] - z, 0, z - b[3]);
+  if (ox > POLY_FAR || oz > POLY_FAR) return Math.hypot(ox, oz);
   let best = 1e9, bt = 0;
   for (let i = 0; i < poly.length - 1; i++) {
     const [ax, az] = poly[i], [bx, bz] = poly[i + 1];
@@ -203,6 +210,18 @@ export class Track {
       if (!a) this.grid.set(k, (a = []));
       a.push(i);
     }
+    // the same cells as one flat table (each cell's samples in the same order), which nearest() reads: the terrain, the
+    // trees and the props ask it hundreds of thousands of times, and the Map lookups were most of its time
+    {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let i = 0; i < N; i += 2) { const cx = Math.floor(this.pos[i * 3] / this.cell), cz = Math.floor(this.pos[i * 3 + 2] / this.cell); x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); z0 = Math.min(z0, cz); z1 = Math.max(z1, cz); }
+      const W = x1 - x0 + 1, H = z1 - z0 + 1, start = new Int32Array(W * H + 1), at = new Int32Array(W * H), idx = new Int32Array(Math.ceil(N / 2));
+      const cellOf = (i) => (Math.floor(this.pos[i * 3] / this.cell) - x0) * H + Math.floor(this.pos[i * 3 + 2] / this.cell) - z0;
+      for (let i = 0; i < N; i += 2) start[cellOf(i) + 1]++;
+      for (let k = 0; k < W * H; k++) { start[k + 1] += start[k]; at[k] = start[k]; }
+      for (let i = 0; i < N; i += 2) idx[at[cellOf(i)]++] = i;
+      this.flat = { x0, z0, W, H, start, idx };
+    }
     // tunnel: inside the hill only
     for (let i = 0; i < N; i++) {
       const x = this.pos[i * 3], y = this.pos[i * 3 + 1], z = this.pos[i * 3 + 2];
@@ -231,14 +250,16 @@ export class Track {
   }
   // nearest sample by horizontal distance
   nearest(x, z) {
-    const cx = Math.floor(x / this.cell), cz = Math.floor(z / this.cell);
+    const F = this.flat, P = this.pos, cx = Math.floor(x / this.cell) - F.x0, cz = Math.floor(z / this.cell) - F.z0;
     let best = -1, bd = 1e9;
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-      const arr = this.grid.get(this.key(cx + a, cz + b));
-      if (!arr) continue;
-      for (const i of arr) {
-        const dx = this.pos[i * 3] - x, dz = this.pos[i * 3 + 2] - z, d = dx * dx + dz * dz;
-        if (d < bd) { bd = d; best = i; }
+    for (let a = -1; a <= 1; a++) {
+      const u = cx + a; if (!(u >= 0 && u < F.W)) continue;
+      for (let b = -1; b <= 1; b++) {
+        const v = cz + b; if (!(v >= 0 && v < F.H)) continue;
+        for (let q = F.start[u * F.H + v], e = F.start[u * F.H + v + 1]; q < e; q++) {
+          const i = F.idx[q], dx = P[i * 3] - x, dz = P[i * 3 + 2] - z, d = dx * dx + dz * dz;
+          if (d < bd) { bd = d; best = i; }
+        }
       }
     }
     return best < 0 ? null : { i: best, d: Math.sqrt(bd), y: this.pos[best * 3 + 1], tunnel: this.tunnel[best] };

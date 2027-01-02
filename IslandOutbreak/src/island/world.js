@@ -1,8 +1,10 @@
-import { courseClear } from './course.js';
+import { courseClear, getTrail, nearestCourse } from './course.js';
 import * as THREE from 'three';
-import { rng, colored, merge, part, MAT, smoothstep, fbm, clamp, lerp, addPbr } from './util.js';
+import { rng, colored, merge, part, MAT, smoothstep, fbm, clamp, lerp, addPbr, pbrOn } from './util.js';
 import { baseHeight, hillPart, volcanoPart, polyDist, shoreZ, LAKE, LAGOON, CLIFF, VALLEY, CAMP, HELIX, HILL, CAVE, VOLCANO, RUINS, PLAINS, RIVER, GORGE, SEA_Y } from './track.js';
 import { makePlants } from './trees.js';
+import { groundColor, zonePick, zoneVec, ZI, GROWTH, ROAD, roadKind } from './zones.js';
+import { CITY, streetSegments } from './city.js';
 
 const rand = rng(1234);
 const R = (a, b) => a + (b - a) * rand();
@@ -36,16 +38,17 @@ function island1Color(mx, my, mz, ny, n, g) {
     else if (dgo < 26 && my < -2) hex = my < -12 ? 0x6e6a5e : g > 0 ? 0x8a7e6a : 0x7c705e;
     else if (dr < 6 && my < -0.8) hex = 0x8c8a70;
     else if (ny < 0.72) hex = g > 0 ? 0x8b8477 : 0x7a7468;
-    else if (n && n.d < 3.4 && n.y - my < 2.2 && !n.tunnel) hex = 0xa09583;
+    else if (n && n.d < 3.4 && n.y - my < 2.2 && !n.tunnel) hex = roadKind(mx, mz) === 'dirt' ? ROAD.dirt.side : ROAD.asphalt.gravel; // under the road strip (buildRoad), its own edge colour where the 4 m faces reach past it
     else if (n && n.d < 6.5 && n.y - my < 2.5 && !n.tunnel) hex = 0x9b7a52;
     else if (dc < 30) hex = g > 0.1 ? 0xa3825a : 0x9a7b55;
     else if (Math.hypot(mx - RUINS.x, mz - RUINS.z) < 34) hex = g > 0.1 ? 0xa89a7a : 0x8f9a5a;
-    else if (dv < VALLEY.r || Math.hypot(mx - PLAINS.x, mz - PLAINS.z) < 60) hex = g > 0 ? 0x9fbb5a : 0x8fae50;
+    else if (dv < VALLEY.r || Math.hypot(mx - PLAINS.x, mz - PLAINS.z) < 60) hex = groundColor(mx, mz, g, g > 0 ? 0x9fbb5a : 0x8fae50);
     else if (hillPart(mx, mz) > 9 && g > 0.25) hex = 0x8d8a76;
     else {
       // untended ground: patches of dry, overgrown grass and darker, lusher hollows
       const wild = fbm(mx * 0.021 + 7.3, mz * 0.021 - 3.1, 2);
       hex = wild > 0.3 ? (g > 0 ? 0x86884a : 0x7b8244) : wild < -0.42 ? 0x467a36 : grass[Math.floor((g * 0.5 + 0.5) * 4.99)];
+      hex = groundColor(mx, mz, g, hex); // the zone's ground (src/island/zones.js); the old colour where the wild forest is
     }
   return hex;
 }
@@ -61,8 +64,9 @@ export function buildTerrain(track, I = {}) {
     H[j * nx + i] = track.groundAt(x, z);
   }
   // built in tiles so the camera only draws the part of the island it is looking at
-  const CH = 32, group = new THREE.Group();
-  let pos, col, o = 0;
+  const CH = 32, group = new THREE.Group(), pbr = pbrOn();
+  let pos, col, pb, o = 0;
+  group.userData.height = terrainSampler(H, nx, nz, BOUNDS.x0, BOUNDS.z0, S);
   const face = (ax, ay, az, bx, by, bz, cx, cy, cz) => {
     pos.set([ax, ay, az, bx, by, bz, cx, cy, cz], o * 9);
     const mx = (ax + bx + cx) / 3, my = (ay + by + cy) / 3, mz = (az + bz + cz) / 3;
@@ -75,12 +79,14 @@ export function buildTerrain(track, I = {}) {
     C.set(hex);
     const j = 0.94 + rand() * 0.12;
     for (let k = 0; k < 3; k++) col.set([C.r * j, C.g * j, C.b * j], o * 9 + k * 3);
+    // the zone's dampness (Medium and High): a jungle floor keeps a wet sheen and small puddles without rain
+    if (pb) { const zw = zoneVec(mx, mz), d = Math.round(255 * (zw[ZI.jungle] * DAMP.jungle + zw[ZI.pine] * DAMP.pine + zw[ZI.farm] * DAMP.farm)); if (d) pb.set([0, d, 0, d, 0, d], o * 6); }
     o++;
   };
   for (let cj = 0; cj < nz - 1; cj += CH) for (let ci = 0; ci < nx - 1; ci += CH) {
     const ej = Math.min(nz - 1, cj + CH), ei = Math.min(nx - 1, ci + CH);
     const tris = (ej - cj) * (ei - ci) * 2;
-    pos = new Float32Array(tris * 9); col = new Float32Array(tris * 9); o = 0;
+    pos = new Float32Array(tris * 9); col = new Float32Array(tris * 9); pb = pbr ? new Uint8Array(tris * 6) : null; o = 0;
     for (let j = cj; j < ej; j++) for (let i = ci; i < ei; i++) {
       const x0 = BOUNDS.x0 + i * S, z0 = BOUNDS.z0 + j * S, x1 = x0 + S, z1 = z0 + S;
       const h00 = H[j * nx + i], h10 = H[j * nx + i + 1], h01 = H[(j + 1) * nx + i], h11 = H[(j + 1) * nx + i + 1];
@@ -95,6 +101,7 @@ export function buildTerrain(track, I = {}) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    if (pb) geo.setAttribute('pbr', new THREE.BufferAttribute(pb, 2, true));
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(addPbr(geo), MAT.ground || MAT.v);
@@ -103,6 +110,176 @@ export function buildTerrain(track, I = {}) {
     group.add(mesh);
   }
   return group;
+}
+
+// how damp each zone's ground stays without rain (0-1; env/pbr.js reads it from the terrain's pbr.y)
+export const DAMP = { jungle: 0.5, pine: 0.16, farm: 0.08 };
+// the sea's waves near the beach: k of their height up to z = from, full height from z = to (the water's edge is at
+// z 649-677); the foam sits lift over SEA_Y, above the calm water (0.65 * k at most)
+export const SEA_CALM = { k: 0.15, from: 690, to: 760, lift: 0.14 };
+
+// the terrain's own surface at a point: the same two triangles per 4 m cell the mesh is drawn with
+export function terrainSampler(H, nx, nz, x0, z0, S) {
+  return (x, z) => {
+    const fx0 = (x - x0) / S, fz0 = (z - z0) / S, i = clamp(Math.floor(fx0), 0, nx - 2), j = clamp(Math.floor(fz0), 0, nz - 2);
+    const fx = clamp(fx0 - i, 0, 1), fz = clamp(fz0 - j, 0, 1);
+    const h00 = H[j * nx + i], h10 = H[j * nx + i + 1], h01 = H[(j + 1) * nx + i], h11 = H[(j + 1) * nx + i + 1];
+    if ((i + j) & 1) return fx + fz <= 1 ? h00 + fx * (h10 - h00) + fz * (h01 - h00) : h11 + (1 - fx) * (h01 - h11) + (1 - fz) * (h10 - h11);
+    return fz >= fx ? h00 + fz * (h01 - h00) + fx * (h11 - h01) : h00 + fx * (h10 - h00) + fz * (h11 - h10);
+  };
+}
+
+// ======================= ROAD =======================
+// The island's road was only a band of colour on the 4 m terrain faces, so its edges were saw teeth. Now it is a
+// strip of its own laid on the ground along the track: worn asphalt with a gravel shoulder, a dashed centre line
+// and edge lines where the land is open (wild, dry, coast, ash), a dirt track with two ruts and grass between them
+// in the jungle, the pine woods and the farms (zones.js roadKind). Its own random numbers, so nothing else moves.
+// Returns the strip's tiles (drawn to the fog, like the terrain) and the lines (near the camera only).
+const PEN = [0, 0.2, 0.4, 0.6, 0.8, 1];
+// where the strip is laid: where the trail carved the ground to the road (course.js trailCarve; not its bridges, whose
+// decks were never built), the ground's middle within centre of the carved surface, no step over jump between cross
+// samples cross metres apart (a bridge's end is a cliff across the road), and in runs of at least run samples. Before,
+// the old coaster's height decided, so about half the carved road had no strip and the strip broke up at the bridges.
+export const ROAD_FIT = { centre: 0.6, cross: 1.1, jump: 0.55, run: 3 };
+// a strip of quads laid on the ground (the road, the city's streets): piece() lays one across from o0 to o1 between
+// two samples ({ x, z, rx, rz }: a point and the unit vector across, to the right of the way on), lift metres above
+// the ground; mark: a painted line (drawn near the camera only). done() adds the meshes to tiles and marks.
+function groundStrip(at, pbr) {
+  const P = [], Cl = [], Pb = [], M = [], MC = [];
+  // the corners sit on the ground; where a crease of the 4 m terrain faces rises inside the piece, the whole piece
+  // lifts by that much, so the ground never comes up through the road (and the road never floats off a slope).
+  // Written out without arrays: the road and the streets lay about 60,000 pieces. A corner of the PEN grid is skipped:
+  // the piece's own corner sits lift over the ground there, below lift * 0.6, so it never raises pen
+  const NP = PEN.length;
+  const piece = (a, b, o0, o1, lift, mark, hex, j = 1, rough = 0) => {
+    const a0x = a.x + a.rx * o0, a0z = a.z + a.rz * o0, a1x = a.x + a.rx * o1, a1z = a.z + a.rz * o1;
+    const b0x = b.x + b.rx * o0, b0z = b.z + b.rz * o0, b1x = b.x + b.rx * o1, b1z = b.z + b.rz * o1;
+    let a0y = at(a0x, a0z) + lift, a1y = at(a1x, a1z) + lift, b0y = at(b0x, b0z) + lift, b1y = at(b1x, b1z) + lift;
+    let pen = 0;
+    for (let iu = 0; iu < NP; iu++) {
+      const u = PEN[iu], eu = iu === 0 || iu === NP - 1;
+      for (let iv = 0; iv < NP; iv++) {
+        if (eu && (iv === 0 || iv === NP - 1)) continue;
+        const v = PEN[iv];
+        const xa = a0x + (a1x - a0x) * v, xb = b0x + (b1x - b0x) * v, x = xa + (xb - xa) * u;
+        const za = a0z + (a1z - a0z) * v, zb = b0z + (b1z - b0z) * v, z = za + (zb - za) * u;
+        const ya = a0y + (a1y - a0y) * v, yb = b0y + (b1y - b0y) * v, y = ya + (yb - ya) * u;
+        pen = Math.max(pen, at(x, z) + lift * 0.6 - y);
+      }
+    }
+    if (pen > 0) { a0y += pen; a1y += pen; b0y += pen; b1y += pen; }
+    const list = mark ? M : P, cols = mark ? MC : Cl;
+    C.set(hex); const r = C.r * j, g = C.g * j, bl = C.b * j;
+    list.push(a0x, a0y, a0z, a1x, a1y, a1z, b0x, b0y, b0z, b0x, b0y, b0z, a1x, a1y, a1z, b1x, b1y, b1z); // facing up
+    for (let q = 0; q < 6; q++) cols.push(r, g, bl);
+    if (!mark) for (let q = 0; q < 6; q++) Pb.push(rough, 0);
+  };
+  const done = (tiles, marks) => {
+    if (P.length) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cl, 3));
+      if (pbr) g.setAttribute('pbr', new THREE.BufferAttribute(new Uint8Array(Pb.map((v) => Math.round(v * 255))), 2, true));
+      g.computeVertexNormals(); g.computeBoundingSphere();
+      const m = new THREE.Mesh(addPbr(g), MAT.ground || MAT.v); m.matrixAutoUpdate = false; m.receiveShadow = true; tiles.push(m);
+    }
+    if (M.length) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(M, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(MC, 3));
+      g.computeVertexNormals(); g.computeBoundingSphere();
+      const m = new THREE.Mesh(addPbr(g), MAT.ground || MAT.v); m.matrixAutoUpdate = false; m.receiveShadow = true;
+      m.userData.lod = 'cover'; m.boundingSphere = g.boundingSphere; marks.push(m); // drawn within 120 m (main.js cullVeg)
+    }
+  };
+  return { piece, done };
+}
+export function buildRoad(track, terrain) {
+  const at = terrain.userData.height, rr = rng(4242), pbr = pbrOn(), tiles = [], marks = [];
+  const f = { p: V(), t: V(), r: V(), u: V() }, STEP = 2, n = Math.floor(track.L / STEP);
+  const T = track.cfg && track.cfg.road ? getTrail(track) : null, F = ROAD_FIT, W = Math.max(ROAD.asphalt.half + ROAD.asphalt.shoulder, ROAD.dirt.half);
+  // every 2 m along the track: where it lies on the ground, and which kind of road it is there
+  const S = [];
+  for (let k = 0; k <= n; k++) {
+    const s = (k % n) * STEP; track.frame(s, f);
+    const i = Math.floor(s / track.ds) % track.N, rl = Math.hypot(f.r.x, f.r.z) || 1, rx = f.r.x / rl, rz = f.r.z / rl;
+    const x = f.p.x, z = f.p.z, gy = at(x, z);
+    let on;
+    if (T) {
+      const q = nearestCourse(x, z, T);
+      on = !!q && !T.bridge[q.i] && Math.abs(gy - (T.y[q.i] - 0.45)) < F.centre && gy > SEA_Y + 0.25;
+      for (let o = -W, prev = null; on && o <= W + 1e-6; o += F.cross) { const h = at(x + rx * o, z + rz * o); if (prev !== null && Math.abs(h - prev) > F.jump) on = false; prev = h; }
+    } else on = !track.tunnel[i] && f.p.y - gy < 2.2 && f.p.y - gy > -0.8 && gy > SEA_Y + 0.25;
+    S.push({ x, z, rx, rz, on, kind: roadKind(x, z) });
+  }
+  // no scraps: a run shorter than F.run samples is left off
+  for (let k = 0; k <= n;) { if (!S[k].on) { k++; continue; } let e = k; while (e + 1 <= n && S[e + 1].on) e++; if (e - k + 1 < F.run) for (let q = k; q <= e; q++) S[q].on = false; k = e + 1; }
+  const CH = 40; // samples per tile (80 m)
+  for (let c0 = 0; c0 < n; c0 += CH) {
+    const st = groundStrip(at, pbr);
+    const piece = st.piece;
+    for (let k = c0; k < Math.min(n, c0 + CH); k++) {
+      const a = S[k], b = S[k + 1]; if (!a.on || !b.on) continue;
+      const w = fbm(a.x * 0.08, a.z * 0.08, 2), j = 0.94 + rr() * 0.1;
+      if (a.kind === 'asphalt') {
+        const A = ROAD.asphalt, patch = w > 0.35 ? A.worn : w < -0.4 ? A.patch : A.base;
+        for (let q = 0; q < 4; q++) { const o0 = -A.half + (q * A.half) / 2, crack = rr() < 0.06; piece(a, b, o0, o0 + A.half / 2, A.lift, false, crack ? A.crack : patch, j, A.rough); }
+        piece(a, b, -A.half - A.shoulder, -A.half, A.lift * 0.6, false, A.gravel, j, 0);
+        piece(a, b, A.half, A.half + A.shoulder, A.lift * 0.6, false, A.gravel, j, 0);
+        // the lines: a 3 m dash every 9 m down the middle, the edges solid, both worn away in places
+        const ML = A.lift + 0.015;
+        if (k % 9 < 3 && w < 0.55) piece(a, b, -A.dash / 2, A.dash / 2, ML, true, A.line, 1, 0);
+        if (rr() > 0.12) { piece(a, b, -A.edge - A.dash / 2, -A.edge + A.dash / 2, ML, true, A.line, 0.92, 0); piece(a, b, A.edge - A.dash / 2, A.edge + A.dash / 2, ML, true, A.line, 0.92, 0); }
+      } else {
+        const D = ROAD.dirt;
+        piece(a, b, -D.half, -D.rut1, D.lift, false, D.side, j, 0);
+        piece(a, b, -D.rut1, -D.rut0, D.lift, false, D.rut, j, D.rough);
+        piece(a, b, -D.rut0, D.rut0, D.lift + 0.02, false, w > 0.3 ? D.grass2 : D.grass, j, 0);
+        piece(a, b, D.rut0, D.rut1, D.lift, false, D.rut, j, D.rough);
+        piece(a, b, D.rut1, D.half, D.lift, false, D.side, j, 0);
+      }
+    }
+    st.done(tiles, marks);
+  }
+  return { tiles, marks };
+}
+
+// ======================= DOWNTOWN'S STREETS =======================
+// The city's grid (island/city.js): asphalt with a dashed middle line and zebra crossings, pavements of slabs on both
+// sides with a kerb at the asphalt's edge. The through streets run across every crossing; the others, their pavements
+// too, stop at the through streets' pavements. Laid like the road (groundStrip), with their own random numbers.
+export const STREET = { step: 2, walkLift: 0.1, kerb: 0.28, slab: [0x9a968c, 0x918d84], kerbC: 0x7e7a72, drain: 0x2e3032, zebra: 6 };
+export function buildStreets(terrain) {
+  const at = terrain.userData.height, rr = rng(5151), pbr = pbrOn(), tiles = [], marks = [], A = ROAD.asphalt, SEG = streetSegments();
+  const hw = CITY.half, walk = CITY.walk, T = CITY.through, lift = A.lift, wl = STREET.walkLift;
+  // how far (u along this street) is from the nearest crossing street's middle, counting only the streets in list
+  const cross = (i, s, u, list) => { let best = 1e9; for (const j of list) { if (j === i) continue; const o = SEG[j]; if (o.alongX === s.alongX) continue; if (s.c < o.u0 - hw - walk || s.c > o.u1 + hw + walk) continue; best = Math.min(best, Math.abs(u - o.c)); } return best; };
+  const through = [...Array(T).keys()], cut = [...Array(SEG.length).keys()].filter((i) => i >= T), all = [...Array(SEG.length).keys()];
+  SEG.forEach((s, i) => {
+    const n = Math.round((s.u1 - s.u0) / STREET.step), CH = 40, rx = s.alongX ? 0 : -1, rz = s.alongX ? 1 : 0;
+    const smp = (k) => { const u = s.u0 + k * STREET.step; return { u, x: s.alongX ? u : s.c, z: s.alongX ? s.c : u, rx, rz }; };
+    for (let c0 = 0; c0 < n; c0 += CH) {
+      const st = groundStrip(at, pbr);
+      for (let k = c0; k < Math.min(n, c0 + CH); k++) {
+        const a = smp(k), b = smp(k + 1), um = (a.u + b.u) / 2, w = fbm(a.x * 0.08, a.z * 0.08, 2), j = 0.94 + rr() * 0.1;
+        const inThrough = i >= T && cross(i, s, um, through) < hw + walk; // a crossing the through street covers
+        if (!inThrough) { // the asphalt, in four strips of wear and patches
+          const patch = w > 0.35 ? A.worn : w < -0.4 ? A.patch : A.base;
+          for (let q = 0; q < 4; q++) { const o0 = -hw + (q * hw) / 2; st.piece(a, b, o0, o0 + hw / 2, lift, false, rr() < 0.05 ? A.crack : patch, j, A.rough); }
+          const dc = cross(i, s, um, all), ML = lift + 0.015;
+          if (dc > hw + walk + 1 && k % 6 < 2 && w < 0.6) st.piece(a, b, -A.dash / 2, A.dash / 2, ML, true, A.line, 1, 0); // the middle line, not over a crossing
+          if (i >= T && dc > hw + walk && dc < hw + walk + STREET.zebra) for (let o = -hw + 0.45; o < hw - 0.5; o += 1) st.piece(a, b, o, o + 0.5, ML, true, A.line, 0.97, 0); // zebra bars before the crossing
+        }
+        // the pavements: slabs and a kerb, broken by the streets that cross (by their pavements too, on a cut street)
+        const gap = i < T ? cross(i, s, um, cut) < hw : cross(i, s, um, through) < hw + walk;
+        if (gap || (i < T && cross(i, s, um, through) < hw)) continue;
+        const slab = STREET.slab[k & 1];
+        for (const sd of [-1, 1]) {
+          const k0 = sd * hw, k1 = sd * (hw + STREET.kerb), p1 = sd * (hw + walk);
+          st.piece(a, b, Math.min(k0, k1), Math.max(k0, k1), wl + 0.02, false, STREET.kerbC, j, 0);
+          st.piece(a, b, Math.min(k1, p1), Math.max(k1, p1), wl, false, slab, j * (0.97 + 0.06 * rr()), 0);
+        }
+      }
+      st.done(tiles, marks);
+    }
+  });
+  return { tiles, marks };
 }
 
 // ======================= WATER =======================
@@ -145,23 +322,51 @@ export function buildWater(track, group) {
   const sea = new THREE.Mesh(seaG, new THREE.MeshPhongMaterial({ color: 0x2a9fd0, emissive: 0x093552, specular: 0xd8f2ff, shininess: 120, flatShading: true }));
   sea.rotation.x = -Math.PI / 2; sea.position.set(130, SEA_Y, 1000);
   group.add(sea);
-  const foamV = [];
-  for (let x = -380; x < 650; x += 6) {
-    const z0 = shoreZ(x), z1 = shoreZ(x + 6);
-    const e0 = z0 + 1.5, e1 = z1 + 1.5;
-    foamV.push(x, SEA_Y + 0.06, e0 - 1.4, x + 6, SEA_Y + 0.06, e1 - 1.4, x, SEA_Y + 0.06, e0 + 1.4, x, SEA_Y + 0.06, e0 + 1.4, x + 6, SEA_Y + 0.06, e1 - 1.4, x + 6, SEA_Y + 0.06, e1 + 1.4);
-  }
-  const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(foamV, 3));
-  const foamLine = new THREE.Mesh(fg, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
-  group.add(foamLine);
-  // gentle waves on the sea surface
+  // foam where the sea meets the beach: a broken white band, thickest along its middle and fading to both sides (vertex
+  // alpha, so no hard edge), in two lines that wash up and back out of step. The water's edge is about 11 m out from
+  // shoreZ (where the sand comes down to SEA_Y), so each band is laid along that edge (waterZ), on the sand where it is
+  // above the sea and just over the calm water next to it (the sea's waves die down near the shore, see SEA_CALM)
+  // (the same 0.5 m steps, but 2 m at a time while the sand 2 m on is still above the sea: on this island no beach dips
+  // under and back up within 2 m, so the edge found is the same; and once per x, as both bands ask for the same ones)
+  const WZ = new Map();
+  const waterZ = (x) => {
+    if (WZ.has(x)) return WZ.get(x);
+    let z = shoreZ(x), h = baseHeight(x, z), k = 0, out = null;
+    while (k + 4 <= 80 && h > SEA_Y) { const h4 = baseHeight(x, z + 2); if (h4 <= SEA_Y) break; z += 2; h = h4; k += 4; }
+    for (; k < 80 && h > SEA_Y; k++) { const h2 = baseHeight(x, z + 0.5); if (h2 <= SEA_Y) { out = z + 0.5 * (h - SEA_Y) / (h - h2); break; } z += 0.5; h = h2; }
+    if (out === null) out = z;
+    WZ.set(x, out); return out;
+  };
+  const foamBand = (seed, half, out) => {
+    const fr = rng(seed), xs = [], A = [], W = [];
+    for (let x = -380; x <= 650; x += 3) { xs.push(x); W.push(waterZ(x) + out); A.push(fr() < 0.18 ? 0.05 : 0.35 + fr() * 0.65); } // gaps where the foam has broken up
+    const P = [], C = [];
+    const yAt = (x, z) => Math.max(baseHeight(x, z) + 0.05, SEA_Y + SEA_CALM.lift);
+    // the height at each x's three rows (inner edge, middle, outer edge) once: every vertex sits on one of them
+    const OFF = [-half, 0, half], Y = xs.map((x, i) => OFF.map((o) => yAt(x, W[i] + o)));
+    for (let i = 0; i < xs.length - 1; i++) {
+      for (const [ra, rb, ka, kb] of [[0, 1, 0, 1], [1, 2, 1, 0]]) { // the inner half and the outer half (rows of OFF)
+        const q = [[i, ra, A[i] * ka], [i + 1, ra, A[i + 1] * ka], [i, rb, A[i] * kb], [i, rb, A[i] * kb], [i + 1, ra, A[i + 1] * ka], [i + 1, rb, A[i + 1] * kb]];
+        for (const [j, r, a] of q) { P.push(xs[j], Y[j][r], W[j] + OFF[r]); C.push(1, 1, 1, a); }
+      }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 4));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xf4fbfc, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide }));
+    m.renderOrder = 1; group.add(m); return m;
+  };
+  const foamLine = foamBand(606, 1.6, 0), foamOut = foamBand(607, 1.1, 2.6);
+  // gentle waves on the sea surface, calmer near the shore so the water's edge stays where the foam is
   const base = seaG.attributes.position.array.slice();
+  const calm = new Float32Array(base.length / 3);
+  for (let i = 0; i < calm.length; i++) { const z = 1000 - base[i * 3 + 1], u = Math.min(1, Math.max(0, (z - SEA_CALM.from) / (SEA_CALM.to - SEA_CALM.from))); calm[i] = SEA_CALM.k + (1 - SEA_CALM.k) * u * u * (3 - 2 * u); }
   const waves = (t) => {
     const a = seaG.attributes.position.array;
-    for (let i = 0; i < a.length; i += 3) a[i + 2] = Math.sin(base[i] * 0.05 + t * 1.3) * 0.35 + Math.cos(base[i + 1] * 0.07 + t) * 0.3;
+    for (let i = 0, j = 0; i < a.length; i += 3, j++) a[i + 2] = (Math.sin(base[i] * 0.05 + t * 1.3) * 0.35 + Math.cos(base[i + 1] * 0.07 + t) * 0.3) * calm[j];
     seaG.attributes.position.needsUpdate = true;
     seaG.computeVertexNormals();
-    foamLine.material.opacity = 0.55 + Math.sin(t * 1.6) * 0.2;
+    foamLine.material.opacity = 0.62 + Math.sin(t * 1.6) * 0.18; foamLine.position.z = Math.sin(t * 0.7) * 0.9; // the wash up the beach and back
+    foamLine.position.y = Math.max(0, -0.2 * foamLine.position.z); // up the sand's slope as it washes in
+    const w = Math.sin(t * 0.7 + 2.2); foamOut.position.z = w * 1.4; foamOut.material.opacity = 0.15 + 0.45 * Math.max(0, w); // the next wave breaking
   };
 
   // channel beside the trench
@@ -706,9 +911,11 @@ export function buildVegetation(track, group, I = {}) {
     const d = n ? n.d : 999;
     const y = track.surfaceAt(x, z);
     if (excl(x, z, y)) continue;
-    if (I.block && I.block(x, z)) continue; // Island Outbreak: keep houses clear
     if (wetFn(track, x, z, y)) continue;
-    const name = choose(mixFn(x, z, y));
+    // the island's zones pick the trees and how thickly they grow (src/island/zones.js); another map brings its own mix
+    const zone = I.zoneMix ? 'wild' : zonePick(x, z, rand()), G = GROWTH[zone];
+    if (zone !== 'wild' && rand() > G.keep) continue;
+    const name = choose(zone === 'wild' || !G.trees ? mixFn(x, z, y) : G.trees);
     const T = types[name];
     const s = R(0.8, 1.3);
     const h = T.h * s;
@@ -723,11 +930,15 @@ export function buildVegetation(track, group, I = {}) {
         } else if (d < T.canopyR * s + 1.6) continue;
       } else if (d < 1.6) continue;
     }
+    const rot = rand() * Math.PI * 2;
+    if (I.block && I.block(x, z)) continue; // Island Outbreak: keep houses and streets clear (after this tree's every draw, so a new house moves no other tree)
+    // Island Outbreak: the trunk is solid. false: it would stand too close to another, so the tree is left out, but it
+    // still counts, or the loop would run on and every later random draw (the ground cover's) would move
+    if (I.onTree && I.onTree(x, z, name, s) === false) { count++; continue; }
     const key = Math.floor((x - BOUNDS.x0) / TILE) + ':' + Math.floor((z - BOUNDS.z0) / TILE) + ':' + name;
     let a = tiles.get(key);
     if (!a) tiles.set(key, (a = []));
-    a.push([x, y - 0.15, z, s, rand() * Math.PI * 2]);
-    if (I.onTree) I.onTree(x, z, name, s); // Island Outbreak: the trunk is solid
+    a.push([x, y - 0.15, z, s, rot, G.tint]);
     count++;
   }
   const meshes = [];
@@ -736,12 +947,12 @@ export function buildVegetation(track, group, I = {}) {
     const hi = new THREE.InstancedMesh(types[name].g, treeMat, arr.length);
     const lo = new THREE.InstancedMesh(types[name].gLo, treeMat, arr.length);
     const far = new THREE.InstancedMesh(types[name].gFar, treeMat, arr.length); // past ~140 m (src/island/trees.js impostor)
-    arr.forEach(([x, y, z, s, rot], i) => {
+    arr.forEach(([x, y, z, s, rot, tint], i) => {
       q.setFromAxisAngle(up, rot);
       m4.compose(p.set(x, y, z), q, sc.set(s, s * R(0.9, 1.12), s));
       hi.setMatrixAt(i, m4); lo.setMatrixAt(i, m4); far.setMatrixAt(i, m4);
       const k2 = R(0.85, 1.12);
-      col.setRGB(k2 * R(0.9, 1.06), k2 * R(0.96, 1.04), k2 * R(0.85, 1.0));
+      col.setRGB(k2 * R(0.9, 1.06) * tint[0], k2 * R(0.96, 1.04) * tint[1], k2 * R(0.85, 1.0) * tint[2]);
       hi.setColorAt(i, col); lo.setColorAt(i, col); far.setColorAt(i, col);
     });
     for (const mesh of [hi, lo, far]) {
@@ -759,8 +970,9 @@ export function buildVegetation(track, group, I = {}) {
   const C2 = P.cover;
   const sets = [[C2.grass, 5200, 1.8, 14], [C2.fern, 2200, 2.4, 12], [C2.bush, 1300, 3, 18], [C2.flower, 900, 2.0, 9], [C2.rock, 420, 3, 40]];
   const flowerCols = [0xff5d8f, 0xffd23f, 0xffffff, 0xb57cff, 0xff8a3d];
+  const coverMax = [0, 1, 2, 3, 4].map((k) => Math.max(...Object.values(GROWTH).map((G) => G.cover[k])));
   for (const [geo, num0, dmin, dmax] of sets) {
-    const num = Math.round(num0 * QUALITY.trees);
+    const num = Math.round(num0 * QUALITY.trees), ci = sets.findIndex((e) => e[0] === geo);
     const list = [];
     for (let k = 0; k < num * 3 && list.length < num; k++) {
       const i = Math.floor(rand() * track.N);
@@ -779,20 +991,22 @@ export function buildVegetation(track, group, I = {}) {
       const sand = !I.bounds && z > shoreZ(x) - 42 && y < 2.2;
       if (sand && geo !== C2.rock && rand() > 0.15) continue;
       if (!I.bounds && Math.hypot(x - VOLCANO.x, z - VOLCANO.z) < VOLCANO.r && geo !== C2.rock && rand() > 0.3) continue;
-      list.push([x, y, z]);
+      const zone = I.bounds ? 'wild' : zonePick(x, z, rand()), G = GROWTH[zone]; // each zone's own amount of each plant
+      if (rand() > G.cover[ci] / coverMax[ci]) continue;
+      list.push([x, y, z, G.tint]);
     }
     // in tiles, so ground cover far from the camera is skipped
     const ct = new Map();
     for (const it of list) { const kk = Math.floor((it[0] - BOUNDS.x0) / TILE) + ':' + Math.floor((it[2] - BOUNDS.z0) / TILE); let a = ct.get(kk); if (!a) ct.set(kk, (a = [])); a.push(it); }
     for (const part of ct.values()) {
       const mesh = new THREE.InstancedMesh(geo, treeMat, part.length);
-      part.forEach(([x, y, z], i) => {
+      part.forEach(([x, y, z, tint], i) => {
         const s = R(0.7, 1.4);
         q.setFromAxisAngle(up, rand() * 6.28);
         m4.compose(p.set(x, y - 0.05, z), q, sc.set(s, s, s));
         mesh.setMatrixAt(i, m4);
         if (geo === C2.flower) mesh.setColorAt(i, col.set(pick(flowerCols)));
-        else mesh.setColorAt(i, col.setRGB(R(0.85, 1.1), R(0.9, 1.1), R(0.85, 1.05)));
+        else mesh.setColorAt(i, col.setRGB(R(0.85, 1.1) * tint[0], R(0.9, 1.1) * tint[1], R(0.85, 1.05) * tint[2]));
       });
       mesh.computeBoundingSphere();
       mesh.matrixAutoUpdate = false;

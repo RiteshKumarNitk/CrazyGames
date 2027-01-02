@@ -2,7 +2,7 @@
 
 Read this before changing anything. It holds what the code and README do not: how the owner works, the rules
 that must not break, the current state, and the traps already found. README.md describes every feature and file;
-IOS.md covers the iOS app. Last updated 2027-01-01.
+IOS.md covers the iOS app. Last updated 2027-01-02.
 
 ## The project in one paragraph
 
@@ -366,7 +366,76 @@ localStorage key `islandOutbreak.save`, as `open()` in `tools/e2e.mjs` does.
 
 ## State at handoff
 
-**Branch `feat/scary-zombies-v2`** (made from `main` at `95899d3`; not committed). The owner, 2026-12-29, asked for a plan
+**Branch `feat/island-zones`** (made from `feat/scary-zombies-v2` at `dddd258`; not committed). The owner, 2027-01-01,
+after the six visual phases: "baki k objects ka kya jese tree building and can we customize this city khi par jangal khi
+par city khi par kuch or", then "make better plan / and also apply all that phases on all of them / we did before for
+zombies", then "implement them all". The plan's steps (padaav): 0 commit and a baseline, 1 the zone map, 2 trees, 3 ground
+and roads, 4 buildings (weathering and trims), 5 a city block sample, 6 the whole city, 7 props and the other zones, 8
+water, polish and the Low check. Defaults the plan gave and the owner took: seven zones; Downtown's blocks closed from
+outside with three open shops, zombies through the streets and doorways; no landing in the city; the terrain's shape
+unchanged; cracked glass only as a mark. Budget: Low equal (fps and loading), Medium at most +1 ms a step (else the item
+moves to High), High at most +2 ms, loading not above the baseline (`dddd258`).
+- **What is where**: README, "The island's zones and Downtown" (zones, trees, road, walls, Downtown and its far version,
+  the zones' own props, what a bullet hits on a prop, trunks under props, trunk spacing, the road on the trail, the sea's
+  edge, loading).
+- **Gameplay that changed with the looks** (the owner asked for looks; these follow from them): the trees stand
+  elsewhere (zones), 394 of 7,200 are left out where they would stand under a body's width from another (`addTrunk`,
+  `TREE_GAP`), Downtown's 30 blocks are solid and its shops searchable, the new props are solid like the old ones
+  (crops are not), a trunk under a prop is no longer solid, and a bullet's impact follows the prop's material.
+- **Checks**: sim-test (zones and their weights, tree kinds per zone, the road kinds, the city's blocks, streets and far
+  version, props counts and each in its zone, jetties dry with water close, prop materials, clearTrees taking the trunk,
+  the floorAt grid against a brute force, no two trunks closer than `TREE_GAP`; run again after the loading
+  speed-ups, see below); the full e2e with the retry (below). Pictures: `release/screens-island-zones/` (git-ignored).
+- **Measured** (README Performance, "The island's zones and Downtown"; on battery, noisy): loading equal (3.73 against
+  3.71 s); Low +0.34 ms on average, Downtown +1.4 ms on Low; Medium +1.6 ms on average but +2 to +7 ms in Downtown
+  (over the plan's budget), High +1.4. Downtown's Medium cost is not found: its shadows are under 1 ms.
+- **Traps**:
+  - Random order. Trees draw every random number before `I.block` and `onTree` may leave them out, and a left-out tree
+    still counts (`count++`): the ground cover draws from the same stream after the trees, and every plant moves if the
+    loop runs longer. `colored()` draws too. The zones' props use their own `rng(50505)` with `K.setKitRandom`, and
+    restore the main one after: `place()` draws weeds and emitter seeds from the main `rnd`.
+  - A narrow gap between trunks is not closed with a filler: that was tried, and made pockets that held hounds for a wave.
+  - The road strip follows the trail (`getTrail`, `nearestCourse` in `island/course.js`), not the coaster track the
+    `Track` still walks (its `p.y` is about 1.6 m above the carved road). The trail's bridges and water decks were never
+    built; the strip stops before them (`ROAD_FIT`). `groundStrip` lifts a piece by the most the terrain rises in it (`PEN`).
+  - The sea plane starts at z 650 and the water's edge is at z 649-677, about 11 m beyond `shoreZ` (where the sand is
+    at SEA_Y + 1.4). The foam sits `SEA_CALM.lift` over SEA_Y; stronger waves near the beach would drown it again.
+  - Trees use one Lambert material (`treeMaterial`), not the world's PBR one. Trunks stop bullets only with Cover On;
+    houses and Downtown's blocks always (`Houses.rayHit`).
+  - Downtown is a fixed site (`fixed`, `grid`, `noLand` in `SITES`): a part stands where the table puts it or is
+    skipped. The NavField is 144 m across (`size`), centred on the goal; outside it `dir` gives nothing and a zombie walks
+    straight at its goal, so a long row of blocks in the way holds it there.
+  - Facade meshes: parts already in world space carry `userData.world`; city meshes `userData.city`, the glowing one
+    `userData.glow`, near and far versions `userData.cityLod` (`cullVeg` in main.js switches them).
+  - `part()` writes plain boxes straight into arrays (`boxPart`, `boxAt`; a helper named `bx` clashed) and stores its
+    colour in `userData.hex`, which the colliders turn into a bullet's material (`impactOf`). A new prop colour that
+    should read as glass, metal, wood or concrete goes in `IMPACT_BY_HEX` or `SURFACE` in `env/pbr.js`.
+  - `zoneVec` returns a shared array: copy it to keep it. `polyDist` returns a smaller number than the truth past
+    `POLY_FAR`: ask it only about the first 50 m.
+  - Props: `moveY` only turns about Y and moves (the old `applyMatrix4` did anything, and cost 70 ms); add to `taken`
+    through `addTaken` (a 16 m grid; `nearTaken` reads it); a `taken` entry in the water says `water` (the jetties);
+    crops stay under `BAND[0]` (0.35 m) or they become solid.
+  - `Houses.floorAt` reads a 16 m grid, rebuilt when the number of houses and buildings changes; `Ground.depth` asks it
+    once. `clearTrees` takes the trunk away only when given the colliders (`Environment` does).
+  - `fits()` allows 2.0 m of slope under a solid block (1.6 for others, 0.9 for containers).
+  - A `//` comment inside a one-line statement hid the rest of the line once: keep comments at line ends.
+  - Measuring: never profile in Node while a browser measurement runs; both numbers come out wrong. The owner's laptop
+    was on battery for the 2027-01-02 numbers (about 2-4x slower and noisy): compare builds in turn, drop the first
+    three loads.
+  - Loading speed-ups (2027-01-02) that must give the same world, each proven with a hash of the geometry or millions of
+    points against the old code: keep it so when changing them. `boxLite` (island/util.js) gives plain arrays, only for
+    parts that go straight into `merge()` (facade.js `box()`); it draws no UUID, so Math.random's stream (and the
+    colour jitter after it) differs from `boxPart`, while the shapes are the same. `getTrail` now keeps `T.flat` (8 m
+    cells) and `T.sinBank` instead of `T.hash`; `Track` keeps `this.flat` for `nearest()`. `Houses.blocks` answers
+    from `blockCell` (16 m) for a margin up to `BLOCK_M` (12 m), else from the lists. `finishCourse` reads a summed-area
+    table and its rings stop once no nearer sample can be found. The foam's `waterZ` is cached per x.
+  - The scratch copies used for measuring had node_modules as junctions to the game's own; never `rm -rf` a junction
+    (it deletes the target's files): `(Get-Item path).Delete()` or `cmd /c rmdir path`.
+- **Not done**: a real phone; anyone playing it but the agent; the Medium fake reflection (from the phases); Downtown's
+  cost on Medium (measure on the charger first, then try its far version nearer on Medium, `CITY_LOD.medium` 120).
+
+**Branch `feat/scary-zombies-v2`** (made from `main` at `95899d3`; committed by the owner as `ba2984f`, with the five
+modules it imported added as `dddd258`, both pushed on 2027-01-01). The owner, 2026-12-29, asked for a plan
 first ("Do NOT implement anything yet"), then approved it with "VISUALS ONLY": no spawn, attack telegraph, danger arrow,
 difficulty, speed, health, damage or hitbox changes, animation mechanics as they are; zombies that look like real decayed
 people ("not cartoon, not clay/toy-like"), the player like a real person; match six reference pictures (two came: the

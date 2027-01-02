@@ -50,7 +50,7 @@ export class Ground {
   // on a flight of steps (not where the ground has risen over them)
   onStairs(x, z) { if (!this.houses || !this.houses.stepAt) return false; const s = this.houses.stepAt(x, z); return s === s && s > this._lerp(this.H, x, z) + 0.03; }
   terrain(x, z) { return this._lerp(this.H, x, z); }
-  depth(x, z) { if (this.houses && this.houses.floorAt(x, z) === this.houses.floorAt(x, z)) return 0; return this._lerp(this.D, x, z); }
+  depth(x, z) { if (this.houses) { const f = this.houses.floorAt(x, z); if (f === f) return 0; } return this._lerp(this.D, x, z); } // a house's floor (not NaN) is dry
   wading(x, z) { return this.depth(x, z) > WADE_DEPTH; }
   inside(x, z, m = 12) { const B = this.B; return x > B.x0 + m && x < B.x1 - m && z > B.z0 + m && z < B.z1 - m; }
   walkable(x, z) { return this.inside(x, z) && this.depth(x, z) < DEEP_DEPTH; }

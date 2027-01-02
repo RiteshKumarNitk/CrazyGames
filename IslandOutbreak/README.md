@@ -451,6 +451,94 @@ weather only changes how things look and sound.
 | Light shafts | off | 5 | 8 |
 | Fallen bodies kept | 4 | 10 | 10 |
 
+## The island's zones and Downtown (`src/island/zones.js`, `src/island/city.js`, `src/facade.js`, `src/trim.js`)
+The island is cut into zones, each with its own ground, trees, walls and dust, and the north-east has a town. Visual,
+except where noted: the town's blocks are solid (like every building), and trunks stop bullets only with Cover On.
+- `island/zones.js` the zones (`ZONES`): jungle, Downtown (`city`), farmland, pine woods, dry plains, ash fields
+  round the volcano and the coast, with the old wild forest between them. Borders are soft ellipses with noise, so one
+  zone grows into the next. The weights are read from an 8 m grid built once (`zoneVec`, `zoneWeights`, `zoneAt`,
+  `zonePick`). Per zone: which trees grow and how thickly (`GROWTH`: kinds and weights, `keep`, the ground cover's
+  amounts, the leaves' tint), how weathered walls get and the dust a bullet throws up (`LOOK`), and the ground's
+  colours (`zoneGround`, `groundColor`; farmland in fields of one crop each, `FIELD`, `fieldKind`).
+- The road (`buildRoad` in `island/world.js`): a strip of its own laid on the terrain (`groundStrip`), no longer a
+  band of colour with saw-tooth edges. Worn asphalt with a gravel shoulder, a dashed centre line and edge lines in the
+  open; a dirt track with two ruts and grass between them in the jungle, the pine woods and the farms (`ROAD`,
+  `roadKind`). Each piece lifts by the most the 4 m terrain faces rise inside it (`PEN`), so the ground never shows
+  through and the road never floats. The terrain's own surface is `terrain.userData.height` (`terrainSampler`).
+  On Medium and High the jungle floor stays damp without rain (`DAMP`, the terrain's `pbr.y`).
+- Trees (`island/trees.js`): sixteen kinds, among them kapok and fig with buttress roots and lianas, banana, tree fern,
+  spruce, birch, plane, acacia and burnt trunks; each with a near, a lower and a far version (impostor). One Lambert
+  material for all of them (`treeMaterial` in `env/pbr.js`): light through the leaves against the sun, the sky under
+  the crowns, darker in rain. Trunks have their kind's radius (`TREE_R`); a shot into a trunk shakes leaves from the
+  crown (`SURF.tree`), and ash flakes off a burnt one.
+- Sun shafts slant through the canopy (`SHAFTS` in `env/atmosphere.js`): all of them under trees in the jungle and the
+  pine woods, about half in the open.
+- Walls (`trim.js`, used by `buildings.js` and `houses.js`): dirt at the foot of every wall and moss climbing it by
+  the zone (`WEATHER`, `weather`, a wall cut in bands by `bandedBox`), roof tiles in rows, gutters and downpipes,
+  rain streaks under sills, curtains in some homes, graffiti, air conditioners. A bullet knows what it hit
+  (`Houses.hitMat`: wood for cabins and barns, metal for warehouses and containers, concrete for the rest), and its
+  impact follows (`SURF`).
+- **Downtown** (`island/city.js`, `facade.js`): five streets round Old Flats (`CITY.streets`: two avenues east to west,
+  three cross streets), drawn by `buildStreets` in `island/world.js` with the road's strip: asphalt, a dashed middle,
+  zebra crossings before each crossing, pavements of slabs with kerbs. Along them 27 closed blocks and 3 open shops
+  (`CITY_BLOCKS`: template, place, facing), a fixed site (`fixed`, `grid` and `noLand` in `SITES`: every part stands
+  where the table puts it or is skipped, and no run lands there). A block (`block12` to `block30`, 3 to 6 storeys) is one
+  solid box to bodies and shots; its look is `blockGeometry`: a weathered core, cornices, a shop storey of glass,
+  shutters, dark doorways or boards under a fascia and signs, windows on every face (some lit, broken or boarded; Low
+  skips the back), sills and streaks, a fire escape, graffiti, a parapet, a stair hut, a water tank, AC units and a mast.
+  All blocks of an 80 m tile are one mesh, and their glowing parts (lit windows, signs) one more (`GLOW`, brighter at
+  night: `setCityGlow`). Boxes are written straight into arrays (`boxPart`, `boxAt` in `island/util.js`; `part()` uses
+  the same path for plain boxes). In `env/props.js`: lamps every 24 m, traffic lights at the crossings, 18 wrecked cars
+  and 2 buses in the lanes, bus stops, hydrants, bins and planters, a checkpoint at each end of the north avenue, and
+  litter (not solid). No prop or tree stands in a street (`onStreet`, `Houses.treeBlock`).
+  From farther than `CITY_LOD` (main.js: 80 m on Low, 120 on Medium, 170 on High) a tile draws its far version (`FAR`
+  from `blockGeometry`: the core, cornice, fascia, one glass pane per storey and face, the parapet and the stair hut,
+  about 7% of the near triangles). Before, Low drew the whole of Downtown's detail 250-300 m away from Pine Hollow.
+- **The zones' own things** (`env/props.js`, after the rest, with their own random numbers, `rng(50505)`, so no
+  other prop moves): fields on the farmland (rows of cabbages, wheat and potatoes on a ridge, or ploughed earth; a fence,
+  bales, a tractor, a scarecrow), a windmill in every farm and dry region (a 9 m lattice with a tail vane and a tank, two
+  blades missing), a logging camp in every pine region (a shed, log piles, a trailer, stumps, planks), jetties on the
+  coast where the water is deep close by (a deck on posts, a bollard, a moored boat, an upturned boat on the beach),
+  steam vents in the ash fields (a rock ring, a crack, smoke and sometimes fire) and billboards along the road
+  (`boardOk`: both posts on the ground, the board facing the road). Counted in `props.stats.zones`; in Node: 4
+  windmills, 6 fields with 323 rows, 9 bales, 5 tractors, 5 scarecrows, 2 camps, 3 jetties, 3 boats, 7 vents and 5
+  billboards. Crops stand under 0.34 m (below `BAND`), so the fields are not solid; a jetty's deck and posts stand in
+  the water (their `taken` entry says `water`).
+- **What a bullet hits on a prop.** A part remembers its colour (`userData.hex`, `part()` in `island/util.js`), and
+  every solid shape of a prop gets a material from it (`shape.mat`, `impactOf` in `env/pbr.js`): glass for a car's
+  windows, metal for its body, wood for crates and planks, concrete for barriers; weapons.js throws that impact.
+- **A trunk under a prop is gone too.** `clearTrees` hid the trees that stood where a prop went, but their trunks stayed
+  solid and invisible; now it takes them away (`Colliders.removeTreeAt`).
+- **Trunks never stand a body's width apart.** A trunk is added with `Colliders.addTrunk`: a tree that would leave a
+  gap under `TREE_GAP` (0.75 m) to another trunk is left out (after its every random draw, and it still counts, so no
+  other tree and no plant of the ground cover moves): 394 of the 7,200, so 6,806 stand, the most in the thick pine woods
+  and jungle.
+  A hound pushed into a 0.52 m gap between two spruces stayed wedged in one. Filling such gaps instead made pockets that
+  trapped hounds for the rest of a wave.
+- **The road is laid where the trail cut it** (`ROAD_FIT` in `island/world.js`). The old coaster's height decided
+  before, so about half of the carved road had no strip and the strip broke into shards at the bridges' ends (over the
+  marsh and the river the trail runs on decks that were never built). Now a 2 m piece is laid where the ground was
+  carved to the trail (`getTrail`, `nearestCourse`), with no step of over 0.55 m across it and in runs of 3 or more:
+  13,700 triangles against 6,900, and 99% of the strip within 0.10 m of the ground (0.33 before).
+- **The sea's edge.** The foam was laid 1.5 m out from `shoreZ`, where the sand is still 1.4 m above the sea, so it was
+  never seen. It now follows the water's real edge (`waterZ`, about 11 m further out), on the wet sand and just over
+  the water, in two broken bands that wash in and out; the waves calm down near the beach (`SEA_CALM`), so the edge
+  stays where the foam is (and the jetties' moored boats show). A splash throws rings on the water (`IMPACT.ripple`).
+- **Loading.** The props are placed faster: a piece is turned and moved on its arrays (`moveY`), `taken` is a 16 m
+  grid, solid shapes read the positions directly, `Ground.depth` asks `floorAt` once, and `Houses.floorAt` has a 16 m
+  grid. In Node the props take about 240 ms with every new thing, against about 254 before them.
+  The zones, Downtown and the rest first made loading about 12% longer in Chrome (4.54 s against 4.05 s). These came
+  back without changing what is built (each checked with a hash of the geometry, or the answers at millions of points,
+  against the code before): the zone weights are worked out on arrays (`rawWeights`, 49 to 19 ms in Node); the road and
+  street pieces are laid without arrays (`groundStrip`); Downtown's boxes are plain arrays that go straight into the
+  merge (`boxLite`, `boxArrays` with a flat table and each colour's linear value once); `Houses.blocks` answers from a
+  16 m grid (`blockCell`, up to `BLOCK_M`) and `onStreet` says no at once outside the streets' box; the course's lookup
+  grid skips the cells with no sample near (a summed-area table) and reads its buckets ring by ring (`finishCourse`);
+  the track's `nearest` reads a flat table (2.3x faster); the trail's flyover search reads 16 m cells instead of every
+  pair, and `trailCarve` a flat table and the bank's sine per sample (`getTrail` about 45% faster); the foam finds the
+  water's edge in 2 m strides once per x, and each row's height once. Measured in Chrome with the GPU on battery, 12
+  loads each in turn, the first 3 left out: 3.73 s against 3.71 s on the old build (`dddd258`), within the runs' noise.
+
 ## Player character (`src/survivorModel.js`, `src/player.js`)
 Looks only: movement, aiming, shooting, health, damage, weapons, zombies and waves are unchanged
 (`npm test` replays 600 frames of walking, strafing, sprinting, jumping and wading against the old
@@ -667,6 +755,15 @@ Gameplay numbers are unchanged (weapons, zombie stats and AI, waves, missions, e
   against 18.4 ms at night (the flashlight's beam); loading 4.9-5.3 s against 5.3-5.4 s. Facing a lamp in mist with the
   flashlight on, the cones and the beam shown and hidden on the same page: Medium 14.5 against 14.0 ms, High 16.7
   against 16.7 ms. No phone measured.
+  The island's zones and Downtown (2027-01-02), against `dddd258` (the build before them), nine views (Pine Hollow,
+  two in Downtown and its shops, the farms, the jungle, the pines, the coast, the road), day and night, each build in
+  turn, median of 3, the pixel ratio 1 at 1280 x 720, no zombies; the laptop was on battery, so single runs spread by
+  up to 4 ms. Average of the views: Low 8.29 against 7.95 ms (+0.34), Medium 15.51 against 13.88 (+1.6), High 19.22
+  against 17.85 (+1.4). Outside Downtown Low is within about 1 ms either way (the coast 8.1 against 9.1-9.8, Pine
+  Hollow 8.6 against 7.3). Downtown stands where the old build had open fields: there Low is 8.5 against 7.1-7.6 ms
+  (its near version only within 40 m on Low, `CITY_LOD`), Medium 12.6-19.8 against 10.2-12.4, High 15.2-21.5 against
+  13.2-16.6. Taking Downtown's shadows off on Medium changed it by under 1 ms, inside the noise; what costs there is not
+  found yet. Loading: 3.73 against 3.71 s (12 loads each, the first 3 left out). No phone measured.
   The bodies of 2026-12-28 (smooth shapes, claws, teeth, growths) have about 3,100-4,100 triangles a look against
   1,000-1,600 before (the Abomination 4,900 against 1,600; a hound 1,200 against 1,000), but fewer vertices (smooth parts share them: a walker 2,611 against 3,348). All 144 looks build
   in 2.2 s in Node against 1.5 s before (about 15 ms a look against 10). Measured in Chrome with the GPU on a fast
@@ -995,7 +1092,9 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
 - `src/sfx.js` the sound engine (recordings, the bank, voices, buses, ambience); `src/audio/` the procedural recipes, 3D placement, reload foley and both scores (see above); `src/audio/recorded-list.js` the recordings the game loads (generated).
 - `public/audio/` the recorded sounds (copied to `dist/audio/` by the build); `SOUND_CREDITS.md` their sources, authors and licence (CC0).
   `tools/audio/build.mjs` makes them from the sources, `tools/audio/lib.mjs` its audio helpers (ffmpeg decoding and MP3 encoding, cuts, filters, the outdoor tail), `tools/audio/sources.json` the pinned source files, `tools/audio/fetch.mjs` downloads them into `.audio-cache/` (git-ignored).
-- `src/island/` copies of the Island Rush island code (the only change: trees are kept clear of the cabins).
+- `src/island/` the island, from the Island Rush island code and grown since: `zones.js` (the zones), `city.js` (Downtown's
+  streets and blocks), the road and the streets in `world.js`, sixteen tree kinds in `trees.js`, `boxPart` in `util.js`.
+- `src/trim.js` weathering and small parts for walls and roofs; `src/facade.js` Downtown's closed blocks.
 - `src/sdk.js` the portal SDK wrapper (CrazyGames v3 or the Playgama Bridge v2, whichever the page loaded; own save key).
 - `src/telemetry.js` Playgama analytics: the funnel events (tutorial, run, wave started, cleared and failed, run end)
   and the performance sample, with the fields each may carry.
@@ -1013,5 +1112,6 @@ Normal, Class None, Cover off, Flashlight battery off. Old saves load with these
   screenshots and thumbnails.
 - `tools/version.mjs` the version in step everywhere; `src/version.js` written by it. `tools/android.mjs` the
   Android debug and signed release builds and the upload key.
-- `src/touch.js` phone controls. `src/collision.js` solid shapes. `src/nav.js` zombie flow field. `src/arena.js` the play area checks.
+- `src/touch.js` phone controls. `src/collision.js` solid shapes (trunks kept a body's width apart: `addTrunk`; a
+  bullet's material on props: `mat`). `src/nav.js` zombie flow field. `src/arena.js` the play area checks.
 - `ios/` the Capacitor iOS project, `android/` the Android one. `tools/app-art.html` draws the app icon and launch screen.

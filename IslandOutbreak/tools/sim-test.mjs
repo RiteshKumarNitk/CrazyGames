@@ -36,7 +36,8 @@ import * as KIT from '../src/env/kit.js';
 import { buildProps } from '../src/env/props.js';
 import { DayNight } from '../src/daynight.js';
 import { rng } from '../src/island/util.js';
-import { Colliders, TREE_R, BAND } from '../src/collision.js';
+const TREE_KINDS = Object.keys(makePlants().trees);
+import { Colliders, TREE_R, BAND, TREE_GAP } from '../src/collision.js';
 import { Platform, nativePrefs, pickSave, detectSdk, bridgeRaw, GAME_VERSION } from '../src/sdk.js';
 import { Telemetry, EVENTS, TELEMETRY, clean, waveType, perfSample } from '../src/telemetry.js';
 import { playgamaHtml, BRIDGE, CONFIG as PG_CONFIG, WAIT_CSS as PG_WAIT_CSS } from './playgama-zip.mjs';
@@ -45,8 +46,16 @@ import { NavField } from '../src/nav.js';
 import { SITES, STEP } from '../src/buildings.js';
 import { CONT_V, savedRun, initRuns, RUN_MODES } from '../src/modes.js';
 import { buildArena, ARENA_RULES } from '../src/arena.js';
-import { buildVegetation } from '../src/island/world.js';
+import { buildVegetation, buildTerrain, buildRoad, buildStreets, DAMP } from '../src/island/world.js';
+import { CITY, CITY_BLOCKS, streetSegments, onStreet } from '../src/island/city.js';
+import { blockGeometry } from '../src/facade.js';
+import { ZONE_IDS, zoneWeights, zoneAt, GROWTH, LOOK, ROAD, roadKind } from '../src/island/zones.js';
+import { treeMaterial, TREE_LIGHT } from '../src/env/pbr.js';
+import { SHAFTS } from '../src/env/atmosphere.js';
+import { SURF } from '../src/effects.js';
+import { VOLCANO } from '../src/island/track.js';
 import { makeMaterials, MAT, merge, part } from '../src/island/util.js';
+import { WEATHER as WALL_WEATHER, lookAt, weather, bandedBox } from '../src/trim.js';
 import { worldWet, setWorldWet } from '../src/env/pbr.js';
 import { mirrorBody } from '../src/env/reflect.js';
 import { RIM_U, addRim, setRimLight, setRimQuality } from '../src/env/rim.js';
@@ -814,12 +823,45 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   let clear = true, wet = 0, door = 0;
   for (const t of P.taken) {
     if (houses.houseOf(t.x, t.z)) clear = false;
-    if (ground.depth(t.x, t.z) > 0.01) wet++;
+    if (ground.depth(t.x, t.z) > 0.01 && !t.water) wet++; // jetties and moored boats stand in the water on purpose
     for (const h of houses.list) { const d = h.doorPoint('out', 1.2); if (Math.hypot(d.x - t.x, d.z - t.z) < 1.5 + t.r * 0.5) door++; }
   }
-  check(clear && wet === 0 && door === 0 && P.taken.length > 100, `${P.taken.length} props placed, none in a safehouse, its doorway or water (${P.stats.checkpoints} checkpoints, ${P.emitters.length} lights)`);
+  check(clear && wet === 0 && door === 0 && P.taken.length > 100, `${P.taken.length} props placed, none in a safehouse, its doorway or water but the jetties (wet ${wet}, door ${door}) (${P.stats.checkpoints} checkpoints, ${P.emitters.length} lights)`);
   check(P.emitters.every((e) => Number.isFinite(e.x + e.y + e.z)) && P.spots.length >= 8, `story spots placed (${P.spots.length})`);
-  check(ground.walkable(CAMP.x, CAMP.z) === before.walk && ground.height(H.cx + 9, H.cz + 9) === before.h && houses.list.length === before.houses, 'props leave walkable ground, heights and safehouses unchanged'); }
+  check(ground.walkable(CAMP.x, CAMP.z) === before.walk && ground.height(H.cx + 9, H.cz + 9) === before.h && houses.list.length === before.houses, 'props leave walkable ground, heights and safehouses unchanged');
+  // the zones' own things: fields, windmills, logging camps, jetties, vents and billboards, each where its zone is
+  { const Z = P.stats.zones || {}, S = (k) => P.spots.filter((s) => s.kind === k), zw = (id, s) => zoneWeights(s.x, s.z)[id] || 0;
+    check(Z.fields >= 4 && Z.rows >= 150 && Z.windmills >= 3 && Z.camps >= 2 && Z.jetties >= 2 && Z.vents >= 4 && Z.billboards >= 3 && Z.boats >= 2, `zone props ${JSON.stringify(Z)}`);
+    check(S('field').every((s) => zw('farm', s) >= 0.6) && S('logging camp').every((s) => zw('pine', s) >= 0.55) && S('jetty').every((s) => zw('coast', s) >= 0.6) && S('vent').every((s) => zw('ash', s) >= 0.55),
+      'fields on farmland, logging camps in the pines, jetties on the coast, vents in the ash fields');
+    const ring = (s, d) => [...Array(12).keys()].some((a) => ground.depth(s.x + Math.cos((a / 12) * 6.2832) * d, s.z + Math.sin((a / 12) * 6.2832) * d) > 0.3);
+    check(S('jetty').every((s) => ground.depth(s.x, s.z) < 0.01 && ring(s, 12)), 'every jetty starts on dry ground with the water within 12 m'); }
+  // a bullet that stops in a prop throws what it is made of: a car's metal, a crate's wood, a barrier's concrete (Cover On)
+  { const C = new Colliders({ x0: -50, x1: 50, z0: -50, z1: 50 }), mats = {};
+    for (const [name, fn] of [['car', (G, E) => KIT.car(G, E)], ['crate', (G, E) => KIT.crate(G, E, 'wood')], ['jersey', (G) => KIT.jersey(G)], ['sandbags', (G) => KIT.sandbags(G, 3, 3)]]) {
+      const G = [], E = []; fn(G, E); const n0 = C.S.length; C.addPiece(G, 0, 0, 0, 'prop'); mats[name] = [...new Set(C.S.slice(n0).map((s) => s.mat || '-'))].sort().join('/');
+    }
+    check(mats.car === 'glass/metal' || mats.car === 'metal', `a car's parts are metal (or glass) to a bullet (${mats.car})`);
+    check(mats.crate === 'wood' && mats.jersey === 'concrete' && mats.sandbags === '-', `a crate is wood, a barrier concrete, sandbags plain dust (${JSON.stringify(mats)})`); }
+  // a tree cleared for a prop (a field, a cabin) stops being solid too; the others and the prop's own shapes stay
+  { const { clearTrees } = await import('../src/env/index.js');
+    const C = new Colliders({ x0: -50, x1: 50, z0: -50, z1: 50 }), keepT = C.addCircle(30, 30, 0.3, 'tree'), goneT = C.addCircle(10, 10, 0.3, 'tree'), rock = C.addCircle(10.4, 10, 0.4, 'prop');
+    const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 2); im.userData.lod = 'hi';
+    im.setMatrixAt(0, new THREE.Matrix4().makeTranslation(10, 0, 10)); im.setMatrixAt(1, new THREE.Matrix4().makeTranslation(30, 0, 30));
+    const lo = im.clone(); lo.userData.lod = 'lo';
+    const n = clearTrees([im, lo], [{ x: 10.5, z: 10, r: 2 }], C);
+    check(n === 2 && C.S[goneT].gone && !C.S[keepT].gone && !C.S[rock].gone && C.count.circle === 2, 'a tree cleared under a prop loses its trunk too (no unseen trunk in a field)'); }
+  // the cabins' and buildings' floors come from a 16 m grid now: the same answer as reading every one
+  { const ref = (x, z) => {
+      for (const h of houses.list) if (x > h.outer.x0 && x < h.outer.x1 && z > h.outer.z0 && z < h.outer.z1 && h.onFloor(x, z)) return h.floorY;
+      for (const b of houses.blds) if (x > b.foot.x0 - 0.05 && x < b.foot.x1 + 0.05 && z > b.foot.z0 - 0.05 && z < b.foot.z1 + 0.05) return b.floorY;
+      return NaN;
+    };
+    const rr = rng(4711); let n = 0, bad = 0, inside = 0;
+    const test = (x, z) => { const a = houses.floorAt(x, z), b = ref(x, z); n++; if (!Object.is(a, b)) bad++; if (b === b) inside++; };
+    for (const o of [...houses.list.map((h) => h.outer), ...houses.blds.map((b) => b.foot)]) for (let k = 0; k < 40; k++) test(o.x0 - 2 + rr() * (o.x1 - o.x0 + 4), o.z0 - 2 + rr() * (o.z1 - o.z0 + 4));
+    for (let k = 0; k < 4000; k++) test(-420 + rr() * 1000, -320 + rr() * 1000);
+    check(bad === 0 && inside > 500, `floorAt from the grid matches the full lists (${n} points, ${inside} on a floor, ${bad} different)`); } }
 
 // ---------------------------------------------------------------- sound (recipes, 3D placement, foley, voices) and combat effects
 {
@@ -1054,7 +1096,7 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   const n = A.addPiece([bx(4, 2.4, 0.15, 0, 1.2, 0), bx(4.4, 0.2, 3, 0, 2.6, 0), bx(0.1, 0.1, 0.1, 1, 0.05, 1), new THREE.CylinderGeometry(0.3, 0.3, 0.9, 8).translate(0, 0.45, 2), bx(0.12, 3.5, 0.12, -3, 1.75, 0), bx(0.6, 0.3, 0.6, -3, 3.6, 0)], 20, 20, Math.PI / 2);
   check(n === 3 && A.count.box === 2 && A.count.circle === 1, `a piece gives a wall, a lamp post and a round barrel; the roof, the lamp head and litter are not solid (${A.count.box} boxes, ${A.count.circle} circles)`);
   check(A.blocked(20, 18.2, 0.2) && !A.blocked(21.5, 20, 0.2) && A.blocked(22, 20, 0.1), 'the piece\'s shapes turn with it (a wall along x becomes a wall along z)');
-  check(BAND[0] > 0.2 && BAND[1] < 1.9 && TREE_R.kapok > TREE_R.palm && Object.keys(TREE_R).length === 10, 'only the body band (knees to head) is solid; every tree type has a trunk size');
+  check(BAND[0] > 0.2 && BAND[1] < 1.9 && TREE_R.kapok > TREE_R.palm && TREE_KINDS.every((k) => TREE_R[k] > 0) && TREE_KINDS.length === 16, `only the body band (knees to head) is solid; every tree type has a trunk size (${TREE_KINDS.length} kinds)`);
   // the real island: a forest walk, a vehicle and the shore
   const gS = new Ground(track); gS.solids = new Colliders(gS.B);
   const ox = CAMP.x + 6, oz = CAMP.z + 6; gS.solids.addCircle(ox + 0.3, oz + 3, 0.6, 'tree'); gS.solids.addBox(ox + 6, oz + 3, 2.2, 1, 0, 'car');
@@ -1078,8 +1120,17 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   makeMaterials();
   const gN = new Ground(track); gN.solids = new Colliders(gN.B); gN.setHouses(houses); houses.addSolids(gN.solids);
   const tv = Date.now();
-  buildVegetation(track, new THREE.Scene(), { trees: TREES.count, block: (x, z) => houses.treeBlock(x, z), onTree: (x, z, n, s) => gN.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
+  buildVegetation(track, new THREE.Scene(), { trees: TREES.count, block: (x, z) => houses.treeBlock(x, z), onTree: (x, z, n, s) => gN.solids.addTrunk(x, z, TREE_R[n] * s) });
   gN.nav = new NavField(gN, houses);
+  { // no two trunks leave a gap a body could be wedged in: they touch or stand TREE_GAP apart (addTrunk, as main.js)
+    const all = gN.solids.S; let tight = 0, trunks = 0;
+    for (let i = 0; i < all.length; i++) {
+      const A = all[i]; if (A.k !== 0 || A.tag !== 'tree' || A.gone) continue; trunks++;
+      for (const j of gN.solids.near(A.x, A.z, A.r + 2.3).slice()) { const B = all[j]; if (j <= i || B.k !== 0 || B.tag !== 'tree' || B.gone) continue; const g = Math.hypot(B.x - A.x, B.z - A.z) - A.r - B.r; if (g > 0 && g < TREE_GAP) tight++; }
+    }
+    const out = gN.solids.count.tight || 0;
+    check(tight === 0 && out > 0 && out < TREES.count * 0.1 && trunks + out === TREES.count, `no two trunks leave a gap a body could be wedged in (${out} of ${TREES.count} trees left out and still counted, so the ground cover does not move; none closer than ${TREE_GAP} m unless touching)`);
+  }
   const H0 = houses.list[0], home = H0.doorPoint('out', 2.4);
   const A = buildArena(gN, houses, home);
   console.log(`     forest ${gN.solids.count.circle} trunks in ${Date.now() - tv} ms; arena ${JSON.stringify(A.report)}`);
@@ -1125,7 +1176,7 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   }
   for (const z of Z) if (z.alive && z.pos.distanceTo(P.pos) < 10) near++; else if (z.alive && !z.T.ranged && process.env.NAVDBG) console.log("far", z.type, z.pos.distanceTo(P.pos).toFixed(1), "via", z.viaField, "still", (z.stillT||0).toFixed(1), "cost", gN.nav.cost(z.pos.x, z.pos.z), "pos", z.pos.x.toFixed(1), z.pos.z.toFixed(1), "home", home.x.toFixed(1), home.z.toFixed(1));
   const spitters = Z.filter((z) => z.T.ranged).length, bloaters = Z.filter((z) => !z.alive).length;
-  check(inside === 0 && wet === 0 && near + spitters + bloaters >= Z.length - 1, `the horde reaches the player round trunks and props (${near} of ${Z.length} within 10 m (the crowd packs round him) after 50 s, ${spitters} spitters keep their range, ${bloaters} burst, ${relocated} relocated); none inside a solid or in deep water`);
+  check(inside === 0 && wet === 0 && near + spitters + bloaters >= Z.length - 1, `the horde reaches the player round trunks and props (${near} of ${Z.length} within 10 m (the crowd packs round him) after 50 s, ${spitters} spitters keep their range, ${bloaters} burst, ${relocated} relocated); none inside a solid (${inside}) or in deep water (${wet})`);
   for (const z of Z) z.dispose && z.dispose();
   // fallbacks: with the whole ring round the player walled off, the arena's spawn points are used; with no
   // spawn points either, nothing is returned and the wave keeps that zombie queued (it is never dropped)
@@ -1684,7 +1735,7 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
 {
   makeMaterials();
   const gB = new Ground(track); gB.solids = new Colliders(gB.B); gB.setHouses(houses); houses.addSolids(gB.solids);
-  buildVegetation(track, new THREE.Scene(), { trees: TREES.count, block: (x, z) => houses.treeBlock(x, z), onTree: (x, z, n, s) => gB.solids.addCircle(x, z, TREE_R[n] * s, 'tree') });
+  buildVegetation(track, new THREE.Scene(), { trees: TREES.count, block: (x, z) => houses.treeBlock(x, z), onTree: (x, z, n, s) => gB.solids.addTrunk(x, z, TREE_R[n] * s) });
   const BR = new Barrels(new THREE.Scene()), nBR = BR.place(houses, gB); // before the paths, as in the game
   gB.nav = new NavField(gB, houses);
   const S = houses.sites, ids = S.map((s) => s.id).join(',');
@@ -1712,8 +1763,10 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
     d0.gone = true; BR.aim(d0, 1); const wreck = BR.mark.visible; d0.gone = false; BR.aim(null); BR.aim(d0); BR.reset();
     check(on && !wreck && !BR.mark.visible && BR.aimed === null, 'the drum under the crosshair gets a red rim (not a wreck; gone with no drum aimed at or a new run)'); }
   check(S.length === SITES.length, `every site found a place on the island (${ids})`);
-  let apart = true; for (const a of S) for (const b of S) if (a !== b && Math.hypot(a.x - b.x, a.z - b.z) < 80) apart = false;
-  check(apart && S.every((s) => houses.list.every((h) => Math.hypot(h.cx - s.x, h.cz - s.z) > s.r)), 'the sites are far apart and clear of the safehouse cabins');
+  // (Downtown is a grid of blocks laid round Old Flats on purpose: it is checked block by block instead)
+  let apart = true; for (const a of S) for (const b of S) if (a !== b && !a.grid && !b.grid && Math.hypot(a.x - b.x, a.z - b.z) < 80) apart = false;
+  const cabinFree = (s) => (s.grid ? s.blds.every((b) => houses.list.every((h) => Math.hypot(h.cx - b.cx, h.cz - b.cz) > 14)) : houses.list.every((h) => Math.hypot(h.cx - s.x, h.cz - s.z) > s.r));
+  check(apart && S.every(cabinFree), 'the sites are far apart and clear of the safehouse cabins');
   const rooms = houses.blds.filter((b) => b.rooms.length);
   check(rooms.every((b) => b.tpl.container || b.loot.length >= 3) && houses.blds.reduce((n, b) => n + b.loot.length, 0) > 60, `every building has things to search (${houses.blds.reduce((n, b) => n + b.loot.length, 0)} search spots)`);
   check(houses.blds.every((b) => Math.abs(gB.height(b.cx, b.cz) - b.floorY) < 1e-6 && gB.depth(b.cx, b.cz) === 0), 'inside a building the ground is its floor');
@@ -1730,6 +1783,9 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   for (const s of S) {
     gB.nav.setGoal(s.land.x, s.land.z, true);
     for (const b of s.blds) for (const r of b.rooms) {
+      // the paths cover 144 m round their goal (the player, in the game): Downtown is wider, so there the goal is the
+      // street in front of the building
+      if (s.grid) { const [gx, gz] = b.toWorld(0, b.tpl.d / 2 + 4); gB.nav.setGoal(gx, gz, true); }
       let ok = 0; const o = b.foot; // the room's 1 m cells: at least one a zombie can reach
       for (let x = Math.floor(o.x0); x <= o.x1; x++) for (let z = Math.floor(o.z0); z <= o.z1; z++) { const [lx, lz] = b.toLocal(x + 0.5, z + 0.5); if (lx > r.x0 && lx < r.x1 && lz > r.z0 && lz < r.z1 && gB.nav.free(x, z) && gB.nav.cost(x + 0.5, z + 0.5) >= 0) ok++; }
       if (!ok) cut.push(`${s.id}/${b.tplId}/${r.kind}`);
@@ -1933,6 +1989,96 @@ check(['crossbow', 'flamer'].every((id) => PRIMARIES.includes(id) && WEAPON_ORDE
   const n4 = nextUnlock(S), n12 = nextUnlock({ best: 12, coins: 0, guns: [], mLevel: {} }), all = nextUnlock({ best: 99, coins: 0, guns: [], mLevel: { a: 99 } });
   check(n4.name === 'Weekly challenge' && n12.name === 'Gold' && all && all.group === 'Guns' && all.name === 'Shotgun', `the next unlock is the nearest wave first, then missions, then the cheapest gun (${n4.name}, ${n12.name}, ${all.name})`);
   check(SETTING_TABS.map((t) => t[0]).join() === 'game,controls,sound,display', 'Settings is split into Game, Controls, Sound and Display');
+}
+
+// ---------------------------------------------------------------- the island's zones, trees and road
+{
+  const W = {}, sums = [];
+  for (const [x, z] of [[0, 0], [330, -95], [-255, -150], [500, 560], [-300, 700]]) { zoneWeights(x, z, W); sums.push(ZONE_IDS.reduce((a, id) => a + (W[id] || 0), 0)); }
+  check(sums.every((s) => Math.abs(s - 1) < 1e-6), `zone weights add up to 1 everywhere (${sums.map((s) => s.toFixed(3)).join(', ')})`);
+  const at = { city: [330, -95], farm: [-255, -150], ash: [VOLCANO.x + VOLCANO.r + 20, VOLCANO.z], jungle: [-245, 60], pine: [-40, 60], dry: [40, 252] };
+  const wrong = Object.entries(at).filter(([id, [x, z]]) => zoneAt(x, z) !== id).map(([id, [x, z]]) => `${id}: ${zoneAt(x, z)}`);
+  check(!wrong.length, `each zone is where the map puts it: Old Flats a city, the farms, ash round the volcano, the jungle by the lagoon, pine woods, the dry plains (${wrong.join(', ') || 'all right'})`);
+  const kinds = new Set(TREE_KINDS), missing = ZONE_IDS.flatMap((id) => (GROWTH[id].trees || []).map(([k]) => k).filter((k) => !kinds.has(k)));
+  check(ZONE_IDS.every((id) => GROWTH[id] && LOOK[id] && SHAFTS.forest[id] !== undefined) && !missing.length, `every zone has its trees, its look and its sun shafts, and every tree it names exists (${missing.join(', ') || 'none missing'})`);
+  check(GROWTH.city.keep < 0.1 && GROWTH.farm.keep < 0.3 && GROWTH.jungle.keep === 1 && GROWTH.pine.keep === 1, 'the city and the farms are cleared of most trees; the jungle and the pine woods keep all of theirs');
+  // trees: one Lambert material (cheap on foliage), light through leaves, sky under crowns, darker in rain
+  const tm = treeMaterial(), sh = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+  tm.onBeforeCompile(sh);
+  check(tm.isMeshLambertMaterial && /treeBack/.test(sh.fragmentShader) && /treeUnder/.test(sh.fragmentShader) && /worldWet/.test(sh.fragmentShader) && sh.uniforms.treeUnder.value === TREE_LIGHT.under, 'the trees\' material is Lambert with light through the leaves, sky light under the crowns and rain darkening');
+  // a shot into a trunk shakes leaves down; ash flakes off a burnt tree in the ash fields
+  const E = new Effects(scene); E.ground = ground; E.eye = new THREE.Vector3(CAMP.x, 1.6, CAMP.z + 30);
+  const tp = new THREE.Vector3(CAMP.x, 1.2, CAMP.z); E.impact(tp, true, 0, { surf: 'tree', dir: new THREE.Vector3(0, 0, -1), normal: new THREE.Vector3(0, 0, 1) });
+  const leaves = E.flakeList.filter((f) => f.on), high = leaves.every((f) => f.p.y > tp.y + 1.5);
+  for (let k = 0; k < 150; k++) E.update(1 / 30);
+  const landed = E.flakeList.filter((f) => f.on).every((f) => f.p.y >= ground.height(f.p.x, f.p.z) - 0.01);
+  check(SURF.tree.flakes && leaves.length === 5 && high && landed, `a shot into a trunk shakes 5 leaves from the crown, and they settle on the ground (${leaves.length})`);
+  // the road: dirt in the woods, asphalt in the open; lying on the ground (the terrain's own surface), not in it
+  check(roadKind(-150, 0.2) === 'dirt' && roadKind(116.4, 178.5) === 'asphalt' && ROAD.asphalt.half < 3.4 + ROAD.asphalt.shoulder, 'the road is a dirt track in the jungle and asphalt in the open, and covers the terrain\'s road band');
+  const terr = buildTerrain(track, {}), h = terr.userData.height, gx = -380 + 4 * 57, gz = -262 + 4 * 61;
+  check(Math.abs(h(gx, gz) - track.groundAt(gx, gz)) < 1e-4 && Math.abs(h(gx + 2, gz + 1) - h(gx + 2.0001, gz + 1)) < 1e-3, 'the terrain sampler meets the grid\'s heights and is continuous');
+  const road = buildRoad(track, terr); let faces = 0, dip = 0, worst = 0, tris = 0, float = 0;
+  for (const m of road.tiles) {
+    const p = m.geometry.attributes.position; tris += p.count / 3;
+    for (let i = 0; i < p.count; i += 3) {
+      for (const [u, v, w] of [[1 / 3, 1 / 3, 1 / 3], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]]) {
+        const x = p.getX(i) * u + p.getX(i + 1) * v + p.getX(i + 2) * w, y = p.getY(i) * u + p.getY(i + 1) * v + p.getY(i + 2) * w, z = p.getZ(i) * u + p.getZ(i + 1) * v + p.getZ(i + 2) * w;
+        const d = h(x, z) - y; faces++; if (d > 0.005) dip++; if (d > worst) worst = d; if (-d > 0.35) float++;
+      }
+    }
+  }
+  check(road.tiles.length > 20 && road.marks.length > 10 && dip / faces < 0.002 && worst < 0.05 && float / faces < 0.01, `the road strip lies on the ground: ${dip} of ${faces} points under it (the deepest ${worst.toFixed(3)} m), ${float} more than 35 cm above it`);
+  check(tris < 30000 && road.marks.every((m) => m.userData.lod === 'cover'), `the road is light (${Math.round(tris)} triangles) and its lines are drawn only near the camera`);
+  check(DAMP.jungle > DAMP.pine && DAMP.pine > DAMP.farm && !DAMP.city, 'the jungle floor stays dampest, the pine woods a little, the city not at all');
+}
+{ // the buildings' weathering (src/trim.js): dirt at a wall's foot, moss by the zone, and what a bullet hits
+  const wall = (x, z) => { const g = weather(part(bandedBox(4, 3, 0.2), 0xcfc3a4, [0, 1.5, 0]), lookAt(x, z)), p = g.attributes.position, c = g.attributes.color; let foot = null, top = null;
+    for (let i = 0; i < p.count; i++) { const v = [c.getX(i), c.getY(i), c.getZ(i)]; if (p.getY(i) < 0.01) foot = v; if (p.getY(i) > 2.99) top = v; } return { foot, top, bands: g.parameters ? g.parameters.heightSegments : 0 }; };
+  const J = wall(-245, 60), C = wall(330, -95), sum = (v) => v[0] + v[1] + v[2], green = (v) => v[1] / v[0]; // moss: green against red (the jungle's foot is darker too)
+  check(sum(J.foot) < sum(J.top) - 0.2 && sum(C.foot) < sum(C.top) - 0.2 && green(J.foot) > green(C.foot) + 0.08 && Math.abs(sum(J.top) - sum(C.top)) < 0.02,
+    `a wall is dirty at its foot and clean at the top; moss climbs it in the jungle, not in the city (foot ${sum(J.foot).toFixed(2)} and ${sum(C.foot).toFixed(2)}, top ${sum(J.top).toFixed(2)})`);
+  check(Math.ceil(3 / WALL_WEATHER.band) === 5 && WALL_WEATHER.dirtH < 2, 'a weathered wall is cut into bands, so the dirt stays at the foot');
+  const shoot = (b) => { const cx = (b.x0 + b.x1) / 2, cz = (b.z0 + b.z1) / 2, y = Math.min(b.y1 - 0.1, b.y0 + 0.5), alongX = b.x1 - b.x0 < b.z1 - b.z0, o = new THREE.Vector3(alongX ? cx - 3 : cx, y, alongX ? cz : cz - 3), d = new THREE.Vector3(alongX ? 1 : 0, 0, alongX ? 0 : 1); return houses.rayHit(o, d, 0, 6) > 0 ? houses.hitMat : 'miss'; };
+  const of = (id) => houses.blds.find((B) => B.tplId === id), mats = { cabin: shoot(houses.list[0].walls[0]) };
+  for (const id of ['flats', 'warehouse', 'barn', 'container']) { const B = of(id); mats[id] = B ? shoot(B.w3[0]) : 'none'; }
+  check(mats.cabin === 'wood' && mats.flats === 'concrete' && mats.warehouse === 'metal' && mats.barn === 'wood' && mats.container === 'metal',
+    `a bullet knows what it hit: cabins and barns wood, the flats concrete, warehouses and containers metal (${JSON.stringify(mats)})`);
+  houses.rayHit(new THREE.Vector3(0, 300, 0), new THREE.Vector3(0, 1, 0), 0, 5);
+  check(houses.hitMat === null, 'and nothing when it hits nothing');
+}
+{ // Downtown (src/island/city.js, src/facade.js): closed blocks along a grid of streets round Old Flats
+  const D = houses.sites.find((s) => s.id === 'downtown'), blocks = D ? D.blds.filter((b) => b.tpl.solid) : [], shops = D ? D.blds.filter((b) => b.tplId === 'shop') : [];
+  console.log('[city]', JSON.stringify({ blocks: blocks.length, shops: shops.length, left: D && D.left, of: CITY_BLOCKS.length }));
+  check(D && D.left === 0 && blocks.length + shops.length === CITY_BLOCKS.length && shops.length >= 2 && D.grid && D.noLand, `Downtown stands: ${blocks.length} blocks and ${shops.length} open shops of the ${CITY_BLOCKS.length} planned (${D ? D.left : '-'} did not fit), and no run lands there`);
+  // a block is solid: no body walks into it, a shot from the street stops at its wall (concrete)
+  const gC = new Ground(track); gC.solids = new Colliders(gC.B); gC.setHouses(houses); houses.addSolids(gC.solids);
+  let solid = 0, shot = 0; const o = new THREE.Vector3(), dv = new THREE.Vector3();
+  for (const b of blocks) {
+    if (gC.solids.blocked(b.cx, b.cz, 0.3)) solid++;
+    const [fx, fz] = b.toWorld(0, b.tpl.d / 2 + 5); o.set(fx, b.floorY + 1.6, fz); dv.set(b.cx - fx, 0, b.cz - fz).normalize();
+    const t = houses.rayHit(o, dv, 0, 20); if (t > 4 && t < 5.2 && houses.hitMat === 'concrete') shot++;
+  }
+  check(blocks.length && solid === blocks.length && shot === blocks.length, `every block is solid to a body and stops a shot at its wall (${solid} and ${shot} of ${blocks.length})`);
+  // the streets: on the ground, kept clear of trees, no prop or tree in the asphalt
+  const terrC = buildTerrain(track, {}), hC = terrC.userData.height, st = buildStreets(terrC); let faces = 0, dip = 0, float = 0, worst = 0, tris = 0;
+  for (const m of st.tiles) { const p = m.geometry.attributes.position; tris += p.count / 3;
+    for (let i = 0; i < p.count; i += 3) for (const [u, v, w] of [[1 / 3, 1 / 3, 1 / 3], [0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]]) {
+      const x = p.getX(i) * u + p.getX(i + 1) * v + p.getX(i + 2) * w, y = p.getY(i) * u + p.getY(i + 1) * v + p.getY(i + 2) * w, z = p.getZ(i) * u + p.getZ(i + 1) * v + p.getZ(i + 2) * w;
+      const d = hC(x, z) - y; faces++; if (d > 0.005) dip++; if (d > worst) worst = d; if (-d > 0.5) float++;
+    } }
+  console.log('[city streets]', JSON.stringify({ tiles: st.tiles.length, marks: st.marks.length, tris: Math.round(tris), dip, float, worst: +worst.toFixed(3), faces }));
+  check(st.tiles.length > 0 && st.marks.length > 0 && dip / faces < 0.002 && worst < 0.05 && float / faces < 0.01, `the streets lie on the ground: ${dip} of ${faces} points under it, ${float} float`);
+  const seg = streetSegments(); let onSt = 0, treeFree = 0;
+  for (const s of seg) for (let u = s.u0 + 3; u < s.u1 - 3; u += 7) { const x = s.alongX ? u : s.c, z = s.alongX ? s.c : u; if (onStreet(x, z)) onSt++; if (houses.treeBlock(x, z)) treeFree++; }
+  check(onSt > 100 && treeFree === onSt && !onStreet(CITY.at.x + 900, CITY.at.z), `no tree grows in a street (${treeFree} of ${onSt} points kept clear)`);
+  // the facades: one mesh and one glow mesh per 80 m tile, a budget of triangles, Low lighter
+  const triOf = (L) => houses.city.filter((m) => m.userData.cityLod === L).reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0);
+  const cityTris = triOf('near'), farTris = triOf('far'), nTiles = houses.city.filter((m) => m.userData.cityLod === 'near').length;
+  makeMaterials('medium'); const mid = blockGeometry(blocks[0]).S.reduce((n, g) => n + g.attributes.position.count, 0);
+  makeMaterials('low'); const lo = blockGeometry(blocks[0]).S.reduce((n, g) => n + g.attributes.position.count, 0); makeMaterials();
+  console.log('[city facades]', JSON.stringify({ meshes: houses.city.length, tiles: nTiles, tris: Math.round(cityTris), far: Math.round(farTris), blockMid: mid / 3, blockLow: lo / 3 }));
+  check(nTiles <= 12 && houses.city.length <= nTiles * 3 && cityTris < 160000 && lo < mid * 0.85, `the facades are few meshes and within budget (${houses.city.length} meshes, ${Math.round(cityTris)} triangles; a block on Low ${lo / 3} against ${mid / 3})`);
+  check(farTris > 0 && farTris < cityTris * 0.15 && houses.city.filter((m) => m.userData.cityLod === 'far').length === nTiles, `every tile has a far version under 15% of its triangles (${Math.round(farTris)} against ${Math.round(cityTris)})`);
 }
 
 console.log(fails ? `\n${fails} check(s) failed` : '\nall checks passed');

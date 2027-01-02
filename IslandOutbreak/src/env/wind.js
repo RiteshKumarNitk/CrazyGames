@@ -14,7 +14,11 @@ export const WIND = {
 export function addWind(material) {
   if (material.userData.wind) return material;
   material.userData.wind = true;
-  material.onBeforeCompile = (sh) => {
+  // another patch already on the material (the trees' own, env/pbr.js) runs first, and keeps its program key
+  const prev = material.onBeforeCompile, prevKey = material.customProgramCacheKey;
+  const own = Object.prototype.hasOwnProperty.call(material, 'onBeforeCompile');
+  material.onBeforeCompile = (sh, r) => {
+    if (own) prev.call(material, sh, r);
     sh.uniforms.uWindT = WIND.time; sh.uniforms.uWindS = WIND.strength; sh.uniforms.uWindD = WIND.dir;
     sh.vertexShader = 'uniform float uWindT;\nuniform float uWindS;\nuniform vec2 uWindD;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       {
@@ -38,7 +42,7 @@ export function addWind(material) {
         transformed += wd * (sway + uWindS * 0.35) * bend + sd * (sway * 0.35 * bend + flutter);
       }`);
   };
-  material.customProgramCacheKey = () => 'wind1';
+  material.customProgramCacheKey = own ? () => prevKey.call(material) + '|wind1' : () => 'wind1';
   material.needsUpdate = true;
   return material;
 }
